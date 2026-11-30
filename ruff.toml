@@ -1,0 +1,22 @@
+target-version = "py312"
+line-length = 120
+extend-exclude = [
+    ".git",
+    "frontend/dist",
+    "frontend/node_modules",
+    "src-tauri/target",
+    "alembic/versions",
+]
+
+[lint]
+select = ["E", "F", "B", "S", "W"]
+ignore = [
+    "E501",  # Managed separately in legacy generated/compact files
+    "E701",  # Single-line defs/returns in existing compact modules
+    "S101",  # Assertions used intentionally in pytest and invariants
+    "S603",  # Subprocess usage audited specifically by netregress_security_audit.py
+]
+
+[lint.per-file-ignores]
+"tests/**/*.py" = ["S105", "S106", "S108", "S110"]
+"ci_tests/**/*.py" = ["S105", "S106"]

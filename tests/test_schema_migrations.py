@@ -321,6 +321,20 @@ def test_existing_20260924_02_database_gets_forward_schema_reconciliation(tmp_pa
         # Recreate a genuine pre-Stage-B 20260924_02 database. The helper
         # starts from the current schema so every later table, index and
         # trigger must be removed before rewinding the recorded Alembic head.
+        for trigger in (
+            "trg_security_audit_checkpoints_no_update",
+            "trg_security_audit_checkpoints_no_delete",
+        ):
+            connection.execute(f"DROP TRIGGER {trigger}")
+        for index in (
+            "idx_security_audit_checkpoints_created",
+            "idx_auth_rate_limits_updated",
+            "idx_runs_lab_created",
+            "idx_artifacts_run_type",
+        ):
+            connection.execute(f"DROP INDEX {index}")
+        connection.execute("DROP TABLE security_audit_checkpoints")
+        connection.execute("DROP TABLE auth_rate_limits")
         # Remove the Stage D provider/apply layer before rewinding the Alembic head.
         # Remove P14 immutable observation history before dropping the
         # Lab/Device/provider-binding tables referenced by its scope triggers.

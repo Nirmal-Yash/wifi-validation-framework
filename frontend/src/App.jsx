@@ -1,26 +1,36 @@
-import React,{useEffect,useState} from "react";
+import React,{Suspense,lazy,useEffect,useState} from "react";
 import {ArrowLeft,ShieldAlert} from "lucide-react";
 import {navigate,routeFor} from "@/router";
 import {useRoute} from "@/hooks";
 import AppShell from "@/components/layout";
 import LoginPage from "@/pages/auth";
-import DashboardPage from "@/pages/dashboard";
-import RunsPage from "@/pages/runs";
-import RunDetailPage from "@/pages/run";
-import TestDetailPage from "@/pages/test";
-import {RegressionPage,PerformancePage,TelemetryPage} from "@/pages/quality";
-import {ArtifactsPage,LabHealthPage,ReadinessPage,BaselinesPage,OperationsPage} from "@/pages/system";
-import {WorkspacePage,AdministrationPage,AccountAccessPage} from "@/pages/admin";
-import {CredentialsPage,ConfigurationPage} from "@/pages/configuration";
-import DevicesPage from "@/pages/devices";
-import TopologyStudioPage from "@/pages/topologies";
-import NetworkIntentPage from "@/pages/network-intent";
-import PipelinesPage from "@/pages/pipelines";
-import InfrastructurePage from "@/pages/infrastructure";
+import {AccountAccessPage} from "@/pages/admin";
 import {Button,LoadingState,Section} from "@/components/ui";
 import {useSession} from "@/auth/session-provider";
 import {api} from "@/api";
 import {canAccessRoute} from "@/permissions";
+
+const DashboardPage=lazy(()=>import("@/pages/dashboard"));
+const RunsPage=lazy(()=>import("@/pages/runs"));
+const RunDetailPage=lazy(()=>import("@/pages/run"));
+const TestDetailPage=lazy(()=>import("@/pages/test"));
+const RegressionPage=lazy(()=>import("@/pages/quality").then((m)=>({default:m.RegressionPage})));
+const PerformancePage=lazy(()=>import("@/pages/quality").then((m)=>({default:m.PerformancePage})));
+const TelemetryPage=lazy(()=>import("@/pages/quality").then((m)=>({default:m.TelemetryPage})));
+const ArtifactsPage=lazy(()=>import("@/pages/system").then((m)=>({default:m.ArtifactsPage})));
+const LabHealthPage=lazy(()=>import("@/pages/system").then((m)=>({default:m.LabHealthPage})));
+const ReadinessPage=lazy(()=>import("@/pages/system").then((m)=>({default:m.ReadinessPage})));
+const BaselinesPage=lazy(()=>import("@/pages/system").then((m)=>({default:m.BaselinesPage})));
+const OperationsPage=lazy(()=>import("@/pages/system").then((m)=>({default:m.OperationsPage})));
+const WorkspacePage=lazy(()=>import("@/pages/admin").then((m)=>({default:m.WorkspacePage})));
+const AdministrationPage=lazy(()=>import("@/pages/admin").then((m)=>({default:m.AdministrationPage})));
+const CredentialsPage=lazy(()=>import("@/pages/configuration").then((m)=>({default:m.CredentialsPage})));
+const ConfigurationPage=lazy(()=>import("@/pages/configuration").then((m)=>({default:m.ConfigurationPage})));
+const DevicesPage=lazy(()=>import("@/pages/devices"));
+const TopologyStudioPage=lazy(()=>import("@/pages/topologies"));
+const NetworkIntentPage=lazy(()=>import("@/pages/network-intent"));
+const PipelinesPage=lazy(()=>import("@/pages/pipelines"));
+const InfrastructurePage=lazy(()=>import("@/pages/infrastructure"));
 
 function NotFound(){
  return <Section title="Page not found" subtitle="This route is not part of the NetRegress Runner UI.">
@@ -103,5 +113,5 @@ export default function App(){
   case"administration":page=<AdministrationPage user={user}/>;break;
   default:page=<NotFound/>;break;
  }
- return <AppShell user={user} routeName={route.name} onLogout={logout}>{page}</AppShell>;
+ return <AppShell user={user} routeName={route.name} onLogout={logout}><Suspense fallback={<LoadingState label="Loading module…"/>}>{page}</Suspense></AppShell>;
 }

@@ -1,5 +1,7 @@
 # NetRegress — Security, Identity and SaaS Architecture
 
+> **Status:** Historical architecture draft. For the implemented standalone runtime security controls (`SecurityPostureService`, SQLite-persisted `LoginRateLimiter`, SHA-256 `security_audit_checkpoints`, strict CSP, and `netregress-security-audit.v3`), see [SECURITY_ARCHITECTURE.md](02_security/SECURITY_ARCHITECTURE.md) and [HARDENING_AND_COMPLIANCE_GUIDE.md](02_security/HARDENING_AND_COMPLIANCE_GUIDE.md).
+
 ## 1. Security objective
 
 NetRegress controls network devices, firmware and potentially sensitive validation evidence. Security protects device control, firmware integrity, customer evidence and release-decision integrity.

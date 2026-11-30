@@ -27,7 +27,21 @@ export default defineConfig({
   strictPort:true,
   proxy:{"/api":{target:apiTarget,changeOrigin:true}},
  },
- build:{outDir:"dist",sourcemap:false,cssMinify:true},
+ build:{
+  outDir:"dist",
+  sourcemap:false,
+  cssMinify:true,
+  rolldownOptions:{
+   output:{
+    manualChunks(id){
+     if(!id.includes("node_modules"))return undefined;
+     if(id.includes("lucide-react"))return "icons-vendor";
+     if(id.includes("react"))return "react-vendor";
+     return "vendor";
+    },
+   },
+  },
+ },
  test:{
   environment:"jsdom",
   globals:true,

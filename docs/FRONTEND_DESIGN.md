@@ -1,6 +1,8 @@
 # NetRegress — Frontend Architecture and Dashboard Design
 
-## 1. Frontend strategy
+> **Status:** Historical design document retained for audit context. The Flask/Jinja dashboard has been superseded by the canonical **React 19 + Vite 8 + Tailwind CSS v4 + Tauri v2** frontend documented in [FRONTEND_AND_CANVAS_SPEC.md](01_architecture/FRONTEND_AND_CANVAS_SPEC.md). Legacy Jinja routes can be disabled entirely via `NETREGRESS_DISABLE_LEGACY_UI=1`.
+
+## 1. Frontend strategy (Historical Note)
 
 Do not rewrite the current Flask/Jinja dashboard yet.
 

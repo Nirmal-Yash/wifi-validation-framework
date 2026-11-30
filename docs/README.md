@@ -1,84 +1,33 @@
-# NetRegress Documentation Index
+# NetRegress Engineering Documentation Index
 
-## Canonical documentation set
+**NetRegress** is an offline-first Linux **Wi-Fi Firmware Validation Runner, Visual Topology Studio, and Multi-Vendor Network Automation Platform** shipped as a local Python API/backend, React + Vite UI, and Tauri v2 desktop package.
 
-| Document | Purpose | Authority |
-|---|---|---|
-| STAGE_A_FOUNDATION.md | P00–P03 baseline audit, compatibility rules, platform foundation, product-shell redesign and initial resource persistence | Stage A implementation/compatibility record |
-| STAGE_B_FOUNDATION.md | Project ownership, persisted memberships, Project-scoped Runner access, workspace API/UI checkpoints and acceptance gates | Stage B scope and checkpoint status |
-| 01_DEVELOPMENT_PLAN_AND_ROADMAP.md | Implementation order, historical phases, current iterations, roadmap and completion gates | Development order/status |
-| 02_SYSTEM_ARCHITECTURE_DATA_API.md | Backend architecture, persistence model, data ownership and API contracts | Technical/data/API contract |
-| 03_TRACEABILITY_AND_SYSTEM_READINESS.md | Requirement traceability, current state, completeness audit and release readiness | Verification/readiness |
-| 04_WIFI_LAB_REPRODUCTION_TESTING_OPERATIONS.md | Installation, exact lab reproduction, testing, operations, troubleshooting and recovery | Operator/runtime procedure |
-| 05_ARCHITECTURE_DECISIONS_AND_BUSINESS_LOGIC.md | Frozen architecture decisions, product semantics and business invariants | Upstream design/business semantics |
-| STANDALONE_INSTALLATION_AND_OPERATIONS.md | Standalone install, configuration, health, backup/restore, release and certification operations | Standalone operator runbook |
-| UPGRADE_AND_FIRST_RUN_GUIDE.md | Safe upgrade from older checkouts, current-main pull, installation, database migration, first startup, execution and real-world operations | Upgrade / first-run procedure |
+---
 
-## Separate contracts
+## Enterprise Documentation Pillars
 
-| Document | Purpose |
-|---|---|
-| EXECUTION_AND_ADAPTERS.md | Pytest, CommandRunner, DeviceAdapter, FirmwareAdapter and capture execution contracts |
-| SECURITY_AND_SAAS.md | Identity, RBAC, secrets, tenant isolation, Cloud and Runner security |
-| FRONTEND_DESIGN.md | React/Vite UI and presentation architecture |
-| PRD.md | Product requirements and product scope |
-| AGENT_CONTEXT.md | Working context and current implementation handoff |
+### 1. System Architecture & UI/Canvas Specifications (`docs/01_architecture/`)
+- [SYSTEM_DEFINITION_AND_GOALS.md](01_architecture/SYSTEM_DEFINITION_AND_GOALS.md) — Canonical system definition, domain ownership map, and explicit non-goals.
+- [FRONTEND_AND_CANVAS_SPEC.md](01_architecture/FRONTEND_AND_CANVAS_SPEC.md) — React 19 / Vite 8 / Tauri UI architecture, lazy route splitting, and Topology Studio canvas controls (`DeviceNodeGlyph`, `TopologyMinimap`, `25px` snap-to-grid, marquee box selection, P14 live observations).
+- [openapi.yaml](openapi.yaml) — Versioned `/api/v1` HTTP contract enforced bidirectionally (`181` route-methods) by `tests/test_openapi_contract.py`.
+- Historical foundation notes: [02_SYSTEM_ARCHITECTURE_DATA_API.md](02_SYSTEM_ARCHITECTURE_DATA_API.md), [05_ARCHITECTURE_DECISIONS_AND_BUSINESS_LOGIC.md](05_ARCHITECTURE_DECISIONS_AND_BUSINESS_LOGIC.md), [07_TARGET_ARCHITECTURE.md](07_TARGET_ARCHITECTURE.md), [FRONTEND_DESIGN.md](FRONTEND_DESIGN.md).
 
-## Documentation hierarchy
+### 2. Security Architecture & Compliance (`docs/02_security/`)
+- [SECURITY_ARCHITECTURE.md](02_security/SECURITY_ARCHITECTURE.md) — Authentication, CSRF/origin boundaries, SQLite trigger RBAC, persistent login rate limiting, Credential Vault & SHA-256 cryptographic audit checkpoints.
+- [HARDENING_AND_COMPLIANCE_GUIDE.md](02_security/HARDENING_AND_COMPLIANCE_GUIDE.md) — Deployment hardening checklist (`NETREGRESS_DISABLE_LEGACY_UI=1`, `NETREGRESS_SESSION_SECRET`) and `scripts/netregress_security_audit.py --strict` (`netregress-security-audit.v3`).
+- Historical security reference: [SECURITY_AND_SAAS.md](SECURITY_AND_SAAS.md).
 
-~~~text
-Architecture Decisions & Business Logic
-                 ↓
-System Architecture + Data/API
-                 ↓
-Development Plan + Roadmap
-                 ↓
-Implementation
-                 ↓
-Traceability + Readiness
-                 ↓
-Lab Reproduction + Testing + Operations
-~~~
+### 3. Operations, Installation & CI Runbooks (`docs/03_operations/`)
+- [STANDALONE_INSTALLATION_AND_OPERATIONS.md](STANDALONE_INSTALLATION_AND_OPERATIONS.md) — Standalone Linux installation, packaging, systemd/service operation, backups, and diagnostics.
+- [UPGRADE_AND_FIRST_RUN_GUIDE.md](UPGRADE_AND_FIRST_RUN_GUIDE.md) — Clean-machine first run, owner bootstrap, and Alembic-governed database upgrade workflow.
+- [RUNBOOK_AND_CI_QUALITY_GATES.md](03_operations/RUNBOOK_AND_CI_QUALITY_GATES.md) — GitHub Actions CI matrix, `scripts/netregress_db.py`, `ruff.toml`, and `frontend/eslint.config.js`.
+- Execution & lab notes: [04_WIFI_LAB_REPRODUCTION_TESTING_OPERATIONS.md](04_WIFI_LAB_REPRODUCTION_TESTING_OPERATIONS.md), [EXECUTION_AND_ADAPTERS.md](EXECUTION_AND_ADAPTERS.md).
 
-Executable source on main remains the current behavioral authority until the corresponding planned migration or contract is fully applied.
+### 4. Governance, Traceability & Standards (`docs/04_governance/`)
+- [DEVELOPMENT_STANDARDS.md](04_governance/DEVELOPMENT_STANDARDS.md) — API modularization (`dashboard/routes/`), frontend component boundaries, and LF/security discipline.
+- [09_REQUIREMENT_TRACEABILITY.md](09_REQUIREMENT_TRACEABILITY.md) — Living requirement-to-verification register (`RQ-001`–`RQ-069`).
+- [AGENT_CONTEXT.md](AGENT_CONTEXT.md) — Engineering handoff timeline and verified CI checkpoints.
+- Product planning references: [PRD.md](PRD.md), [06_PRODUCT_REQUIREMENTS_AND_SCOPE.md](06_PRODUCT_REQUIREMENTS_AND_SCOPE.md), [01_DEVELOPMENT_PLAN_AND_ROADMAP.md](01_DEVELOPMENT_PLAN_AND_ROADMAP.md), [03_TRACEABILITY_AND_SYSTEM_READINESS.md](03_TRACEABILITY_AND_SYSTEM_READINESS.md), [08_IMPLEMENTATION_ROADMAP.md](08_IMPLEMENTATION_ROADMAP.md), [10_IMPLEMENTATION_DECISIONS.md](10_IMPLEMENTATION_DECISIONS.md), [P33_P37_PRODUCTION_READINESS.md](P33_P37_PRODUCTION_READINESS.md), [DASHBOARD_VERIFICATION_AUDIT.md](DASHBOARD_VERIFICATION_AUDIT.md).
 
-Legacy consolidated-document files have been removed. The canonical documents above are the authoritative locations to edit.
-
-## Current production-readiness programme
-
-See [P33–P37 Linux Production Readiness](P33_P37_PRODUCTION_READINESS.md) for current desktop qualification, supply-chain, recovery, packaged business workflow and release certification gates.
-
-## Product expansion programme
-
-The additive P00–P17 network-engineering programme is documented in:
-- [Product Requirements and Scope](06_PRODUCT_REQUIREMENTS_AND_SCOPE.md)
-- [Target Architecture](07_TARGET_ARCHITECTURE.md)
-- [Implementation Roadmap](08_IMPLEMENTATION_ROADMAP.md)
-- [Requirement Traceability](09_REQUIREMENT_TRACEABILITY.md)
-- [Implementation Decisions](10_IMPLEMENTATION_DECISIONS.md)
-
-The new expansion phases are prefixed **EXP-** in repository traceability to distinguish them from historical Stage D/E/F phase IDs. The current first batch is EXP-P00–EXP-P03.
-
-Implementation audit records for the first batch:
-- [EXP-P01 Design System and Application Shell Audit](EXP_P01_IMPLEMENTATION_AUDIT.md)
-- [EXP-P02 Operational Overview Audit](EXP_P02_IMPLEMENTATION_AUDIT.md)
-- [EXP-P03 Visual Topology Studio Audit](EXP_P03_IMPLEMENTATION_AUDIT.md)
-
-These audit records document existing functionality retained, additive changes, source-of-truth and RBAC rules, test evidence and the remaining exact-commit acceptance gates. They do not replace the canonical roadmap or requirement traceability register.
-
-
-## EXP-P13/P14 implementation audits
-
-- [EXP-P13 Pipeline DAG Authoring and Conditional Execution](EXP_P13_IMPLEMENTATION_AUDIT.md)
-- [EXP-P14 Network Observability, Provider/Device Metrics and Evidence](EXP_P14_IMPLEMENTATION_AUDIT.md)
-
-P13 extends the durable Pipeline worker with backward-compatible graph dependencies and a visual editor. P14 unifies registered-provider observations, managed-device counters and integrity-verified Run metrics/telemetry/PCAP/protocol evidence without replacing existing adapters or capture engines.
-
-
-## Stage G native interoperability
-
-- [G01 Existing Implementation Audit and Gap Register](STAGE_G_NATIVE_INTEROPERABILITY_AUDIT.md)
-- [G02 Extended Presentation Model and Provenance](STAGE_G_G02_PRESENTATION_MODEL_AUDIT.md)
-- [G03–G06 Native GNS3, CML/VIRL and EVE-NG Codec Implementation](STAGE_G_G03_G06_NATIVE_CODECS_AUDIT.md)
-
-These audits distinguish native file codecs from live provider adapters and record supported format subsets, source preservation, parser limits and external vendor-application acceptance gates.
+### 5. Historical Milestone & Implementation Archive (`docs/archive/`)
+- Stage foundation records (`STAGE_A`–`STAGE_G`) and expansion audits (`EXP_P01`–`EXP_P14`) have been archived under [archive/](archive/) for traceability without cluttering active engineering docs.

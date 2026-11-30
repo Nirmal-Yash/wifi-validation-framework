@@ -22,9 +22,8 @@ vi.mock("@/api",()=>({api:{
  publishTopologyRevision:vi.fn(),
  createTopology:vi.fn(),
  importNativeTopology:vi.fn(),
- createTopology:vi.fn(),
- importNativeTopology:vi.fn(),
  topologyProviderBinding:vi.fn(),
+ providerObservations:vi.fn(),
  devices:vi.fn(),
  credentials:vi.fn(),
 }}));
@@ -66,6 +65,7 @@ describe("visual topology studio editing workflow",()=>{
   api.createTopology.mockResolvedValue({profile_id:"profile-demo",project_id:"project-1",name:"Topology Studio Demo"});
   api.importNativeTopology.mockResolvedValue({profile:{...profile,profile_id:"profile-native",name:"Imported GNS3"},revision:{...revision,revision_id:"revision-native",profile_id:"profile-native"},source:{source_id:"source-native",filename:"branch.gns3",sha256:"d".repeat(64)},report:{format_id:"GNS3_PROJECT",format_version:"2.2",counts:{nodes:2,links:1},warnings:[]}});
   api.topologyProviderBinding.mockResolvedValue({binding:null});
+  api.providerObservations.mockResolvedValue({items:[]});
   api.devices.mockResolvedValue({items:[]});
   api.credentials.mockResolvedValue({items:[]});
   client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:0}}});
@@ -306,5 +306,35 @@ describe("visual topology studio editing workflow",()=>{
   const canvas=screen.getByRole("application",{name:/Interactive topology canvas/});
   fireEvent.drop(canvas,{dataTransfer:data,clientX:250,clientY:240});
   expect(await screen.findByRole("button",{name:"Select node Linux Client 3"})).toBeTruthy();
+ });
+
+ it("renders zoom percentage, minimap, device glyphs, snap-grid, box-select and live observation toggles",async()=>{
+  const labProfile={...profile,scope_type:"LAB",scope_id:"lab-1",lab_id:"lab-1"};
+  api.topologies.mockResolvedValue({items:[labProfile]});
+  api.providerObservations.mockResolvedValue({
+   items:[{observation_id:"obs-1",provider_id:"gns3",snapshot:{node_states:{"router-a":{status:"STARTED"}}}}],
+  });
+  renderPage();
+  await findInitialTopologyNode();
+  expect(screen.getByLabelText("Canvas zoom level").textContent).toBe("100%");
+  fireEvent.click(screen.getByRole("button",{name:"Zoom in"}));
+  expect(screen.getByLabelText("Canvas zoom level").textContent).toBe("125%");
+  expect(screen.getByLabelText("Topology canvas minimap")).toBeTruthy();
+  expect(document.querySelectorAll(".topology-node-glyph").length).toBeGreaterThanOrEqual(2);
+
+  const snapBtn=screen.getByRole("button",{name:"Snap grid"});
+  expect(snapBtn.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(snapBtn);
+  expect(snapBtn.getAttribute("aria-pressed")).toBe("false");
+
+  const boxBtn=screen.getByRole("button",{name:"Box select"});
+  expect(boxBtn.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(boxBtn);
+  expect(boxBtn.getAttribute("aria-pressed")).toBe("true");
+
+  const liveBtn=screen.getByRole("button",{name:"Live observations"});
+  fireEvent.click(liveBtn);
+  await waitFor(()=>expect(api.providerObservations).toHaveBeenCalledWith("lab-1",1));
+  await waitFor(()=>expect(document.querySelectorAll(".topology-live-badge")).toHaveLength(1));
  });
 });

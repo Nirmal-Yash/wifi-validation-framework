@@ -6,6 +6,8 @@ import {canPerform} from "@/permissions";
 import {autoLayoutTopology,copyTopologySelection,createTopologyHistory,moveTopologyNodes,pasteTopologySelection,removeTopologySelection} from "@/topology-editor";
 import {canvasPointToPresentation,createDefaultPresentation,fitPresentationViewport,movePresentationNodes,presentationLayerLocked,presentationLayerVisible,presentationLinkPath,presentationPortPoint,resolveTopologyPresentation,updatePresentationNodePosition,zoomPresentationViewport} from "@/topology-presentation";
 import {Button,DataTable,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
+import DeviceNodeGlyph from "@/components/topology/DeviceNodeGlyph";
+import TopologyMinimap from "@/components/topology/TopologyMinimap";
 
 export const DEFAULT_TOPOLOGY_VIEWPORT=Object.freeze({x:0,y:0,width:1000,height:620});
 const VIEWPORT_RATIO=0.62;
@@ -148,6 +150,10 @@ export default function TopologyStudioPage({user}){
  const [presentationDraft,setPresentationDraft]=useState(null);
  const [presentationDirty,setPresentationDirty]=useState(false);
  const [panning,setPanning]=useState(null);
+ const [snapToGrid,setSnapToGrid]=useState(true);
+ const [marqueeMode,setMarqueeMode]=useState(false);
+ const [marqueeBox,setMarqueeBox]=useState(null);
+ const [showLiveObservations,setShowLiveObservations]=useState(false);
  const [nodeSearch,setNodeSearch]=useState("");
  const [consoleTab,setConsoleTab]=useState("validation");
  const [sessionLogs,setSessionLogs]=useState([]);
@@ -215,6 +221,9 @@ export default function TopologyStudioPage({user}){
  const activeLabId=activeProfile?.scope_type==="LAB"?activeProfile.lab_id:"";
  const [bindingForm,setBindingForm]=useState({provider_id:"gns3",endpoint_url:"http://127.0.0.1:3080",provider_workspace_id:"",gns3_project_id:"",controller_device_id:"",credential_id:""});
  const providerBinding=useAsyncLoader(()=>activeLabId?api.topologyProviderBinding(activeLabId):Promise.resolve({binding:null}),[activeLabId],{enabled:Boolean(activeLabId),queryKey:"topology-provider-binding"});
+ const liveObservations=useAsyncLoader(()=>showLiveObservations&&activeLabId?api.providerObservations(activeLabId,1):Promise.resolve({items:[]}),[showLiveObservations,activeLabId],{enabled:Boolean(showLiveObservations&&activeLabId),queryKey:"topology-live-observations"});
+ const latestLiveObservation=showLiveObservations?(liveObservations.data?.items?.[0]||null):null;
+ const liveObservedNodeStates=latestLiveObservation?.snapshot?.node_states||latestLiveObservation?.snapshot?.nodes||{};
  const applyHistory=useAsyncLoader(()=>profileId&&activeLabId?api.topologyApplies(profileId):Promise.resolve({items:[]}),[profileId,activeLabId],{enabled:Boolean(profileId&&activeLabId),queryKey:"topology-apply-history"});
  const providerDevices=useAsyncLoader(()=>activeLabId&&projectId?api.devices(projectId,activeLabId,"ACTIVE"):Promise.resolve({items:[]}),[activeLabId,projectId],{enabled:Boolean(activeLabId&&projectId),queryKey:"topology-provider-devices"});
  const providerCredentials=useAsyncLoader(()=>bindingForm.controller_device_id?api.credentials(projectId,bindingForm.controller_device_id):Promise.resolve({items:[]}),[projectId,bindingForm.controller_device_id],{enabled:Boolean(projectId&&bindingForm.controller_device_id),queryKey:"topology-provider-credentials"});
@@ -655,6 +664,17 @@ export default function TopologyStudioPage({user}){
   setDragging(nodeId);event.currentTarget.setPointerCapture?.(event.pointerId);
  }
  function finishCanvasInteraction(){
+  if(marqueeBox){
+   const minX=Math.min(marqueeBox.startX,marqueeBox.currentX);
+   const maxX=Math.max(marqueeBox.startX,marqueeBox.currentX);
+   const minY=Math.min(marqueeBox.startY,marqueeBox.currentY);
+   const maxY=Math.max(marqueeBox.startY,marqueeBox.currentY);
+   if(maxX-minX>8&&maxY-minY>8){
+    const hit=renderNodes.filter(node=>node.canvasX>=minX&&node.canvasX<=maxX&&node.canvasY>=minY&&node.canvasY<=maxY).map(node=>node.id);
+    setSelectedNodes(hit);setSelectedNode(hit[0]||"");setSelectedLink("");
+   }
+   setMarqueeBox(null);
+  }
   const session=dragSessionRef.current;
   if(session?.mode==="topology")setEditorDefinition(definitionRef.current,{record:true,previous:session.initialDefinition});
   dragSessionRef.current=null;setDragging("");setPanning(null);
@@ -802,8 +822,25 @@ export default function TopologyStudioPage({user}){
   const isBackground=target===event.currentTarget||target?.dataset?.canvasBackground==="true";
   if(!isBackground||event.button!==0)return;
   event.preventDefault();
+  if(event.shiftKey||marqueeMode){
+   const point=canvasPoint(event);
+   setMarqueeBox({startX:point.x,startY:point.y,currentX:point.x,currentY:point.y});
+   event.currentTarget.setPointerCapture?.(event.pointerId);
+   return;
+  }
   setPanning({clientX:event.clientX,clientY:event.clientY,viewport});
   event.currentTarget.setPointerCapture?.(event.pointerId);
+ }
+ function jumpCanvasViewport(centerX,centerY){
+  setViewport(value=>{
+   const nextX=centerX-value.width/2;
+   const nextY=centerY-value.height/2;
+   return {
+    ...value,
+    x:isNativePresentation?nextX:clamp(nextX,0,Math.max(0,10000-value.width)),
+    y:isNativePresentation?nextY:clamp(nextY,0,Math.max(0,10000-value.height)),
+   };
+  });
  }
  function zoomCanvas(factor,anchorX=0.5,anchorY=0.5){
   setViewport(value=>isNativePresentation?zoomPresentationViewport(value,factor,anchorX,anchorY):zoomTopologyViewport(value,factor,anchorX,anchorY));
@@ -821,6 +858,11 @@ export default function TopologyStudioPage({user}){
   if(isNativePresentation)setPresentationDirty(true);
  }
  function onCanvasPointerMove(event){
+  if(marqueeBox){
+   const point=canvasPoint(event);
+   setMarqueeBox(current=>current?{...current,currentX:point.x,currentY:point.y}:null);
+   return;
+  }
   if(panning){
    const rect=event.currentTarget.getBoundingClientRect();
    const dx=(event.clientX-panning.clientX)*panning.viewport.width/rect.width;
@@ -834,7 +876,9 @@ export default function TopologyStudioPage({user}){
    return;
   }
   const session=dragSessionRef.current;if(!session)return;
-  const point=canvasPoint(event),dx=Math.round(point.x-session.start.x),dy=Math.round(point.y-session.start.y);
+  const point=canvasPoint(event),gridStep=Math.max(1,Number(presentationModel.grid.size)||25);
+  const snapDelta=value=>snapToGrid?Math.round(value/gridStep)*gridStep:Math.round(value);
+  const dx=snapDelta(point.x-session.start.x),dy=snapDelta(point.y-session.start.y);
   if(session.mode==="presentation"){
    setPresentationDraft(movePresentationNodes(session.initialPresentation,session.nodeIds,dx,dy));
    setPresentationDirty(true);
@@ -1251,7 +1295,11 @@ export default function TopologyStudioPage({user}){
      <div className="topology-canvas-actions">
       <Button type="button" variant="outline" size="sm" onClick={()=>zoomCanvas(0.8)} aria-label="Zoom in">Zoom in</Button>
       <Button type="button" variant="outline" size="sm" onClick={()=>zoomCanvas(1.25)} aria-label="Zoom out">Zoom out</Button>
+      <span className="topology-zoom-pill" aria-label="Canvas zoom level">{Math.round(DEFAULT_TOPOLOGY_VIEWPORT.width/Math.max(1,viewport.width)*100)}%</span>
       <Button type="button" variant="ghost" size="sm" onClick={fitCanvas}>Fit to nodes</Button>
+      <Button type="button" variant={snapToGrid?"primary":"outline"} size="sm" aria-pressed={snapToGrid} onClick={()=>setSnapToGrid(v=>!v)}>Snap grid</Button>
+      <Button type="button" variant={marqueeMode?"primary":"outline"} size="sm" aria-pressed={marqueeMode} onClick={()=>setMarqueeMode(v=>!v)}>Box select</Button>
+      <Button type="button" variant={showLiveObservations?"primary":"outline"} size="sm" aria-pressed={showLiveObservations} disabled={!activeLabId} onClick={()=>setShowLiveObservations(v=>!v)}>Live observations</Button>
       <Button type="button" variant="outline" size="sm" onClick={autoLayoutDraft} disabled={!canManage||!nodes.length}>Auto layout</Button>
      </div>
      <div className="topology-canvas-actions" aria-label="Topology edit history and selection">
@@ -1302,8 +1350,10 @@ export default function TopologyStudioPage({user}){
         onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();setSelectedNodes(current=>current.includes(node.id)?current:[node.id]);setSelectedNode(node.id);setSelectedLink("");}}}
         style={{cursor:locked?"not-allowed":"grab",outline:"none"}} opacity={matches?1:0.22}>
         <rect x={-node.width/2} y={-node.height/2} width={node.width} height={node.height} rx="9" fill={selectedNodes.includes(node.id)?"var(--primary)":"var(--muted)"} stroke={nodeSearch.trim()&&matches?"var(--warning)":selectedNodes.includes(node.id)?"var(--primary)":"var(--border)"} strokeWidth={selectedNodes.includes(node.id)||nodeSearch.trim()&&matches?3:1.5}/>
-        <text x="0" y="-5" textAnchor="middle" fill={selectedNode===node.id?"white":"currentColor"} fontSize="13" fontWeight="650">{String(node.displayLabel).slice(0,24)}</text>
-        <text x="0" y="14" textAnchor="middle" fill={selectedNode===node.id?"white":"currentColor"} fontSize="9">{node.node_type} · {node.id.slice(0,12)}</text>
+        <DeviceNodeGlyph nodeType={node.node_type} x={-node.width/2+17} y={0} selected={selectedNode===node.id}/>
+        <text x={node.width>=110?"10":"0"} y="-5" textAnchor="middle" fill={selectedNode===node.id?"white":"currentColor"} fontSize="13" fontWeight="650">{String(node.displayLabel).slice(0,20)}</text>
+        <text x={node.width>=110?"10":"0"} y="14" textAnchor="middle" fill={selectedNode===node.id?"white":"currentColor"} fontSize="9">{node.node_type} · {node.id.slice(0,12)}</text>
+        {showLiveObservations&&liveObservedNodeStates?.[node.id]?<g className="topology-live-badge" transform={`translate(${node.width/2-10} ${-node.height/2+10})`} pointerEvents="none"><circle r="4.5" fill={String(liveObservedNodeStates[node.id]?.status||liveObservedNodeStates[node.id]||"").toUpperCase()==="STARTED"?"#16a34a":"#d97706"} stroke="var(--background)" strokeWidth="1.5"/></g>:null}
         {(node.interfaces||[]).map(interfaceItem=>{
          const attached=presentationModel.links.find(link=>(link.source_node_id===node.id&&link.source_interface_name===interfaceItem.name)||(link.target_node_id===node.id&&link.target_interface_name===interfaceItem.name));
          const other=attached?(attached.source_node_id===node.id?renderNodeById[attached.target_node_id]:renderNodeById[attached.source_node_id]):null;
@@ -1318,7 +1368,9 @@ export default function TopologyStudioPage({user}){
         {node.layout.icon_ref||node.layout.icon_asset_path?<title>{node.layout.icon_ref||node.layout.icon_asset_path}</title>:null}
        </g>;
       })}
+      {marqueeBox?<rect className="topology-marquee-rect" x={Math.min(marqueeBox.startX,marqueeBox.currentX)} y={Math.min(marqueeBox.startY,marqueeBox.currentY)} width={Math.abs(marqueeBox.currentX-marqueeBox.startX)} height={Math.abs(marqueeBox.currentY-marqueeBox.startY)} pointerEvents="none"/>:null}
      </svg>
+     <TopologyMinimap nodes={renderNodes} links={presentationModel.links} nodeById={renderNodeById} viewport={viewport} selectedNodes={selectedNodes} onJumpViewport={jumpCanvasViewport}/>
     </div>
     {!nodes.length?<div className="topology-empty-canvas">
      <TopologyDemoDiagram compact/>

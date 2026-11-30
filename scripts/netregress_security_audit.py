@@ -136,7 +136,7 @@ class AuditVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def _audit_api_v1_routes(source: str, tree: ast.AST, findings: list[dict]) -> int:
+def _audit_api_v1_routes(source: str, tree: ast.AST, findings: list[dict], *, path: str = "dashboard/api_v1.py") -> int:
     """Verify every Flask @api.<method> route checks permission or is explicitly allow-listed."""
     route_count = 0
     for node in ast.walk(tree):
@@ -169,7 +169,7 @@ def _audit_api_v1_routes(source: str, tree: ast.AST, findings: list[dict]) -> in
             findings.append({
                 "severity": "HIGH",
                 "code": "API_ROUTE_MISSING_AUTHZ",
-                "path": "dashboard/api_v1.py",
+                "path": path,
                 "line": node.lineno,
                 "handler": node.name,
             })
@@ -222,8 +222,8 @@ def main() -> int:
                 continue
             scanned += 1
             AuditVisitor(rel, findings).visit(tree)
-            if rel == "dashboard/api_v1.py":
-                api_routes_checked += _audit_api_v1_routes(source, tree, findings)
+            if rel == "dashboard/api_v1.py" or rel.startswith("dashboard/routes/"):
+                api_routes_checked += _audit_api_v1_routes(source, tree, findings, path=rel)
             for pattern in SECRET_PATTERNS:
                 if pattern.search(source):
                     findings.append({"severity": "HIGH", "code": "TRACKED_SECRET_PATTERN", "path": rel})
