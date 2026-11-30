@@ -158,9 +158,12 @@ describe("visual topology studio editing workflow",()=>{
  it("supports multi-selection, copy/paste and undo/redo keyboard commands",async()=>{
   renderPage();
   await findInitialTopologyNode();
+  await waitFor(()=>expect(screen.getByRole("button",{name:"Select all"}).disabled).toBe(false));
   fireEvent.keyDown(window,{key:"a",ctrlKey:true});
-  expect(screen.getByRole("button",{name:"Select node Router A"}).getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByRole("button",{name:"Select node Switch A"}).getAttribute("aria-pressed")).toBe("true");
+  await waitFor(()=>{
+   expect(screen.getByRole("button",{name:"Select node Router A"}).getAttribute("aria-pressed")).toBe("true");
+   expect(screen.getByRole("button",{name:"Select node Switch A"}).getAttribute("aria-pressed")).toBe("true");
+  });
 
   fireEvent.keyDown(window,{key:"c",ctrlKey:true});
   fireEvent.keyDown(window,{key:"v",ctrlKey:true});
