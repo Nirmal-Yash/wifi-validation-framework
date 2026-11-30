@@ -101,7 +101,10 @@ const DEFAULT_PERFORMANCE_POLICY=JSON.stringify({
 
 function PerformancePolicyWorkspace({user}){
  const workspace=useWorkspace();
- const projects=useAsyncLoader(()=>workspace.activeOrganizationId?api.workspaceProjects({organization_id:workspace.activeOrganizationId}):Promise.resolve({items:[]}),[workspace.activeOrganizationId],{enabled:Boolean(workspace.activeOrganizationId),queryKey:"performance-policy-projects"});
+ const canRead=canPerform(user,"performance.read");
+ const canManage=canPerform(user,"performance.manage");
+ const canPublish=canPerform(user,"performance.publish");
+ const projects=useAsyncLoader(()=>workspace.activeOrganizationId?api.workspaceProjects({organization_id:workspace.activeOrganizationId}):Promise.resolve({items:[]}),[workspace.activeOrganizationId],{enabled:Boolean(workspace.activeOrganizationId&&canRead),queryKey:"performance-policy-projects"});
  const [projectId,setProjectId]=useState(workspace.activeProjectId||"");
  const [labId,setLabId]=useState(workspace.activeLabId||"");
  const [profileId,setProfileId]=useState("");
@@ -110,20 +113,17 @@ function PerformancePolicyWorkspace({user}){
  const [profileForm,setProfileForm]=useState({name:"Wireless performance",description:"",scope_type:"LAB",scope_id:""});
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
- const labs=useAsyncLoader(()=>projectId?api.workspaceLabs(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId),queryKey:"performance-policy-labs"});
- const profiles=useAsyncLoader(()=>projectId?api.performancePolicies(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId),queryKey:"performance-policy-profiles"});
- const assignments=useAsyncLoader(()=>projectId?api.performanceAssignments(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId),queryKey:"performance-policy-assignments"});
- const revisions=useAsyncLoader(()=>profileId?api.performanceRevisions(profileId):Promise.resolve({items:[]}),[profileId],{enabled:Boolean(profileId),queryKey:"performance-policy-revisions"});
+ const labs=useAsyncLoader(()=>projectId?api.workspaceLabs(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId&&canRead),queryKey:"performance-policy-labs"});
+ const profiles=useAsyncLoader(()=>projectId?api.performancePolicies(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId&&canRead),queryKey:"performance-policy-profiles"});
+ const assignments=useAsyncLoader(()=>projectId?api.performanceAssignments(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId&&canRead),queryKey:"performance-policy-assignments"});
+ const revisions=useAsyncLoader(()=>profileId?api.performanceRevisions(profileId):Promise.resolve({items:[]}),[profileId],{enabled:Boolean(profileId&&canRead),queryKey:"performance-policy-revisions"});
  const selectedAssignment=(assignments.data?.items||[]).find(item=>item.lab_id===labId)||null;
  const effectiveRevisions=useAsyncLoader(
   ()=>selectedAssignment?api.performanceRevisions(selectedAssignment.policy_profile_id):Promise.resolve({items:[]}),
   [selectedAssignment?.policy_profile_id],
-  {enabled:Boolean(selectedAssignment?.policy_profile_id),queryKey:"performance-effective-policy-revisions"}
+  {enabled:Boolean(selectedAssignment?.policy_profile_id&&canRead),queryKey:"performance-effective-policy-revisions"}
  );
  const mutation=useMutation();
- const canRead=canPerform(user,"performance.read");
- const canManage=canPerform(user,"performance.manage");
- const canPublish=canPerform(user,"performance.publish");
  const profileRows=profiles.data?.items||[];
  const revisionRows=revisions.data?.items||[];
  const selectedRevision=revisionRows.find(item=>item.revision_id===revisionId)||null;

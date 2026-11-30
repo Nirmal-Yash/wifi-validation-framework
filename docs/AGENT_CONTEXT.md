@@ -393,3 +393,14 @@ This batch completes `RQ-031` (`Visual topology-style pipeline canvas`) without 
 - Extended `frontend/src/pipeline-graph.js` with `findPipelineCycle`, `wouldCreatePipelineCycle`, and `validatePipelineGraph` (cycle paths, self-edges, unknown prerequisites, duplicate keys, supported outcome checks).
 - Upgraded `frontend/src/components/pipeline-graph-editor.jsx` and `frontend/src/styles.css` with interactive canvas edge linking (`Connect edge`), clickable edge condition chips (`SUCCESS`/`FAILURE`/`COMPLETED`), edge removal, cycle-blocked prerequisite guards, viewport zoom/fit controls (`−`, `+`, `Fit`, `100%`), keyboard navigation (`Arrow` keys, `Delete`/`Backspace`, `Escape`), live DAG validation notices, and a `readOnly` execution DAG overlay (`executionSteps`).
 - Wired the read-only execution DAG overlay and pre-submit graph validation into `frontend/src/pages/pipelines.jsx`, with expanded tests in `frontend/src/test/pipeline-graph.test.js` and `frontend/src/test/pipelines.test.jsx`, and updated `RQ-031` to `READY_FOR_CI` in `docs/09_REQUIREMENT_TRACEABILITY.md`.
+
+
+## 41. Full frontend page test coverage, permission-fetch guards & traceability sync — 2026-11-30
+
+Commit `3380b769e9f424516ecc34117474da600b665549` passed both exact-HEAD hosted workflows: `NetRegress quality gates` (`46472763043`, 3/3 jobs) and `NetRegress Linux desktop packages` (`46472763169`, Ubuntu 22.04 and 24.04 `.deb`/AppImage builds + packaged smoke). `RQ-031`, `RQ-062`, and `RQ-063` are now marked `CI_VERIFIED` in `docs/09_REQUIREMENT_TRACEABILITY.md`.
+
+This batch closes remaining UI permission-fetch gaps and completes Vitest page-suite coverage across all routed modules:
+- Gated `PerformancePolicyWorkspace` loaders (`quality.jsx`) on `performance.read`, `RunsPage` policy selectors (`runs.jsx`) on `performance.read`, and `WorkspacePage` `projectRoles` loader (`admin.jsx`) on `members.manage || roles.read` to eliminate unnecessary `403` requests when users lack optional read permissions.
+- Added Vitest page suites for the remaining routed pages: `frontend/src/test/admin.test.jsx`, `frontend/src/test/quality.test.jsx`, `frontend/src/test/runs.test.jsx`, and `frontend/src/test/system.test.jsx`.
+
+Acceptance boundary: native interactive Linux GUI, clean-machine package install/upgrade/restore, originating vendor-app reopen, and protected `REAL_LAB` (`GNS3`/`mac80211_hwsim`/physical target) certification remain external operator gates. Keep AI/LLM/agent integration excluded.

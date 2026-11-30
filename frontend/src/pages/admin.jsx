@@ -32,7 +32,7 @@ export function WorkspacePage({user}){
  const [memberForm,setMemberForm]=useState({username:"",role_id:"project_viewer"});
  const mutation=useMutation();
  const users=useAsyncLoader(()=>api.identityUsers(),[],{queryKey:"identity-users",enabled:canManageMembers});
- const projectRoles=useAsyncLoader(()=>api.identityRoles("PROJECT"),[],{queryKey:"project-roles"});
+ const projectRoles=useAsyncLoader(()=>api.identityRoles("PROJECT"),[],{queryKey:"project-roles",enabled:canManageMembers||canPerform(user,"roles.read")});
  const selectedProject=(projects.data?.items||[]).find(item=>item.project_id===projectId)||null;
  const members=useAsyncLoader(()=>projectId?api.workspaceMembers(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId),queryKey:"project-members"});
  const labs=useAsyncLoader(()=>projectId?api.workspaceLabs(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId),queryKey:"project-labs"});
