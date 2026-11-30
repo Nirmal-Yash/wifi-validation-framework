@@ -120,7 +120,7 @@ class NativeConfigurationSnapshotService:
     content_bytes,sha256,size_bytes,metadata_json,created_at,created_by
    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
    (snapshot_id,profile["project_id"],profile_id,topology_revision_id,revision["content_sha256"],logical_node_id,device_id,
-    report["report_id"],report["capability_sha256"],adapter.descriptor.adapter_id,adapter.descriptor.adapter_version,
+    report["report_id"],report["capability_sha256"],adapter.descriptor.adapter_id,adapter.descriptor.version,
     report["platform"],report["software_version"],configuration_kind,format_id,clean_name,data,digest,len(data),metadata_json,now,actor))
    connection.execute("""INSERT INTO audit_events(audit_id,actor_username,action,resource_type,resource_id,details_json,occurred_at)
     VALUES(?,?,?,?,?,?,?)""",

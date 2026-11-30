@@ -46,7 +46,7 @@ export default function InfrastructurePage({user}) {
  const planRows=useMemo(()=>plans.map(item=>({...item,created_label:stamp(item.created_at)})),[plans]);
 
  const refresh=useCallback(async()=>{
-  if(!projectId){setModules([]);setWorkspaces([]);setPlans([]);return;}
+  if(!projectId||!canRead){setModules([]);setWorkspaces([]);setPlans([]);return;}
   setLoading(true);setError("");
   try{
    const [moduleResult,workspaceResult,planResult,topologyResult]=await Promise.all([

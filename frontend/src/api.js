@@ -150,22 +150,38 @@ async function rawDownload(path){
  return {blob:await response.blob(),filename,report:response.headers?.get?.("X-NetRegress-Native-Report")||response.headers?.get?.("X-NetRegress-Export-Report")||""};
 }
 async function rawDownloadPost(path,body){
- let response;
- try{
-  const base=await resolveApiBase();
-  const credentials=base.startsWith("http://127.0.0.1:")?"include":"same-origin";
-  response=await fetch(base+path,{method:"POST",body,credentials,cache:"no-store",headers:{...desktopAuthHeaders(),Accept:"application/octet-stream"}});
- }catch(error){
-  if(error instanceof TypeError)throw new ApiError("Cannot reach the Runner API. Launch the NetRegress desktop app or start the developer launcher.",0,"API_UNREACHABLE");
-  throw error;
+ const headers={};
+ if(!(desktopRuntime&&desktopSessionToken))headers["X-CSRF-Token"]=await ensureCsrf();
+ const send=async()=>{
+  try{
+   const base=await resolveApiBase();
+   const credentials=base.startsWith("http://127.0.0.1:")?"include":"same-origin";
+   return await fetch(base+path,{method:"POST",body,credentials,cache:"no-store",headers:{...desktopAuthHeaders(),Accept:"application/octet-stream",...headers}});
+  }catch(error){
+   if(error instanceof TypeError)throw new ApiError("Cannot reach the Runner API. Launch the NetRegress desktop app or start the developer launcher.",0,"API_UNREACHABLE");
+   throw error;
+  }
+ };
+ let response=await send();
+ if(response.status===403){
+  const bodyError=await response.json().catch(()=>null);
+  const detail=bodyError?.error||{};
+  if(detail.code==="CSRF_REQUIRED"){
+   clearCsrfToken();
+   headers["X-CSRF-Token"]=await ensureCsrf();
+   response=await send();
+  }else{
+   throw new ApiError(detail.message||`Runner API request failed (HTTP ${response.status})`,response.status,detail.code||"REQUEST_FAILED",detail.details||{});
+  }
  }
+ if(response.status===401)notifyExpired(path);
  if(!response.ok){
-  const body=await response.json().catch(()=>null);
-  const detail=body?.error||{};
+  const bodyError=await response.json().catch(()=>null);
+  const detail=bodyError?.error||{};
   throw new ApiError(detail.message||`Runner API request failed (HTTP ${response.status})`,response.status,detail.code||"REQUEST_FAILED",detail.details||{});
  }
  const disposition=response.headers?.get?.("content-disposition")||"";
- const encodedName=disposition.match(/filename\\*=UTF-8''([^;]+)/i)?.[1];
+ const encodedName=disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
  const plainName=disposition.match(/filename="?([^";]+)"?/i)?.[1];
  let filename="native-topology-conversion";
  try{filename=encodedName?decodeURIComponent(encodedName):plainName||filename;}catch{filename=plainName||filename;}

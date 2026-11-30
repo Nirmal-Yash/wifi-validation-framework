@@ -169,3 +169,27 @@ describe("Runner API session and CSRF client",()=>{
   }
  });
 
+ it("decodes RFC 5987 UTF-8 filenames and attaches CSRF tokens in rawDownloadPost responses",async()=>{
+  const headers={
+   get:name=>{
+    const key=String(name||"").toLowerCase();
+    if(key==="content-disposition")return"attachment; filename=\"fallback.zip\"; filename*=UTF-8''topo%20export.gns3project";
+    if(key==="x-netregress-conversion-report")return"{\"nodes\":2}";
+    return null;
+   },
+  };
+  const blobValue=new Blob(["zip-bytes"],{type:"application/zip"});
+  const fetchMock=vi.fn()
+   .mockResolvedValueOnce(success({csrf_token:"csrf-download"}))
+   .mockResolvedValueOnce({status:200,ok:true,headers,blob:async()=>blobValue});
+  vi.stubGlobal("fetch",fetchMock);
+  const payload=new FormData();
+  payload.append("project_id","project-1");
+  const result=await api.convertNativeTopology(payload);
+  expect(result.filename).toBe("topo export.gns3project");
+  expect(result.report).toBe("{\"nodes\":2}");
+  expect(result.blob).toBe(blobValue);
+  expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/topologies/convert/native");
+  expect(fetchMock.mock.calls[1][1].headers["X-CSRF-Token"]).toBe("csrf-download");
+ });
+

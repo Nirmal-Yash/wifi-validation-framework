@@ -127,8 +127,8 @@ def test_project_role_permissions_are_intersected_with_global_authority(tmp_path
         custom["role_id"], ["workspace.read", "runs.execute"], "owner"
     )
     identity.assign_project_role(
-        username="viewer", role_id=custom["role_id"],
-        scope_type="PROJECT", scope_id=project.project_id, actor="owner",
+        username="viewer", project_id=project.project_id,
+        role_id=custom["role_id"], actor="owner",
     )
     # A custom Project role cannot elevate a Global Viewer.
     assert not identity.authorize("viewer", "execute", project.project_id)

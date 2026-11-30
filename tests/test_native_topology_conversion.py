@@ -42,25 +42,29 @@ def test_cml_to_gns3_template_conversion_transfers_layout_and_reports_losses():
     source_decoded = CMLTopologyCodec().decode(CML_SOURCE, "source.yaml")
     source_positions = {item["label"]: (item["x"], item["y"]) for item in source_decoded.presentation["nodes"]}
     output_positions = {item["label"]: (item["x"], item["y"]) for item in decoded.presentation["nodes"]}
-    assert output_positions["R1"] == pytest.approx(source_positions["R1"])
-    assert output_positions["SW1"] == pytest.approx(source_positions["SW1"])
+    # CML defaults to 1000x620 while GNS3_SOURCE sets 1200x800; layout is scaled proportionally.
+    assert output_positions["R1"] == pytest.approx((source_positions["R1"][0] * 1.2, round(source_positions["R1"][1] / 620 * 800)))
+    assert output_positions["SW1"] == pytest.approx((source_positions["SW1"][0] * 1.2, round(source_positions["SW1"][1] / 620 * 800)))
 
 
 def test_conversion_requires_bijective_semantic_node_mapping():
     target = _gns3_switch_template()
     source = CMLTopologyCodec().decode(CML_SOURCE, "source.yaml")
     destination = GNS3TopologyCodec().decode(target, "destination.gns3")
+    src_ids = [item["id"] for item in source.topology_definition["nodes"]]
+    dst_id = destination.topology_definition["nodes"][0]["id"]
     with pytest.raises(NativeTopologyConversionError, match="one-to-one"):
         NativeTopologyConversionService().convert(
             CML_SOURCE, target, source_filename="source.yaml",
             target_template_filename="destination.gns3",
-            mapping={"nodes": {"n0": "gns3-node-a", "n1": "gns3-node-a"}},
+            mapping={"nodes": {src_ids[0]: dst_id, src_ids[1]: dst_id}},
         )
 
 
 def test_conversion_refuses_node_type_or_link_endpoint_mismatch():
     value = json.loads(_gns3_switch_template())
     value["topology"]["nodes"][1]["node_type"] = "dynamips"
+    value["topology"]["nodes"][1]["template_id"] = "c7200"
     bad_template = json.dumps(value, separators=(",", ":")).encode()
     with pytest.raises(NativeTopologyConversionError, match="node type mismatch"):
         NativeTopologyConversionService().convert(

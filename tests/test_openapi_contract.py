@@ -159,3 +159,28 @@ def test_openapi_documents_native_topology_codec_contracts():
     native_import = content.split("  /topologies/import/native:", 1)[1].split("\n  /", 1)[0]
     for detail in ("50 MiB", "GNS3", "CML", "EVE-NG", "topology.manage", "source bytes"):
         assert detail.lower() in native_import.lower()
+
+
+def test_openapi_routes_match_registered_flask_api_v1_blueprint(tmp_path):
+    from dashboard.app import create_app
+
+    app = create_app(database_path=tmp_path / "openapi_parity.db")
+    flask_routes: dict[str, set[str]] = {}
+    for rule in app.url_map.iter_rules():
+        if not rule.rule.startswith("/api/v1"):
+            continue
+        path = rule.rule[len("/api/v1"):] or "/"
+        path = re.sub(r"<(?:[^:>]+:)?([^>]+)>", r"{\1}", path)
+        methods = {m for m in rule.methods if m not in {"HEAD", "OPTIONS"}}
+        flask_routes.setdefault(path, set()).update(methods)
+
+    document = yaml.safe_load(SPEC.read_text(encoding="utf-8"))
+    http_methods = {"get", "post", "put", "patch", "delete"}
+    openapi_routes: dict[str, set[str]] = {}
+    for path, item in document.get("paths", {}).items():
+        openapi_routes[path] = {m.upper() for m in item if m.lower() in http_methods}
+
+    assert flask_routes == openapi_routes, (
+        f"Missing in OpenAPI: {sorted((p, sorted(ms - openapi_routes.get(p, set()))) for p, ms in flask_routes.items() if ms - openapi_routes.get(p, set()))}; "
+        f"Extra in OpenAPI: {sorted((p, sorted(ms - flask_routes.get(p, set()))) for p, ms in openapi_routes.items() if ms - flask_routes.get(p, set()))}"
+    )

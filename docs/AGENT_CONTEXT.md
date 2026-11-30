@@ -370,3 +370,16 @@ RQ-055–RQ-059 are CI_VERIFIED on exact source commit `3fc4ab73d47d9dc7634cd30e
 ## 38. Stage G G02–G06 exact-head verification — 2026-11-26
 
 G02–G06 source, codec fixtures, import/export lifecycle, API contracts and Topology Studio integration passed the exact-main NetRegress quality workflow [45825419696](https://github.com/Nirmal-Yash/wifi-validation-framework/actions/runs/45825419696) on commit `9ded2e3462c2a2a82b2979ed343e9e8ab726622a`. All three workflow jobs passed: backend session/RBAC/Run/evidence, frontend tests/production build, and dashboard startup/proxy/session smoke. Backend included strict source security audit, API security boundaries, full authentication/dashboard/Phase B–I correctness and repeated Linux locking/process/recovery reliability checks. RQ-055–RQ-059 are now CI_VERIFIED. Linux desktop package workflow [45825419789](https://github.com/Nirmal-Yash/wifi-validation-framework/actions/runs/45825419789) remained active when documented. Do not claim packaged desktop qualification until that matrix completes. GNS3/CML/VM Maestro/EVE-NG originating application reopen, associated asset/image and live controller qualification remain external acceptance. Continue with G07 only as a new package; G08–G12 are still separate roadmap work. Preserve the documented codec export limits and no-AI boundary.
+
+
+## 39. Core hardening, OpenAPI route parity & test reconciliation — 2026-11-30
+
+Upstream commit `96bb27d9c3014f32671808e7bc817cb1b41ad7d7` (quality run `45953522755` and desktop run `45953522736`) integrated Stage G G07–G12 and EXP-P11–P14 on `main`; `docs/09_REQUIREMENT_TRACEABILITY.md` is reconciled accordingly (`RQ-024`, `RQ-060`–`RQ-067`).
+
+This core maintenance batch hardens backend/frontend contracts and CI test coverage under the canonical Linux runner architecture:
+- Fixed `NativeConfigurationSnapshotService.record_snapshot` (`adapter.descriptor.version`), aligned `tests/test_native_topology_conversion.py` and `tests/test_stage_b_identity.py` with current service contracts, and wired `tests/test_native_topology_conversion.py`, `tests/test_native_configuration_snapshots.py`, and `tests/test_stage_b_identity.py` into `.github/workflows/netregress-quality.yml` while deduplicating repeated test entries.
+- Fixed `rawDownloadPost` in `frontend/src/api.js` (RFC 5987 `filename*=UTF-8''...` extraction regex, browser `X-CSRF-Token` attachment with `CSRF_REQUIRED` retry, and `401` session-expiry notification) with regression coverage in `frontend/src/test/api.security.test.js`.
+- Guarded `InfrastructurePage` `refresh()` when `infrastructure.read` is missing, and added Vitest page suites for `devices.jsx`, `pipelines.jsx`, and `infrastructure.jsx`.
+- Documented all 56 remaining live `/api/v1/*` route-methods in `docs/openapi.yaml` (full 179/179 bidirectional Flask-vs-OpenAPI route-method parity enforced in `tests/test_openapi_contract.py`).
+
+Acceptance boundary: native Linux GUI desktop qualification, clean-machine install/upgrade/backup/restore, vendor application reopen, and `REAL_LAB` (`GNS3`/`mac80211_hwsim`/physical target) evidence remain separate operator gates. Keep AI/LLM/agent integration excluded.

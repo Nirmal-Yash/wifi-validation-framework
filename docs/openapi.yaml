@@ -1637,6 +1637,945 @@ paths:
       responses:
         "200": {description: Rollback command completed and the target version was independently verified}
         "400": {description: Invalid request or rollback verification failed}
+  /setup/status:
+    get:
+      operationId: getFirstRunSetupStatus
+      security: []
+      summary: Report whether loopback initial Owner setup is still required
+      responses:
+        "200": {description: First-run setup status (`first_run_required`)}
+  /setup/owner:
+    post:
+      operationId: completeFirstRunOwnerSetup
+      security: []
+      summary: Create the initial Owner account once from loopback when no users exist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string, format: password}
+      responses:
+        "200": {description: Initial Owner created}
+        "400": {description: Invalid username or password policy violation}
+        "403": {description: Loopback client and trusted Origin required}
+        "409": {description: Initial Owner setup already completed}
+        "429": {description: Rate limit exceeded}
+  /identity/roles/{role_id}:
+    delete:
+      operationId: deleteCustomRole
+      parameters:
+        - {$ref: '#/components/parameters/RoleId'}
+      summary: Delete an unassigned custom RBAC role (`roles.manage` global)
+      responses:
+        "200": {description: Custom role deleted}
+        "403": {description: Caller lacks global `roles.manage`}
+        "404": {description: Role not found}
+        "409": {description: Built-in or assigned role cannot be deleted}
+  /devices:
+    get:
+      operationId: listDevices
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+        - {name: lab_id, in: query, required: false, schema: {type: string}}
+        - {name: status, in: query, required: false, schema: {type: string, enum: [ACTIVE, ARCHIVED]}}
+      summary: List Project/Lab-scoped inventory devices (`devices.read`)
+      responses:
+        "200": {description: Device inventory list}
+        "400": {description: Missing project_id or invalid status}
+        "403": {description: Caller lacks `devices.read`}
+    post:
+      operationId: createDevice
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Register a Project/Lab-scoped device (`devices.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, name, device_type]
+              properties:
+                project_id: {type: string}
+                lab_id: {type: string}
+                name: {type: string}
+                device_type: {type: string}
+                vendor: {type: string}
+                model: {type: string}
+                management_address: {type: string}
+                serial_number: {type: string}
+                os_version: {type: string}
+                tags: {type: array, items: {type: string}}
+                metadata: {type: object}
+      responses:
+        "201": {description: Created device record}
+        "400": {description: Invalid device payload}
+        "403": {description: Caller lacks `devices.manage`}
+        "404": {description: Project or Lab not found}
+  /devices/{device_id}:
+    get:
+      operationId: getDevice
+      parameters:
+        - {name: device_id, in: path, required: true, schema: {type: string}}
+      summary: Retrieve device metadata within Project scope (`devices.read`)
+      responses:
+        "200": {description: Device record}
+        "403": {description: Caller lacks `devices.read`}
+        "404": {description: Device not found}
+    patch:
+      operationId: updateDevice
+      parameters:
+        - {name: device_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Update device attributes or archive status (`devices.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        "200": {description: Updated device record}
+        "400": {description: Invalid device update payload}
+        "403": {description: Caller lacks `devices.manage`}
+        "404": {description: Device not found}
+  /credentials:
+    get:
+      operationId: listCredentials
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+        - {name: device_id, in: query, required: false, schema: {type: string}}
+      summary: List write-only Credential Vault metadata without plaintext secrets (`credentials.read`)
+      responses:
+        "200": {description: Masked credential metadata list}
+        "400": {description: Missing project_id}
+        "403": {description: Caller lacks `credentials.read`}
+    post:
+      operationId: createCredential
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Store an encrypted Credential Vault entry (`credentials.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, label, credential_type, secret]
+              properties:
+                project_id: {type: string}
+                device_id: {type: string}
+                label: {type: string}
+                credential_type: {type: string}
+                username: {type: string}
+                secret: {type: string, format: password}
+      responses:
+        "201": {description: Credential Vault record metadata created}
+        "400": {description: Invalid credential payload}
+        "403": {description: Caller lacks `credentials.manage`}
+        "404": {description: Project or device not found}
+        "503": {description: Credential encryption vault key unavailable}
+  /credentials/{credential_id}:
+    delete:
+      operationId: revokeCredential
+      parameters:
+        - {name: credential_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Revoke a Credential Vault record (`credentials.manage`)
+      responses:
+        "200": {description: Credential revoked}
+        "403": {description: Caller lacks `credentials.manage`}
+        "404": {description: Credential not found}
+        "409": {description: Credential state transition conflict}
+  /credentials/{credential_id}/rotate:
+    post:
+      operationId: rotateCredential
+      parameters:
+        - {name: credential_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Rotate secret material for a Credential Vault entry (`credentials.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [secret]
+              properties:
+                username: {type: string}
+                secret: {type: string, format: password}
+      responses:
+        "200": {description: Rotated credential metadata}
+        "400": {description: Invalid secret rotation payload}
+        "403": {description: Caller lacks `credentials.manage`}
+        "404": {description: Credential not found}
+        "409": {description: Credential already revoked or conflict}
+  /credentials/{credential_id}/verify:
+    post:
+      operationId: verifyCredential
+      parameters:
+        - {name: credential_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Record verification of a Credential Vault entry without exposing plaintext (`credentials.verify`)
+      responses:
+        "200": {description: Credential verification status updated}
+        "403": {description: Caller lacks `credentials.verify`}
+        "404": {description: Credential not found}
+        "409": {description: Credential verification blocked by state}
+  /configuration/schemas:
+    get:
+      operationId: listConfigurationSchemas
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+      summary: List Project-scoped configuration JSON Schemas (`configurations.read`)
+      responses:
+        "200": {description: Registered configuration schemas}
+        "400": {description: Missing project_id}
+        "403": {description: Caller lacks `configurations.read`}
+    post:
+      operationId: registerConfigurationSchema
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Register a versioned configuration JSON Schema (`configurations.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, schema_id, version, name, definition]
+              properties:
+                project_id: {type: string}
+                schema_id: {type: string}
+                version: {type: integer}
+                name: {type: string}
+                definition: {type: object}
+      responses:
+        "201": {description: Registered configuration schema}
+        "400": {description: Invalid schema payload}
+        "403": {description: Caller lacks `configurations.manage`}
+  /configuration/profiles:
+    get:
+      operationId: listConfigurationProfiles
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+      summary: List Project/Lab/Device configuration profiles (`configurations.read`)
+      responses:
+        "200": {description: Configuration profiles list}
+        "400": {description: Missing project_id}
+        "403": {description: Caller lacks `configurations.read`}
+    post:
+      operationId: createConfigurationProfile
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Create a schema-bound configuration profile (`configurations.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, scope_type, scope_id, name, schema_record_id]
+              properties:
+                project_id: {type: string}
+                scope_type: {type: string, enum: [PROJECT, LAB, DEVICE]}
+                scope_id: {type: string}
+                name: {type: string}
+                description: {type: string}
+                schema_record_id: {type: string}
+      responses:
+        "201": {description: Configuration profile created}
+        "400": {description: Invalid configuration profile payload}
+        "403": {description: Caller lacks `configurations.manage`}
+        "404": {description: Project, scope target or schema not found}
+  /configuration/profiles/{profile_id}/revisions:
+    get:
+      operationId: listConfigurationRevisions
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+      summary: List immutable revisions for a configuration profile (`configurations.read`)
+      responses:
+        "200": {description: Configuration revisions list}
+        "403": {description: Caller lacks `configurations.read`}
+        "404": {description: Configuration profile not found}
+    post:
+      operationId: createConfigurationRevision
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Create a schema-validated draft configuration revision (`configurations.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                values: {type: object}
+                provenance: {type: string}
+      responses:
+        "201": {description: Configuration draft revision created}
+        "400": {description: Schema validation failed or invalid payload}
+        "403": {description: Caller lacks `configurations.manage`}
+        "404": {description: Configuration profile not found}
+  /configuration/profiles/{profile_id}/publish:
+    post:
+      operationId: publishConfigurationRevision
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Publish a draft configuration revision (`configurations.publish`; creator cannot self-approve)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision_id]
+              properties:
+                revision_id: {type: string}
+      responses:
+        "200": {description: Published configuration revision}
+        "403": {description: Caller lacks `configurations.publish`}
+        "404": {description: Profile or revision not found}
+        "409": {description: Self-approval blocked or revision not publishable}
+  /configuration/profiles/{profile_id}/rollback:
+    post:
+      operationId: rollbackConfigurationRevision
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Create a rollback revision from a historical configuration revision (`configurations.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source_revision_id]
+              properties:
+                source_revision_id: {type: string}
+      responses:
+        "201": {description: Rollback revision created}
+        "403": {description: Caller lacks `configurations.manage`}
+        "404": {description: Profile or source revision not found}
+        "409": {description: Rollback conflict}
+  /configuration/profiles/{profile_id}/apply:
+    post:
+      operationId: assignConfigurationRevision
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Assign a published configuration revision to a Project, Lab or Device (`configurations.publish`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision_id, target_type, target_id]
+              properties:
+                revision_id: {type: string}
+                target_type: {type: string, enum: [PROJECT, LAB, DEVICE]}
+                target_id: {type: string}
+      responses:
+        "200": {description: Configuration assignment recorded}
+        "400": {description: Invalid assignment target or unpublished revision}
+        "403": {description: Caller lacks `configurations.publish`}
+        "404": {description: Profile, revision or target not found}
+  /configuration/assignments:
+    get:
+      operationId: listConfigurationAssignments
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+      summary: List configuration revision assignments for a Project (`configurations.read`)
+      responses:
+        "200": {description: Configuration assignments list}
+        "400": {description: Missing project_id}
+        "403": {description: Caller lacks `configurations.read`}
+  /configuration/resolve:
+    post:
+      operationId: resolveEffectiveConfiguration
+      summary: Resolve merged Project -> Lab -> Device configuration preview (`configurations.read`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id]
+              properties:
+                project_id: {type: string}
+                lab_id: {type: string}
+                device_id: {type: string}
+      responses:
+        "200": {description: Effective merged configuration and provenance}
+        "400": {description: Missing or invalid resolution scope}
+        "403": {description: Caller lacks `configurations.read`}
+  /configuration/import-yaml:
+    post:
+      operationId: importConfigurationYaml
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Import YAML text into a new draft configuration revision (`configurations.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [profile_id, yaml_text]
+              properties:
+                profile_id: {type: string}
+                yaml_text: {type: string}
+      responses:
+        "201": {description: Imported YAML draft revision}
+        "400": {description: Invalid YAML or schema validation failed}
+        "403": {description: Caller lacks `configurations.manage`}
+        "404": {description: Configuration profile not found}
+  /configuration/profiles/{profile_id}/deploy-plan:
+    post:
+      operationId: planConfigurationDeployment
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+      summary: Generate an immutable preview deployment plan and SHA-256 digest without touching the device (`configurations.read`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision_id, device_id]
+              properties:
+                revision_id: {type: string}
+                device_id: {type: string}
+                ssh_credential_id: {type: string}
+                wifi_psk_credential_id: {type: string}
+      responses:
+        "200": {description: Planned configuration commands and confirmation SHA-256}
+        "400": {description: Invalid deployment target or credential scope}
+        "403": {description: Caller lacks `configurations.read`}
+        "404": {description: Profile, revision, device or credential not found}
+        "409": {description: Revision is not published}
+  /configuration/profiles/{profile_id}/deploy:
+    post:
+      operationId: deployConfigurationRevision
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Deploy a published configuration revision to a target device using plan confirmation SHA-256 (`configurations.deploy`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision_id, device_id, expected_sha256, confirmed]
+              properties:
+                revision_id: {type: string}
+                device_id: {type: string}
+                ssh_credential_id: {type: string}
+                wifi_psk_credential_id: {type: string}
+                expected_sha256: {type: string}
+                confirmed: {type: boolean}
+      responses:
+        "200": {description: Device deployment record and verification result}
+        "403": {description: Caller lacks `configurations.deploy`}
+        "404": {description: Profile, revision, device or credential not found}
+        "409": {description: Confirmation or SHA-256 mismatch or unpublished revision}
+        "502": {description: Target device deployment failed}
+  /configuration/devices/{device_id}/deployments:
+    get:
+      operationId: listDeviceConfigurationDeployments
+      parameters:
+        - {name: device_id, in: path, required: true, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer}}
+      summary: List immutable configuration deployment history for a device (`configurations.read`)
+      responses:
+        "200": {description: Device deployment history}
+        "403": {description: Caller lacks `configurations.read`}
+        "404": {description: Device not found}
+  /performance/policies:
+    get:
+      operationId: listPerformancePolicies
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+      summary: List Project/Lab performance policy profiles (`performance.read`)
+      responses:
+        "200": {description: Performance policy profiles list}
+        "400": {description: Missing project_id}
+        "403": {description: Caller lacks `performance.read`}
+    post:
+      operationId: createPerformancePolicy
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Create a Project or Lab performance policy profile (`performance.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, scope_type, scope_id, name]
+              properties:
+                project_id: {type: string}
+                scope_type: {type: string, enum: [PROJECT, LAB]}
+                scope_id: {type: string}
+                name: {type: string}
+                description: {type: string}
+      responses:
+        "201": {description: Performance policy profile created}
+        "400": {description: Invalid performance policy payload}
+        "403": {description: Caller lacks `performance.manage`}
+        "404": {description: Project or scope target not found}
+  /performance/policies/{profile_id}/revisions:
+    get:
+      operationId: listPerformancePolicyRevisions
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+      summary: List revisions for a performance policy profile (`performance.read`)
+      responses:
+        "200": {description: Performance policy revisions}
+        "403": {description: Caller lacks `performance.read`}
+        "404": {description: Performance policy profile not found}
+    post:
+      operationId: createPerformancePolicyRevision
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Create a draft revision for a performance policy (`performance.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [definition]
+              properties:
+                definition: {type: object}
+      responses:
+        "201": {description: Draft performance policy revision created}
+        "400": {description: Invalid threshold definition}
+        "403": {description: Caller lacks `performance.manage`}
+        "404": {description: Performance policy profile not found}
+  /performance/policies/{profile_id}/publish:
+    post:
+      operationId: publishPerformancePolicyRevision
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Publish a draft performance policy revision (`performance.publish`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision_id]
+              properties:
+                revision_id: {type: string}
+      responses:
+        "200": {description: Published performance policy revision}
+        "403": {description: Caller lacks `performance.publish`}
+        "404": {description: Policy or revision not found}
+        "409": {description: Self-approval blocked or conflict}
+  /performance/policies/{profile_id}/assign:
+    post:
+      operationId: assignPerformancePolicyRevision
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Assign a published performance policy revision to a Lab or Project (`performance.publish`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision_id]
+              properties:
+                revision_id: {type: string}
+                lab_id: {type: string}
+      responses:
+        "200": {description: Performance policy assignment saved}
+        "400": {description: Invalid assignment or unpublished revision}
+        "403": {description: Caller lacks `performance.publish`}
+        "404": {description: Policy, revision or lab not found}
+  /performance/assignments:
+    get:
+      operationId: listPerformanceAssignments
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+      summary: List active performance policy assignments in a Project (`performance.read`)
+      responses:
+        "200": {description: Performance policy assignments}
+        "400": {description: Missing project_id}
+        "403": {description: Caller lacks `performance.read`}
+  /performance/evaluate:
+    post:
+      operationId: evaluatePerformancePolicy
+      summary: Evaluate candidate KPI metrics against a performance policy revision (`performance.read`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision_id, metrics]
+              properties:
+                revision_id: {type: string}
+                metrics: {type: object}
+      responses:
+        "200": {description: KPI gate evaluation result}
+        "400": {description: Missing revision_id or invalid metrics}
+        "403": {description: Caller lacks `performance.read`}
+  /topologies:
+    get:
+      operationId: listTopologyProfiles
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+      summary: List Project/Lab topology profiles (`topology.read`)
+      responses:
+        "200": {description: Topology profiles list}
+        "400": {description: Missing project_id}
+        "403": {description: Caller lacks `topology.read`}
+    post:
+      operationId: createTopologyProfile
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Create a logical topology profile (`topology.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, name]
+              properties:
+                project_id: {type: string}
+                name: {type: string}
+                description: {type: string}
+                scope_type: {type: string, enum: [PROJECT, LAB]}
+                scope_id: {type: string}
+      responses:
+        "201": {description: Created topology profile}
+        "400": {description: Invalid topology profile payload}
+        "403": {description: Caller lacks `topology.manage`}
+        "404": {description: Project or scope target not found}
+  /topologies/{profile_id}/revisions:
+    get:
+      operationId: listTopologyRevisions
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+      summary: List revisions of a topology profile (`topology.read`)
+      responses:
+        "200": {description: Topology revisions list}
+        "403": {description: Caller lacks `topology.read`}
+        "404": {description: Topology profile not found}
+    post:
+      operationId: createTopologyRevision
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Validate and persist a new draft topology revision (`topology.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [definition]
+              properties:
+                definition: {type: object}
+      responses:
+        "201": {description: Draft topology revision created}
+        "400": {description: Invalid request envelope}
+        "403": {description: Caller lacks `topology.manage`}
+        "404": {description: Topology profile not found}
+        "422": {description: Topology schema or reference validation failed}
+  /topologies/{profile_id}/publish:
+    post:
+      operationId: publishTopologyRevision
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Publish a draft topology revision (`topology.publish`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision_id]
+              properties:
+                revision_id: {type: string}
+      responses:
+        "200": {description: Published topology revision}
+        "403": {description: Caller lacks `topology.publish`}
+        "404": {description: Topology profile or revision not found}
+        "409": {description: Self-approval blocked or conflict}
+  /topologies/{profile_id}/apply:
+    post:
+      operationId: applyTopologyRevision
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Apply a confirmed published topology revision against the bound provider (`topology.apply`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision_id, expected_sha256, confirmed]
+              properties:
+                revision_id: {type: string}
+                expected_sha256: {type: string}
+                confirmed: {type: boolean}
+      responses:
+        "200": {description: Applied provider execution record}
+        "403": {description: Caller lacks `topology.apply`}
+        "404": {description: Profile, revision or provider binding not found}
+        "409": {description: Plan SHA-256 mismatch, unconfirmed or unpublished revision}
+        "502": {description: Provider apply error}
+  /topologies/{profile_id}/reconciliation:
+    get:
+      operationId: getTopologyReconciliation
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {name: revision_id, in: query, required: false, schema: {type: string}}
+      summary: Compare logical topology revision against live provider state (`topology.read`)
+      responses:
+        "200": {description: Topology reconciliation diff}
+        "403": {description: Caller lacks `topology.read`}
+        "404": {description: Profile, revision or provider binding not found}
+        "409": {description: Provider binding inactive}
+        "502": {description: Provider inspection failed}
+  /topologies/{profile_id}/applies:
+    get:
+      operationId: listTopologyApplies
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+      summary: List historical provider apply runs for a topology profile (`topology.read`)
+      responses:
+        "200": {description: Topology apply history}
+        "403": {description: Caller lacks `topology.read`}
+        "404": {description: Topology profile not found}
+  /topologies/{profile_id}/nodes/{logical_node_id}/{action}:
+    post:
+      operationId: operateTopologyNode
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {name: logical_node_id, in: path, required: true, schema: {type: string}}
+        - {name: action, in: path, required: true, schema: {type: string, enum: [start, stop, START, STOP]}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Start or stop a bound provider node for a topology profile (`topology.provider.operate`)
+      responses:
+        "200": {description: Provider node state updated}
+        "403": {description: Caller lacks `topology.provider.operate`}
+        "404": {description: Profile, node mapping or provider binding not found}
+        "409": {description: Node operation blocked by current state}
+        "502": {description: Provider controller error}
+  /labs/{lab_id}/provisioning-plan:
+    get:
+      operationId: getLabProvisioningPlan
+      parameters:
+        - {$ref: '#/components/parameters/LabId'}
+      summary: Preview non-destructive Wi-Fi lab provisioning plan (`topology.read`)
+      responses:
+        "200": {description: Lab provisioning preview plan}
+        "403": {description: Caller lacks `topology.read`}
+        "404": {description: Lab or bound provider not found}
+  /labs/{lab_id}/provision:
+    post:
+      operationId: provisionLab
+      parameters:
+        - {$ref: '#/components/parameters/LabId'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Execute confirmed Wi-Fi lab provisioning against the bound provider (`topology.provider.operate`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirmed]
+              properties:
+                confirmed: {type: boolean}
+      responses:
+        "200": {description: Lab provisioning execution result}
+        "403": {description: Caller lacks `topology.provider.operate`}
+        "404": {description: Lab or provider binding not found}
+        "409": {description: Confirmation required or provisioning state conflict}
+        "502": {description: Provider provisioning failed}
+  /pipelines:
+    get:
+      operationId: listPipelines
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+        - {name: lab_id, in: query, required: false, schema: {type: string}}
+      summary: List Project/Lab test pipelines (`pipelines.read`)
+      responses:
+        "200": {description: Pipelines list}
+        "400": {description: Missing project_id}
+        "403": {description: Caller lacks `pipelines.read`}
+    post:
+      operationId: createPipeline
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Create a Project/Lab pipeline and initial draft revision (`pipelines.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, name, definition]
+              properties:
+                project_id: {type: string}
+                lab_id: {type: string}
+                name: {type: string}
+                description: {type: string}
+                definition: {type: object}
+      responses:
+        "201": {description: Pipeline created}
+        "400": {description: Invalid pipeline definition}
+        "403": {description: Caller lacks `pipelines.manage`}
+        "404": {description: Project or Lab not found}
+        "409": {description: Pipeline state conflict}
+  /pipelines/{pipeline_id}:
+    get:
+      operationId: getPipeline
+      parameters:
+        - {name: pipeline_id, in: path, required: true, schema: {type: string}}
+      summary: Retrieve pipeline metadata and revisions (`pipelines.read`)
+      responses:
+        "200": {description: Pipeline detail}
+        "403": {description: Caller lacks `pipelines.read`}
+        "404": {description: Pipeline not found}
+  /pipelines/{pipeline_id}/revisions:
+    post:
+      operationId: createPipelineRevision
+      parameters:
+        - {name: pipeline_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Create a draft revision for an existing pipeline (`pipelines.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [definition]
+              properties:
+                definition: {type: object}
+      responses:
+        "201": {description: Pipeline draft revision created}
+        "400": {description: Invalid pipeline definition}
+        "403": {description: Caller lacks `pipelines.manage`}
+        "404": {description: Pipeline not found}
+        "409": {description: Pipeline revision conflict}
+  /pipelines/{pipeline_id}/publish:
+    post:
+      operationId: publishPipelineRevision
+      parameters:
+        - {name: pipeline_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Publish a pipeline draft revision (`pipelines.manage`; creator cannot self-approve)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision_id]
+              properties:
+                revision_id: {type: string}
+      responses:
+        "200": {description: Published pipeline revision}
+        "400": {description: Missing revision_id}
+        "403": {description: Caller lacks `pipelines.manage`}
+        "404": {description: Pipeline or revision not found}
+        "409": {description: Self-approval blocked or revision conflict}
+  /pipelines/{pipeline_id}/executions:
+    get:
+      operationId: listPipelineExecutions
+      parameters:
+        - {name: pipeline_id, in: path, required: true, schema: {type: string}}
+      summary: List execution history for a pipeline (`pipelines.read`)
+      responses:
+        "200": {description: Pipeline executions list}
+        "403": {description: Caller lacks `pipelines.read`}
+        "404": {description: Pipeline not found}
+    post:
+      operationId: enqueuePipelineExecution
+      parameters:
+        - {name: pipeline_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Queue execution of a published pipeline revision (`pipelines.execute`)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                revision_id: {type: string}
+                inputs: {type: object}
+      responses:
+        "202": {description: Pipeline execution enqueued}
+        "400": {description: Invalid execution inputs}
+        "403": {description: Caller lacks `pipelines.execute`}
+        "404": {description: Pipeline or revision not found}
+        "409": {description: Pipeline revision unpublished or conflict}
+  /pipeline-executions/{execution_id}:
+    get:
+      operationId: getPipelineExecution
+      parameters:
+        - {name: execution_id, in: path, required: true, schema: {type: string}}
+      summary: Retrieve status and step details of a pipeline execution (`pipelines.read`)
+      responses:
+        "200": {description: Pipeline execution detail}
+        "403": {description: Caller lacks `pipelines.read`}
+        "404": {description: Pipeline execution not found}
+  /pipeline-executions/{execution_id}/cancel:
+    post:
+      operationId: cancelPipelineExecution
+      parameters:
+        - {name: execution_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Cancel a queued or running pipeline execution (`pipelines.execute`)
+      responses:
+        "200": {description: Pipeline execution cancelled}
+        "403": {description: Caller lacks `pipelines.execute`}
+        "404": {description: Pipeline execution not found}
+        "409": {description: Execution already finished}
+  /pipeline-executions/{execution_id}/recover:
+    post:
+      operationId: recoverPipelineExecution
+      parameters:
+        - {name: execution_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Confirm recovery of a stale or interrupted pipeline execution (`pipelines.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirmed]
+              properties:
+                confirmed: {type: boolean}
+      responses:
+        "200": {description: Pipeline execution recovered}
+        "403": {description: Caller lacks `pipelines.manage`}
+        "404": {description: Pipeline execution not found}
+        "409": {description: Confirmation required or execution not recoverable}
 
 components:
   parameters:
