@@ -383,3 +383,13 @@ This core maintenance batch hardens backend/frontend contracts and CI test cover
 - Documented all 56 remaining live `/api/v1/*` route-methods in `docs/openapi.yaml` (full 179/179 bidirectional Flask-vs-OpenAPI route-method parity enforced in `tests/test_openapi_contract.py`).
 
 Acceptance boundary: native Linux GUI desktop qualification, clean-machine install/upgrade/backup/restore, vendor application reopen, and `REAL_LAB` (`GNS3`/`mac80211_hwsim`/physical target) evidence remain separate operator gates. Keep AI/LLM/agent integration excluded.
+
+
+## 40. Visual pipeline workflow canvas & execution DAG overlay (RQ-031) — 2026-11-30
+
+Upstream commit `4c7cd555a501096193278a50b94674bcbb6a3577` passed `NetRegress quality gates` (`46469351470`: 3/3 jobs green).
+
+This batch completes `RQ-031` (`Visual topology-style pipeline canvas`) without introducing any unimplemented step types or bypassing backend `PipelineService.normalize_definition` validation:
+- Extended `frontend/src/pipeline-graph.js` with `findPipelineCycle`, `wouldCreatePipelineCycle`, and `validatePipelineGraph` (cycle paths, self-edges, unknown prerequisites, duplicate keys, supported outcome checks).
+- Upgraded `frontend/src/components/pipeline-graph-editor.jsx` and `frontend/src/styles.css` with interactive canvas edge linking (`Connect edge`), clickable edge condition chips (`SUCCESS`/`FAILURE`/`COMPLETED`), edge removal, cycle-blocked prerequisite guards, viewport zoom/fit controls (`−`, `+`, `Fit`, `100%`), keyboard navigation (`Arrow` keys, `Delete`/`Backspace`, `Escape`), live DAG validation notices, and a `readOnly` execution DAG overlay (`executionSteps`).
+- Wired the read-only execution DAG overlay and pre-submit graph validation into `frontend/src/pages/pipelines.jsx`, with expanded tests in `frontend/src/test/pipeline-graph.test.js` and `frontend/src/test/pipelines.test.jsx`, and updated `RQ-031` to `READY_FOR_CI` in `docs/09_REQUIREMENT_TRACEABILITY.md`.

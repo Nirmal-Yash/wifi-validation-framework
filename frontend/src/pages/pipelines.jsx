@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from "react";
 import {api} from "@/api";
 import PipelineGraphEditor from "@/components/pipeline-graph-editor";
+import {validatePipelineGraph} from "@/pipeline-graph";
 import {useWorkspace} from "@/components/workspace-context";
 import {useAsyncLoader,useMutation} from "@/hooks";
 import {canPerform} from "@/permissions";
@@ -83,6 +84,8 @@ export default function PipelinesPage({user}){
   event.preventDefault();
   if(!projectId||!labId){setError("Select an active Project and Lab before saving.");return;}
   if(!name.trim()){setError("Pipeline name is required.");return;}
+  const graphCheck=validatePipelineGraph(definition?.steps);
+  if(!graphCheck.valid){setError(graphCheck.errors.join(" "));return;}
   const result=await act(async()=>{
    if(!pipelineId){
     const created=await api.createPipeline({project_id:projectId,lab_id:labId,name:name.trim(),description:description.trim(),definition});
@@ -118,6 +121,14 @@ export default function PipelinesPage({user}){
  if(projects.error&&!projects.data)return <ErrorState error={projects.error} onRetry={projects.reload}/>;
  const execution=executionDetail.data||selectedExecution;
  const stepRows=execution?.steps||[];const attemptRows=execution?.attempts||[];
+ const executionGraphSteps=stepRows.map(step=>({
+  key:step.step_key,
+  type:step.step_type,
+  name:step.definition?.name||step.step_key,
+  timeout_seconds:step.timeout_seconds,
+  max_attempts:step.max_attempts,
+  depends_on:step.definition?.depends_on,
+ }));
  const canCancel=canExecute&&execution&&["QUEUED","RUNNING","CANCELLING"].includes(execution.status);
  const canRecover=canManage&&execution?.status==="RECOVERY_REQUIRED";
  return <div className="page-stack">
@@ -167,6 +178,7 @@ export default function PipelinesPage({user}){
     <div><span className="muted">Revision hash</span><p><code>{execution.definition_sha256}</code></p></div>
     <div><span className="muted">Last error summary</span><p>{execution.last_error||"—"}</p></div>
    </div>
+   {executionGraphSteps.length?<PipelineGraphEditor value={{steps:executionGraphSteps}} executionSteps={stepRows} readOnly/>:null}
    <DataTable caption="Pipeline steps" rows={stepRows} rowKey={item=>item.step_key} columns={[
     {key:"ordinal",label:"#",render:item=>item.ordinal+1},{key:"step_key",label:"Step"},{key:"step_type",label:"Type"},
     {key:"dependencies",label:"Depends on",render:item=>(item.definition?.depends_on||[]).map(dep=>dep.step_key+" · "+dep.outcome).join(", ")||"Independent"},

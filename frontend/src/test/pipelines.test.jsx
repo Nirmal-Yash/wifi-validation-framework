@@ -163,4 +163,41 @@ describe("Pipelines orchestration workspace",()=>{
   await waitFor(()=>expect(api.recoverPipelineExecution).toHaveBeenCalledWith("exec-01"));
   expect(await screen.findByText("Recovery approved. The local worker may now resume execution.")).toBeTruthy();
  });
+
+ it("supports visual workflow edge connections, cycle blocking, zoom and execution DAG overlay",async()=>{
+  renderPage();
+  expect(await screen.findByText("Workflow execution graph")).toBeTruthy();
+  expect(screen.getByRole("region",{name:"Pipeline execution graph"})).toBeTruthy();
+  expect(screen.getByText("attempts 0/1")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button",{name:"Edit / new revision"}));
+  const authorRegion=await screen.findByRole("region",{name:"Pipeline dependency graph"});
+  expect(authorRegion).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button",{name:"Add node"}));
+  expect(await screen.findByText(/2 \/ 32 nodes · 1 edge\(s\) · valid DAG/)).toBeTruthy();
+
+  const edgeChip=screen.getByRole("button",{name:"provision to step_2 (SUCCESS)"});
+  fireEvent.click(edgeChip);
+  fireEvent.change(screen.getByLabelText("Selected edge condition"),{target:{value:"COMPLETED"}});
+  expect(screen.getByRole("button",{name:"provision to step_2 (COMPLETED)"})).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button",{name:"Connect edge"}));
+  fireEvent.click(authorRegion.querySelectorAll(".pipeline-graph-node")[0]);
+  expect(await screen.findByText("Cannot connect step_2 -> provision: that dependency would create a cycle.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Cancel connect"}));
+
+  fireEvent.click(screen.getByRole("button",{name:"Remove edge"}));
+  expect(screen.queryByRole("button",{name:"provision to step_2 (COMPLETED)"})).toBeNull();
+  expect(await screen.findByText(/2 \/ 32 nodes · 0 edge\(s\) · valid DAG/)).toBeTruthy();
+
+  fireEvent.click(authorRegion.querySelectorAll(".pipeline-graph-node")[0]);
+  fireEvent.click(screen.getByRole("button",{name:"Connect edge"}));
+  fireEvent.click(authorRegion.querySelectorAll(".pipeline-graph-node")[1]);
+  expect(await screen.findByRole("button",{name:"provision to step_2 (SUCCESS)"})).toBeTruthy();
+
+  fireEvent.click(screen.getAllByRole("button",{name:"Zoom in graph"})[0]);
+  expect(screen.getAllByText("115%").length).toBeGreaterThanOrEqual(1);
+  fireEvent.click(screen.getAllByRole("button",{name:"100%"})[0]);
+ });
 });

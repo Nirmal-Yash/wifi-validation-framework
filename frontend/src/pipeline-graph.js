@@ -1,4 +1,5 @@
 const DEFAULT_OUTCOME = "SUCCESS";
+export const PIPELINE_OUTCOMES = ["SUCCESS", "FAILURE", "COMPLETED"];
 
 export function normalizePipelineSteps(steps) {
   if (!Array.isArray(steps)) return [];
@@ -10,6 +11,117 @@ export function normalizePipelineSteps(steps) {
         ? []
         : [{ step_key: steps[index - 1].key, outcome: DEFAULT_OUTCOME }],
   }));
+}
+
+export function findPipelineCycle(inputSteps) {
+  const steps = normalizePipelineSteps(inputSteps);
+  const byKey = new Map(steps.map(step => [step.key, step]));
+  const state = new Map();
+  const stack = [];
+
+  function visit(key) {
+    const currentState = state.get(key) || 0;
+    if (currentState === 1) {
+      const start = stack.indexOf(key);
+      return [...stack.slice(start), key];
+    }
+    if (currentState === 2) return null;
+    state.set(key, 1);
+    stack.push(key);
+    const step = byKey.get(key);
+    for (const dependency of step?.depends_on || []) {
+      if (!byKey.has(dependency.step_key)) continue;
+      const cycle = visit(dependency.step_key);
+      if (cycle) return cycle;
+    }
+    stack.pop();
+    state.set(key, 2);
+    return null;
+  }
+
+  for (const step of steps) {
+    if (!state.get(step.key)) {
+      const cycle = visit(step.key);
+      if (cycle) return cycle;
+    }
+  }
+  return null;
+}
+
+export function wouldCreatePipelineCycle(inputSteps, parentKey, childKey) {
+  if (!parentKey || !childKey) return false;
+  if (parentKey === childKey) return true;
+  const steps = normalizePipelineSteps(inputSteps);
+  const exists = steps.some(step => step.key === childKey);
+  if (!exists) return false;
+  const candidate = steps.map(step => {
+    if (step.key !== childKey) return step;
+    const dependencies = step.depends_on || [];
+    if (dependencies.some(item => item.step_key === parentKey)) return step;
+    return { ...step, depends_on: [...dependencies, { step_key: parentKey, outcome: DEFAULT_OUTCOME }] };
+  });
+  return Boolean(findPipelineCycle(candidate));
+}
+
+export function validatePipelineGraph(inputSteps) {
+  const steps = normalizePipelineSteps(inputSteps);
+  const errors = [];
+  const keyCounts = new Map();
+  for (const step of steps) {
+    const key = String(step.key || "").trim();
+    if (!key) {
+      errors.push("Every workflow step must have a non-empty key.");
+      continue;
+    }
+    keyCounts.set(key, (keyCounts.get(key) || 0) + 1);
+  }
+  const duplicateKeys = [...keyCounts.entries()].filter(([, count]) => count > 1).map(([key]) => key);
+  if (duplicateKeys.length) {
+    errors.push(`Duplicate step key(s): ${duplicateKeys.join(", ")}.`);
+  }
+
+  const knownKeys = new Set(keyCounts.keys());
+  const unknownDependencies = [];
+  const invalidOutcomes = [];
+  let selfEdge = false;
+  for (const step of steps) {
+    for (const dependency of step.depends_on || []) {
+      if (dependency.step_key === step.key) {
+        selfEdge = true;
+      } else if (!knownKeys.has(dependency.step_key)) {
+        unknownDependencies.push(`${step.key} -> ${dependency.step_key}`);
+      }
+      if (!PIPELINE_OUTCOMES.includes(dependency.outcome)) {
+        invalidOutcomes.push(`${step.key}:${dependency.outcome}`);
+      }
+    }
+  }
+  if (selfEdge) errors.push("A workflow step cannot depend on itself.");
+  if (unknownDependencies.length) {
+    errors.push(`Unknown prerequisite reference(s): ${unknownDependencies.join(", ")}.`);
+  }
+  if (invalidOutcomes.length) {
+    errors.push(`Unsupported dependency outcome(s): ${invalidOutcomes.join(", ")}.`);
+  }
+
+  const cycle = findPipelineCycle(steps);
+  if (cycle && !selfEdge) {
+    errors.push(`Cycle detected in dependencies: ${cycle.join(" -> ")}.`);
+  }
+
+  const independentRoots = steps.filter(step => (step.depends_on || []).length === 0).map(step => step.key);
+  if (steps.length && !independentRoots.length && !cycle) {
+    errors.push("At least one step must have no prerequisites so execution can start.");
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    cycle,
+    duplicateKeys,
+    unknownDependencies,
+    independentRoots,
+  };
 }
 
 export function layoutPipelineGraph(inputSteps) {
