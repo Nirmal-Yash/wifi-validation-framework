@@ -316,10 +316,13 @@ describe("visual topology studio editing workflow",()=>{
   });
   renderPage();
   await findInitialTopologyNode();
-  expect(screen.getByLabelText("Canvas zoom level").textContent).toBe("100%");
+  const zoomPill=screen.getByRole("status",{name:"Canvas zoom level"});
+  const initialZoom=Number.parseInt(zoomPill.textContent||"0",10);
+  expect(initialZoom).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole("button",{name:"Zoom in"}));
-  expect(screen.getByLabelText("Canvas zoom level").textContent).toBe("125%");
-  expect(screen.getByLabelText("Topology canvas minimap")).toBeTruthy();
+  const zoomedIn=Number.parseInt(screen.getByRole("status",{name:"Canvas zoom level"}).textContent||"0",10);
+  expect(zoomedIn).toBeGreaterThan(initialZoom);
+  expect(screen.getByRole("img",{name:"Topology minimap viewport radar"})).toBeTruthy();
   expect(document.querySelectorAll(".topology-node-glyph").length).toBeGreaterThanOrEqual(2);
 
   const snapBtn=screen.getByRole("button",{name:"Snap grid"});

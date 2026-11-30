@@ -33,11 +33,11 @@ export default defineConfig({
   cssMinify:true,
   rolldownOptions:{
    output:{
-    manualChunks(id){
-     if(!id.includes("node_modules"))return undefined;
-     if(id.includes("lucide-react"))return "icons-vendor";
-     if(id.includes("react"))return "react-vendor";
-     return "vendor";
+    codeSplitting:{
+     groups:[
+      {name:"icons-vendor",test:/node_modules[\\/]lucide-react[\\/]/,priority:20},
+      {name:"react-vendor",test:/node_modules[\\/](?:react|react-dom)[\\/]/,priority:15},
+     ],
     },
    },
   },

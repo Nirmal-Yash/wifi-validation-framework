@@ -1295,7 +1295,7 @@ export default function TopologyStudioPage({user}){
      <div className="topology-canvas-actions">
       <Button type="button" variant="outline" size="sm" onClick={()=>zoomCanvas(0.8)} aria-label="Zoom in">Zoom in</Button>
       <Button type="button" variant="outline" size="sm" onClick={()=>zoomCanvas(1.25)} aria-label="Zoom out">Zoom out</Button>
-      <span className="topology-zoom-pill" aria-label="Canvas zoom level">{Math.round(DEFAULT_TOPOLOGY_VIEWPORT.width/Math.max(1,viewport.width)*100)}%</span>
+      <span className="topology-zoom-pill" role="status" aria-label="Canvas zoom level">{Math.round(DEFAULT_TOPOLOGY_VIEWPORT.width/Math.max(1,viewport.width)*100)}%</span>
       <Button type="button" variant="ghost" size="sm" onClick={fitCanvas}>Fit to nodes</Button>
       <Button type="button" variant={snapToGrid?"primary":"outline"} size="sm" aria-pressed={snapToGrid} onClick={()=>setSnapToGrid(v=>!v)}>Snap grid</Button>
       <Button type="button" variant={marqueeMode?"primary":"outline"} size="sm" aria-pressed={marqueeMode} onClick={()=>setMarqueeMode(v=>!v)}>Box select</Button>
