@@ -22,7 +22,7 @@ vi.mock("@/api",()=>({api:{
 
 describe("System, Artifacts, Health, Baselines and Operations pages",()=>{
  let queryClient;
- const adminUser={username:"owner",role:"OWNER",permissions:["*"]};
+ const adminUser={username:"owner",role:"OWNER",permissions:["workspace.manage","runs.execute","firmware.manage"]};
  const operatorUser={username:"operator",role:"OPERATOR",permissions:["runs.execute"]};
 
  beforeEach(()=>{

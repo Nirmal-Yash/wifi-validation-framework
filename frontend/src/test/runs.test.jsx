@@ -139,6 +139,6 @@ describe("Runs, Run Detail and Test Detail pages",()=>{
   renderWithQuery(<TestDetailPage runId="run-01" testResultId="tr-1"/>);
   expect(await screen.findByText("Latency exceeded limit")).toBeTruthy();
   expect(screen.getByText("latency_ms")).toBeTruthy();
-  expect(screen.getByText("AUTHORITATIVE")).toBeTruthy();
+  expect(screen.getByText("Authoritative")).toBeTruthy();
  });
 });

@@ -132,7 +132,7 @@ describe("Workspace, Administration and Account Access pages",()=>{
  });
 
  it("validates password confirmation before accepting an invitation",async()=>{
-  render(<AccountAccessPage mode="activate"/>);
+  renderWithQuery(<AccountAccessPage mode="activate"/>);
   fireEvent.change(screen.getByLabelText("Invitation token"),{target:{value:"tok-123"}});
   fireEvent.change(screen.getByLabelText("New password"),{target:{value:"long-passphrase-1"}});
   fireEvent.change(screen.getByLabelText("Confirm password"),{target:{value:"long-passphrase-2"}});
