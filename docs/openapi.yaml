@@ -2576,6 +2576,23 @@ paths:
         "403": {description: Caller lacks `pipelines.manage`}
         "404": {description: Pipeline execution not found}
         "409": {description: Confirmation required or execution not recoverable}
+  /security/posture:
+    get:
+      operationId: getSecurityPosture
+      summary: Inspect non-secret runtime security posture, CSP, rate-limiter stats and audit-chain integrity (`audit.read` global)
+      responses:
+        "200": {description: Live security posture snapshot}
+        "403": {description: Caller lacks global `audit.read`}
+  /security/audit-checkpoints:
+    post:
+      operationId: createSecurityAuditCheckpoint
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Record a cryptographic SHA-256 checkpoint over immutable audit_events history (`audit.read` + `users.manage` global)
+      responses:
+        "201": {description: Immutable audit checkpoint recorded}
+        "403": {description: Caller lacks global `audit.read` or `users.manage`}
+        "409": {description: Audit chain verification conflict}
 
 components:
   parameters:

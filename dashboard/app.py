@@ -124,6 +124,8 @@ def create_app(database_path: str | Path = DATABASE_PATH, *, auth_manager: AuthM
     def require_dashboard_authentication():
         if request.path.startswith("/api/v1/") or request.path == "/favicon.ico":
             return None
+        if os.getenv("NETREGRESS_DISABLE_LEGACY_UI", "0").strip().lower() in {"1", "true", "yes"}:
+            return jsonify({"error": {"code": "LEGACY_UI_DISABLED", "message": "Legacy dashboard routes are disabled; use /api/v1 and the React UI."}}), 410
         if not auth_manager.required:
             return None
         identity = session.get("netregress_user")

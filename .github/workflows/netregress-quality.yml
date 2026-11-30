@@ -229,6 +229,7 @@ jobs:
           tests/test_release_readiness.py
           tests/test_release_artifact_verification.py
           tests/test_netregress_sbom_gate.py
+          tests/test_security_posture.py
           tests/test_standalone_operations.py
           tests/test_repository_governance.py
           tests/test_platform_foundation.py

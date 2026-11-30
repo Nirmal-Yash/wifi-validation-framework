@@ -344,6 +344,8 @@ export const api={
  assignGlobalRole:(username,payload)=>request("/identity/users/"+encode(username)+"/role",{method:"PUT",body:JSON.stringify(payload)}),
  assignProjectRole:(projectId,username,payload)=>request("/identity/projects/"+encode(projectId)+"/users/"+encode(username)+"/role",{method:"PUT",body:JSON.stringify(payload)}),
  identityAudit:(params={})=>request("/identity/audit"+query(params)),
+ securityPosture:()=>request("/security/posture"),
+ createSecurityAuditCheckpoint:()=>request("/security/audit-checkpoints",{method:"POST",body:"{}"}),
  acceptInvitation:payload=>request("/auth/invitations/accept",{method:"POST",body:JSON.stringify(payload)}),
  completePasswordReset:payload=>request("/auth/password-resets/complete",{method:"POST",body:JSON.stringify(payload)}),
  workspaceOrganizations:()=>request("/workspace/organizations"),

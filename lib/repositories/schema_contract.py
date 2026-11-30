@@ -158,6 +158,13 @@ EXPECTED_TABLE_COLUMNS = {
         "state_sha256", "refresh_plan_sha256", "resource_count", "drift_count",
         "orphan_count", "missing_count", "details_json", "created_at", "created_by",
     ),
+    "auth_rate_limits": (
+        "rate_key", "attempts_json", "blocked_until", "block_count", "updated_at",
+    ),
+    "security_audit_checkpoints": (
+        "checkpoint_id", "prev_checkpoint_id", "prev_chain_sha256",
+        "last_audit_id", "event_count", "chain_sha256", "created_at", "created_by",
+    ),
 }
 
 EXPECTED_TRIGGERS = (
@@ -283,6 +290,8 @@ EXPECTED_TRIGGERS = (
     "trg_provider_observations_scope_insert",
     "trg_provider_observations_immutable",
     "trg_provider_observations_no_delete",
+    "trg_security_audit_checkpoints_no_update",
+    "trg_security_audit_checkpoints_no_delete",
 )
 
 EXPECTED_INDEXES = (
@@ -375,6 +384,10 @@ EXPECTED_INDEXES = (
     "idx_device_observations_project_lab_captured",
     "idx_provider_observations_lab_observed",
     "idx_provider_observations_project_observed",
+    "idx_auth_rate_limits_updated",
+    "idx_security_audit_checkpoints_created",
+    "idx_runs_lab_created",
+    "idx_artifacts_run_type",
 )
 
 EXPECTED_FOREIGN_KEYS = {
@@ -640,9 +653,9 @@ def inspect_sqlite_schema(
                 f"schema_meta.alembic_revision is {metadata.get('alembic_revision')!r}; "
                 f"expected {head_revision!r}"
             )
-        if metadata.get("version") != "35":
+        if metadata.get("version") != "36":
             metadata_errors.append(
-                f"schema_meta.version is {metadata.get('version')!r}; expected '35'"
+                f"schema_meta.version is {metadata.get('version')!r}; expected '36'"
             )
     else:
         metadata_errors.append("schema_meta table is missing")

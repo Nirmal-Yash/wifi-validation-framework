@@ -89,7 +89,7 @@ from lib.repositories import (
     SQLiteDatabase, SQLiteOrganizationRepository, SQLiteProjectRepository,
     SQLiteLabRepository, SQLiteProjectMembershipRepository, RepositoryConflictError,
 )
-from lib.services import RunProcessManager, ProcessNotManagedError, ProcessOwnershipError, ProcessTerminationError, RunProcessError, WaiverService, FirmwareOperationService, IdempotencyStore, CsrfService, LoginRateLimiter, RequestSecurityError, resolve_confined_path, RunnerDoctor
+from lib.services import RunProcessManager, ProcessNotManagedError, ProcessOwnershipError, ProcessTerminationError, RunProcessError, WaiverService, FirmwareOperationService, IdempotencyStore, CsrfService, LoginRateLimiter, RequestSecurityError, SecurityPostureService, resolve_confined_path, RunnerDoctor
 from lib.adapters import DeviceProfile, OpenWrtDeviceAdapter, SSHFirmwareAdapter, VirtualLinuxDeviceAdapter
 from lib.adapters.firmware import FirmwareImage, FirmwareAuthorization, GPGSignatureVerifier
 from lib.connector import load_devices, ConnectionPool
@@ -109,11 +109,15 @@ from .query import DashboardQueryError,DashboardQueryService
 def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|None=None)->Blueprint:
     api=Blueprint("api_v1",__name__,url_prefix="/api/v1"); auth=auth_manager or AuthManager.from_env()
     idempotency_store=IdempotencyStore(query.database)
-    login_limiter=LoginRateLimiter()
+    login_limiter=LoginRateLimiter(database=query.database)
     identity=IdentityStore(query.database)
     platform_adapter=platform_adapter_for()
     credential_vault=CredentialVaultService(
         query.database,platform_adapter.create_secret_store(),
+        secret_provider=platform_adapter.descriptor.family.value,
+    )
+    security_posture=SecurityPostureService(
+        query.database,
         secret_provider=platform_adapter.descriptor.family.value,
     )
     configuration_schemas=ConfigurationSchemaRegistry(query.database)
@@ -4640,6 +4644,41 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             return error("INFRASTRUCTURE_CONFLICT", str(exc), 409)
         except InfrastructureAutomationError as exc:
             return error("INVALID_INFRASTRUCTURE_REQUEST", str(exc), 422)
+
+    @api.get("/security/posture")
+    def get_security_posture():
+        denied = require_permission("audit.read", global_scope=True)
+        if denied is not None:
+            return denied
+        return ok(
+            security_posture.posture(
+                app_config=current_app.config,
+                auth_required=auth.required,
+                rate_limiter=login_limiter,
+            )
+        )
+
+    @api.post("/security/audit-checkpoints")
+    def create_security_audit_checkpoint():
+        denied = require_permission("audit.read", global_scope=True)
+        if denied is not None:
+            return denied
+        denied = require_permission("users.manage", global_scope=True)
+        if denied is not None:
+            return denied
+        scope = "/api/v1/security/audit-checkpoints"
+        actor = str((session.get("netregress_user") or {}).get("username", "local"))
+        key, request_hash, cached, security_error = idempotency_preflight(scope, {"actor": actor})
+        if security_error is not None:
+            return security_error
+        if cached is not None:
+            return jsonify(cached.response), cached.status_code
+        try:
+            item = security_posture.record_audit_checkpoint(actor)
+        except (ValueError, RuntimeError) as exc:
+            return error("AUDIT_CHAIN_ERROR", str(exc), 409)
+        idempotency_store_response(scope, key, request_hash, item, 201)
+        return ok(item), 201
 
     return api
 

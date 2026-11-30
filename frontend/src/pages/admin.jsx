@@ -122,6 +122,7 @@ export function AdministrationPage({user}){
  const roles=useAsyncLoader(()=>canReadRoles?api.identityRoles():Promise.resolve({items:[]}),[canReadRoles],{enabled:canReadRoles,queryKey:"admin-roles"});
  const permissions=useAsyncLoader(()=>canReadRoles?api.identityPermissions():Promise.resolve({items:[]}),[canReadRoles],{enabled:canReadRoles,queryKey:"admin-permissions"});
  const audit=useAsyncLoader(()=>canReadAudit?api.identityAudit({limit:100}):Promise.resolve({items:[]}),[canReadAudit],{enabled:canReadAudit,queryKey:"admin-audit"});
+ const securityPosture=useAsyncLoader(()=>canReadAudit?api.securityPosture():Promise.resolve(null),[canReadAudit],{enabled:canReadAudit,queryKey:"admin-security-posture"});
  const mutation=useMutation();
  const [invite,setInvite]=useState({username:"",email:"",display_name:"",global_role_id:"global_viewer"});
  const [newRole,setNewRole]=useState({name:"",scope_type:"PROJECT",description:""});
@@ -171,6 +172,10 @@ export function AdministrationPage({user}){
   try{await mutation.run(()=>api.deleteIdentityRole(selectedRole.role_id));setRoleId("");setLastAction("Role deleted.");await roles.reload();await audit.reload();}
   catch{}
  };
+ const recordAuditCheckpoint=async()=>{
+  try{const checkpoint=await mutation.run(()=>api.createSecurityAuditCheckpoint());setLastAction("Cryptographic audit checkpoint recorded: "+checkpoint.checkpoint_id);await securityPosture.reload();}
+  catch{}
+ };
  if(canReadUsers&&users.loading&&!users.data)return <LoadingState label="Loading account administration…"/>;
  return <div className="page-stack">
   <div className="page-actions-row"><span className="context-caption">Persistent accounts · scoped roles · audited administrative actions</span><span className="role-chip">{user?.role}</span></div>
@@ -211,6 +216,18 @@ export function AdministrationPage({user}){
     {canManageRoles&&!selectedRole.is_system?<div className="button-row"><Button loading={mutation.loading} onClick={savePermissions}>Save permissions</Button><Button variant="danger" loading={mutation.loading} onClick={deleteRole}>Delete role</Button></div>:<InlineNotice>Built-in permission sets are immutable. Create a custom role to change grants.</InlineNotice>}
    </div>:<EmptyState title="Select a role" message="Choose an existing role or create a custom role to inspect its permission set."/>}
    <DataTable rows={permissions.data?.items||[]} rowKey={item=>item.code} columns={[{key:"resource",label:"Resource"},{key:"action",label:"Action"},{key:"code",label:"Permission"},{key:"description",label:"Description"}]} emptyTitle="No permissions" emptyMessage="No registered permissions are available."/>
+  </Section>:null}
+  {canReadAudit?<Section title="Security posture and audit integrity" subtitle="Live security headers, session policy, Vault status, persistent rate limiting and cryptographic audit-chain verification." actions={canManageUsers?<Button size="sm" variant="outline" loading={mutation.loading} onClick={recordAuditCheckpoint}>Seal audit checkpoint</Button>:null}>
+   {securityPosture.loading&&!securityPosture.data?<LoadingState label="Checking runtime security posture…"/>:null}
+   {securityPosture.error?<InlineNotice tone="danger">{securityPosture.error.message}</InlineNotice>:null}
+   {securityPosture.data?<>
+    <div className="row-between"><strong>Overall security posture</strong><StatusBadge value={securityPosture.data.overall_status}/></div>
+    <DataTable caption="Security posture checks" rows={securityPosture.data.checks||[]} rowKey={item=>item.check_id} columns={[
+     {key:"check_id",label:"Control",render:item=><span className="mono">{item.check_id}</span>},
+     {key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>},
+     {key:"summary",label:"Details"},
+    ]} emptyTitle="No checks" emptyMessage="Security posture checks are unavailable."/>
+   </>:null}
   </Section>:null}
   {canReadAudit?<Section title="Audit history" subtitle="Recent append-only identity and workspace administration events.">
    <DataTable rows={audit.data?.items||[]} rowKey={item=>item.audit_id} columns={[

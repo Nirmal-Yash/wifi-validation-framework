@@ -14,6 +14,8 @@ vi.mock("@/api",()=>({api:{
  identityRoles:vi.fn(),
  identityPermissions:vi.fn(),
  identityAudit:vi.fn(),
+ securityPosture:vi.fn(),
+ createSecurityAuditCheckpoint:vi.fn(),
  createOrganization:vi.fn(),
  createProject:vi.fn(),
  createWorkspaceLab:vi.fn(),
@@ -78,6 +80,11 @@ describe("Workspace, Administration and Account Access pages",()=>{
   api.identityAudit.mockResolvedValue({items:[
    {audit_id:"aud-1",occurred_at:"2026-11-30T11:00:00Z",actor_username:"owner",action:"USER_INVITED",resource_type:"USER",resource_id:"alice",details:{}},
   ]});
+  api.securityPosture.mockResolvedValue({
+   overall_status:"PASS",
+   checks:[{check_id:"audit_chain_integrity",status:"PASS",summary:"Verified 1 checkpoint."}],
+  });
+  api.createSecurityAuditCheckpoint.mockResolvedValue({checkpoint_id:"chk_abc123",verified:true});
   api.createWorkspaceLab.mockResolvedValue({lab_id:"lab-2"});
   api.inviteIdentityUser.mockResolvedValue({user:{username:"bob"},invitation_token:"invite-once-token"});
   api.createIdentityRole.mockResolvedValue({role_id:"role-new"});
@@ -129,6 +136,11 @@ describe("Workspace, Administration and Account Access pages",()=>{
   window.confirm.mockReturnValueOnce(true);
   fireEvent.click(screen.getByRole("button",{name:"Delete role"}));
   await waitFor(()=>expect(api.deleteIdentityRole).toHaveBeenCalledWith("project_custom"));
+
+  expect(await screen.findByText("Security posture and audit integrity")).toBeTruthy();
+  expect(await screen.findByText("audit_chain_integrity")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Seal audit checkpoint"}));
+  await waitFor(()=>expect(api.createSecurityAuditCheckpoint).toHaveBeenCalledTimes(1));
  });
 
  it("validates password confirmation before accepting an invitation",async()=>{
