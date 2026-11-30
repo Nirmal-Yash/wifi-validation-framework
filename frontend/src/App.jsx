@@ -4,11 +4,12 @@ import {navigate,routeFor} from "@/router";
 import {useRoute} from "@/hooks";
 import AppShell from "@/components/layout";
 import LoginPage from "@/pages/auth";
-import {AccountAccessPage} from "@/pages/admin";
 import {Button,LoadingState,Section} from "@/components/ui";
 import {useSession} from "@/auth/session-provider";
 import {api} from "@/api";
 import {canAccessRoute} from "@/permissions";
+
+const AccountAccessPage=lazy(()=>import("@/pages/admin").then((m)=>({default:m.AccountAccessPage})));
 
 const DashboardPage=lazy(()=>import("@/pages/dashboard"));
 const RunsPage=lazy(()=>import("@/pages/runs"));
@@ -78,7 +79,7 @@ export default function App(){
   setSetupRequired(false);
   await login(username,password);
  };
- if(route.name==="account-access")return <AccountAccessPage mode={route.mode}/>;
+ if(route.name==="account-access")return <Suspense fallback={<LoadingState label="Loading module…"/>}><AccountAccessPage mode={route.mode}/></Suspense>;
  if(status==="checking")return <div className="boot-screen"><LoadingState label="Restoring secure Runner session…"/></div>;
  if(status==="anonymous"||status==="authenticating"){
   const unavailable=sessionNotice?.includes("API is unavailable");
