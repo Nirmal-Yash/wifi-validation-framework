@@ -92,7 +92,7 @@ describe("System, Artifacts, Health, Baselines and Operations pages",()=>{
 
   renderWithQuery(<OperationsPage user={adminUser}/>);
   expect(await screen.findByText("Offline synchronization queue")).toBeTruthy();
-  expect(await screen.findByText("env-1")).toBeTruthy();
+  expect(await screen.findByText("run-1")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Target ID"),{target:{value:"run-1"}});
   fireEvent.change(screen.getByLabelText("Issue code"),{target:{value:"WARN_ONLY"}});
   fireEvent.change(screen.getByLabelText("Reason"),{target:{value:"Temporary lab waiver"}});
