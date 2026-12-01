@@ -3,9 +3,11 @@ import {Award,Cpu,HardDriveDownload,RefreshCw,ShieldAlert,UploadCloud} from "luc
 import {api} from "../api";
 import {OperationModeBar} from "@/components/operation-mode";
 import {useNotifications} from "@/components/notifications";
+import {ResourceSelect} from "@/components/resource-controls";
+import {useWorkspaceOptional} from "@/components/workspace-context";
 import {useAsyncLoader,useMutation} from "../hooks";
 import {formatBytes,formatDate} from "../utils";
-import {canAdmin} from "../permissions";
+import {canAdmin,canPerform} from "../permissions";
 import {Button,ConfirmDialog,DataTable,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "../components/ui";
 export function ArtifactsPage(){
  const[filters,setFilters]=useState({run_id:"",artifact_type:"",page:1});
@@ -40,12 +42,16 @@ export function ArtifactsPage(){
  </div>;
 }
 export function LabHealthPage(){
+ const workspace=useWorkspaceOptional();
  const[selector,setSelector]=useState(""),[mode,setMode]=useState("run"),[submitted,setSubmitted]=useState("");
  const loader=useAsyncLoader(()=>mode==="run"?api.healthForRun(submitted):api.labHealth(submitted),[submitted,mode],{enabled:Boolean(submitted)});
  const items=mode==="run"?(loader.data?.items||[]):(loader.data?.item?[loader.data.item]:[]);
+ const labOptions=(workspace?.labs||[]).filter(item=>item.status==="ACTIVE");
  return<div className="page-stack">
   <div className="page-actions-row"><span className="context-caption">Read-only environment evidence · no repair actions from this view</span></div>
-  <Section title="Inspect health"><div className="filter-grid"><Field label="Selector"><input value={selector} onChange={e=>setSelector(e.target.value)} placeholder={mode==="run"?"Run ID":"Lab ID"}/></Field><Field label="Mode"><select value={mode} onChange={e=>{setMode(e.target.value);setSubmitted("");}}><option value="run">Run</option><option value="lab">Lab</option></select></Field><div className="filter-actions"><Button onClick={()=>setSubmitted(selector.trim())} disabled={!selector.trim()}>Load</Button></div></div></Section>
+  <Section title="Inspect health"><div className="filter-grid">
+   {mode==="lab"&&labOptions.length?<ResourceSelect label="Selector" value={selector} onChange={setSelector} items={labOptions} getValue={item=>item.lab_id} getLabel={item=>`${item.name} · ${item.provider_id||"lab"}`} placeholder="Select active Lab" allowManualFallback manualPlaceholder="Lab ID"/>:<Field label="Selector"><input value={selector} onChange={e=>setSelector(e.target.value)} placeholder={mode==="run"?"Run ID":"Lab ID"}/></Field>}
+   <Field label="Mode"><select value={mode} onChange={e=>{setMode(e.target.value);setSelector("");setSubmitted("");}}><option value="run">Run</option><option value="lab">Lab</option></select></Field><div className="filter-actions"><Button onClick={()=>setSubmitted(selector.trim())} disabled={!selector.trim()}>Load</Button></div></div></Section>
   {loader.loading?<LoadingState label="Loading health evidence…"/>:null}{loader.error?<InlineNotice tone="danger">{loader.error.message}</InlineNotice>:null}
   {items.length?items.map((item,index)=>{const snapshot=item.snapshot||{};return<Section key={index} title={snapshot.phase||"Latest health"} subtitle={formatDate(snapshot.completed_at)} actions={<StatusBadge value={snapshot.overall_status}/>}><DataTable rows={snapshot.observations||[]} rowKey={(row,i)=>(row.component||"component")+"-"+i} columns={[
    {key:"component",label:"Component"},{key:"status",label:"Status",render:row=><StatusBadge value={row.status}/>},{key:"required",label:"Required",render:row=>row.required?"Yes":"No"},{key:"summary",label:"Summary"},{key:"observed_at",label:"Observed",render:row=>formatDate(row.observed_at)}
@@ -59,14 +65,35 @@ export function ReadinessPage(){
  const data=loader.data;
  return<div className="page-stack"><div className="page-actions-row"><span className="context-caption">Runtime readiness is not REAL_LAB certification</span><StatusBadge value={data?.status}/></div><InlineNotice tone={data?.status==="ready"?"success":"warning"}>{data?.summary}</InlineNotice><Section title="Readiness checks"><DataTable rows={data?.checks||[]} rowKey={row=>row.check_id} columns={[{key:"check_id",label:"Check"},{key:"status",label:"Status",render:row=><StatusBadge value={row.status}/>},{key:"message",label:"Message"}]} emptyTitle="No readiness checks" emptyMessage="The Runner returned no structured readiness checks."/></Section></div>;
 }
-export function BaselinesPage(){
+export function BaselinesPage({user}={}){
+ const workspace=useWorkspaceOptional();
+ const {notify}=useNotifications();
+ const activeProjectId=workspace?.activeProjectId||"";
+ const canPromote=!user||canPerform(user,"baselines.manage",activeProjectId||null);
  const loader=useAsyncLoader(()=>api.baselines(),[]),mutation=useMutation();
+ const runsLoader=useAsyncLoader(()=>typeof api.runs==="function"&&canPromote?api.runs({...(activeProjectId?{project_id:activeProjectId}:{}),status:"COMPLETED",limit:30}):Promise.resolve({items:[]}),[activeProjectId,canPromote],{enabled:canPromote});
  const[baselineMode,setBaselineMode]=useState("active");
  const[confirm,setConfirm]=useState(false);
  const[form,setForm]=useState({run_id:"",name:"Golden",device_scope:"",firmware_major_scope:"",test_suite_version:"",lab_class:""});
- const promote=event=>{event.preventDefault();setConfirm(true);};
+ const completedRuns=runsLoader.data?.items||[];
+ const onSelectRun=runId=>{
+  const matched=completedRuns.find(item=>item.run_id===runId);
+  setForm(current=>({
+   ...current,
+   run_id:runId,
+   device_scope:current.device_scope||(matched?.device_id||""),
+   firmware_major_scope:current.firmware_major_scope||(matched?.firmware_version?String(matched.firmware_version).split(".")[0]:""),
+   lab_class:current.lab_class||(matched?.lab_id||""),
+  }));
+ };
+ const promote=event=>{event.preventDefault();if(!canPromote)return;setConfirm(true);};
  const executePromote=async()=>{
-  try{await mutation.run(()=>api.promoteBaseline(form));setConfirm(false);await loader.reload();}
+  try{
+   await mutation.run(()=>api.promoteBaseline(form));
+   setConfirm(false);
+   notify({title:"Baseline promoted",description:`Promoted '${form.name}' from Run ${form.run_id}.`,tone:"success",category:"RUN",route:"/baselines"});
+   await loader.reload();
+  }
   catch{setConfirm(false);}
  };
  if(loader.loading&&!loader.data)return<LoadingState label="Loading baselines…"/>;
@@ -79,11 +106,12 @@ export function BaselinesPage(){
    onModeChange={setBaselineMode}
    modes={[
     {id:"active",label:"Active Baselines",description:"Current baseline references per scope",icon:Award,badge:(loader.data?.items||[]).length},
-    {id:"promote",label:"Promote Run",description:"Promote a verified Run to golden baseline",icon:UploadCloud},
+    {id:"promote",label:"Promote Run",description:"Promote a verified Run to golden baseline",icon:UploadCloud,disabled:!canPromote},
    ]}
   />
-  {baselineMode==="promote"?<Section title="Promote a Run"><form className="filter-grid" onSubmit={promote}>
-   {Object.entries({run_id:"Run ID",name:"Name",device_scope:"Device scope",firmware_major_scope:"Firmware major scope",test_suite_version:"Test suite version",lab_class:"Lab class"}).map(([key,label])=><Field label={label} key={key}><input value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})} required={key==="run_id"||key==="name"}/></Field>)}<div className="filter-actions"><Button type="submit" loading={mutation.loading}>Promote baseline</Button></div>
+  {baselineMode==="promote"&&canPromote?<Section title="Promote a Run"><form className="filter-grid" onSubmit={promote}>
+   <ResourceSelect label="Run ID" value={form.run_id} onChange={onSelectRun} items={completedRuns} getValue={item=>item.run_id} getLabel={item=>`${item.display_id||item.run_id} · ${item.firmware_version||"fw"} · ${item.lab_id||"lab"}`} placeholder="Select completed Run" required allowManualFallback manualPlaceholder="Completed Run ID"/>
+   {Object.entries({name:"Name",device_scope:"Device scope",firmware_major_scope:"Firmware major scope",test_suite_version:"Test suite version",lab_class:"Lab class"}).map(([key,label])=><Field label={label} key={key}><input value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})} required={key==="name"}/></Field>)}<div className="filter-actions"><Button type="submit" loading={mutation.loading}>Promote baseline</Button></div>
   </form></Section>:null}
   {baselineMode==="active"?<Section title="Active baselines"><DataTable rows={loader.data?.items||[]} rowKey={row=>row.baseline_id} columns={[
    {key:"name",label:"Name"},{key:"baseline_id",label:"Baseline ID",render:row=><span className="mono">{row.baseline_id}</span>},{key:"baseline_run_id",label:"Run"},{key:"status",label:"Status",render:row=><StatusBadge value={row.status}/>},{key:"device_scope",label:"Device scope"},{key:"firmware_major_scope",label:"Firmware scope"},{key:"test_suite_version",label:"Suite"},{key:"lab_class",label:"Lab class"}
@@ -92,9 +120,16 @@ export function BaselinesPage(){
  </div>;
 }
 export function OperationsPage({user}){
+ const workspace=useWorkspaceOptional();
+ const activeProjectId=workspace?.activeProjectId||"";
  const {notify}=useNotifications();
  const mutation=useMutation(),[opsMode,setOpsMode]=useState("firmware"),[confirm,setConfirm]=useState(null),[firmware,setFirmware]=useState({run_id:"",device_id:"",image_path:"",version:"",reason:"",compatible_models:"",expected_sha256:"",signature_path:""}),[rollback,setRollback]=useState({device_id:"",run_id:"",expected_version:"",reason:""}),[waiver,setWaiver]=useState({scope:"RELEASE",target_id:"",issue_code:"",reason:"",expires_at:""});
- const administrator=canAdmin(user);
+ const administrator=canAdmin(user,activeProjectId||null);
+ const canFirmware=canPerform(user,"firmware.manage",activeProjectId||null);
+ const devicesLoader=useAsyncLoader(()=>activeProjectId&&typeof api.devices==="function"?api.devices(activeProjectId,undefined,"ACTIVE"):Promise.resolve({items:[]}),[activeProjectId],{enabled:Boolean(activeProjectId&&canFirmware)});
+ const runsLoader=useAsyncLoader(()=>activeProjectId&&typeof api.runs==="function"?api.runs({project_id:activeProjectId,limit:30}):Promise.resolve({items:[]}),[activeProjectId],{enabled:Boolean(activeProjectId&&canFirmware)});
+ const deviceRows=devicesLoader.data?.items||[];
+ const runRows=runsLoader.data?.items||[];
  const waiverLoader=useAsyncLoader(()=>administrator?api.waivers():Promise.resolve({items:[]}),[administrator],{enabled:administrator});
  const syncQueueLoader=useAsyncLoader(()=>administrator?api.syncQueue(50):Promise.resolve({summary:{},items:[]}),[administrator],{enabled:administrator,refreshMs:30000});
  const update=(setter,state,key,value)=>setter({...state,[key]:value});
@@ -132,10 +167,20 @@ export function OperationsPage({user}){
    ]}
   />
   {opsMode==="firmware"?<>
-  <Section title="Firmware operation" subtitle="Firmware images are confined and validated by the backend before flashing."><form className="form-grid" onSubmit={flash}>
-   {Object.entries({run_id:"Run ID",device_id:"Device ID",image_path:"Image path",version:"Version",compatible_models:"Compatible models",expected_sha256:"Expected SHA-256",signature_path:"Signature path",reason:"Authorization reason"}).map(([key,label])=><Field label={label} key={key}><input value={firmware[key]} onChange={e=>update(setFirmware,firmware,key,e.target.value)} required={["run_id","device_id","image_path","version","reason"].includes(key)} /></Field>)}<div className="form-actions"><Button type="submit" loading={mutation.loading}>Start firmware operation</Button></div>
-  </form></Section>
-  <Section title="Firmware rollback" subtitle="Rollback is explicit. It is never automatically triggered by this UI."><form className="form-grid compact" onSubmit={rollbackRun}><Field label="Device ID"><input value={rollback.device_id} onChange={e=>update(setRollback,rollback,"device_id",e.target.value)} required/></Field><Field label="Run ID"><input value={rollback.run_id} onChange={e=>update(setRollback,rollback,"run_id",e.target.value)} required/></Field><Field label="Expected restored firmware version"><input value={rollback.expected_version} onChange={e=>update(setRollback,rollback,"expected_version",e.target.value)} required placeholder="e.g. v1.0.0"/></Field><Field label="Authorization reason" required><textarea value={rollback.reason} onChange={e=>update(setRollback,rollback,"reason",e.target.value)} required minLength={8}/></Field><div className="form-actions"><Button type="submit" variant="danger" loading={mutation.loading}>Execute rollback</Button></div></form></Section>
+  <Section title="Firmware operation" subtitle="Firmware images are confined and validated by the backend before flashing.">
+   {canFirmware?<form className="form-grid" onSubmit={flash}>
+    <ResourceSelect label="Run ID" value={firmware.run_id} onChange={value=>update(setFirmware,firmware,"run_id",value)} items={runRows} getValue={item=>item.run_id} getLabel={item=>`${item.display_id||item.run_id} · ${item.firmware_version||"fw"}`} placeholder="Select Run" required allowManualFallback manualPlaceholder="Run ID"/>
+    <ResourceSelect label="Device ID" value={firmware.device_id} onChange={value=>update(setFirmware,firmware,"device_id",value)} items={deviceRows} getValue={item=>item.device_id} getLabel={item=>`${item.name} · ${item.vendor||item.device_type} · ${item.host||item.device_key}`} placeholder="Select Device" required allowManualFallback manualPlaceholder="Device ID"/>
+    {Object.entries({image_path:"Image path",version:"Version",compatible_models:"Compatible models",expected_sha256:"Expected SHA-256",signature_path:"Signature path",reason:"Authorization reason"}).map(([key,label])=><Field label={label} key={key}><input value={firmware[key]} onChange={e=>update(setFirmware,firmware,key,e.target.value)} required={["image_path","version","reason"].includes(key)} /></Field>)}<div className="form-actions"><Button type="submit" loading={mutation.loading}>Start firmware operation</Button></div>
+   </form>:<InlineNotice tone="info">Firmware operations require firmware.manage permission.</InlineNotice>}
+  </Section>
+  <Section title="Firmware rollback" subtitle="Rollback is explicit. It is never automatically triggered by this UI.">
+   {canFirmware?<form className="form-grid compact" onSubmit={rollbackRun}>
+    <ResourceSelect label="Device ID" value={rollback.device_id} onChange={value=>update(setRollback,rollback,"device_id",value)} items={deviceRows} getValue={item=>item.device_id} getLabel={item=>`${item.name} · ${item.vendor||item.device_type} · ${item.host||item.device_key}`} placeholder="Select Device" required allowManualFallback manualPlaceholder="Device ID"/>
+    <ResourceSelect label="Run ID" value={rollback.run_id} onChange={value=>update(setRollback,rollback,"run_id",value)} items={runRows} getValue={item=>item.run_id} getLabel={item=>`${item.display_id||item.run_id} · ${item.firmware_version||"fw"}`} placeholder="Select Run" required allowManualFallback manualPlaceholder="Run ID"/>
+    <Field label="Expected restored firmware version"><input value={rollback.expected_version} onChange={e=>update(setRollback,rollback,"expected_version",e.target.value)} required placeholder="e.g. v1.0.0"/></Field><Field label="Authorization reason" required><textarea value={rollback.reason} onChange={e=>update(setRollback,rollback,"reason",e.target.value)} required minLength={8}/></Field><div className="form-actions"><Button type="submit" variant="danger" loading={mutation.loading}>Execute rollback</Button></div>
+   </form>:<InlineNotice tone="info">Firmware rollback requires firmware.manage permission.</InlineNotice>}
+  </Section>
   </>:null}
   {administrator&&opsMode==="waivers"?<>
   <Section title="Release waiver" subtitle="Owner/Admin only. Waivers should be narrowly scoped, justified and time-limited."><form className="form-grid" onSubmit={createWaiver}><Field label="Scope"><select value={waiver.scope} onChange={e=>update(setWaiver,waiver,"scope",e.target.value)}><option>TEST</option><option>RUN</option><option>REGRESSION</option><option>RELEASE</option></select></Field><Field label="Target ID"><input value={waiver.target_id} onChange={e=>update(setWaiver,waiver,"target_id",e.target.value)} required/></Field><Field label="Issue code"><input value={waiver.issue_code} onChange={e=>update(setWaiver,waiver,"issue_code",e.target.value)} required/></Field><Field label="Expires at"><input type="datetime-local" value={waiver.expires_at} onChange={e=>update(setWaiver,waiver,"expires_at",e.target.value)}/></Field><Field label="Reason"><textarea value={waiver.reason} onChange={e=>update(setWaiver,waiver,"reason",e.target.value)} required/></Field><div className="form-actions"><Button type="submit" loading={mutation.loading}>Create waiver</Button></div></form></Section>

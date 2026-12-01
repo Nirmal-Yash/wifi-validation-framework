@@ -111,6 +111,15 @@ describe("Regression, Performance and Telemetry quality pages",()=>{
   expect(screen.queryByText("wifi.ping.success")).toBeNull();
  });
 
+ it("prevents comparing the exact same Run ID against itself",async()=>{
+  renderWithQuery(<RegressionPage/>);
+  fireEvent.change(screen.getByLabelText("Baseline Run ID"),{target:{value:"run-1"}});
+  fireEvent.change(screen.getByLabelText("Current Run ID"),{target:{value:"run-1"}});
+  fireEvent.click(screen.getByRole("button",{name:"Compare Runs"}));
+  expect(await screen.findByText(/must reference different Runs/)).toBeTruthy();
+  expect(api.regressions).not.toHaveBeenCalled();
+ });
+
  it("blocks performance policy API calls without performance.read and validates JSON drafts",async()=>{
   const {unmount}=renderWithQuery(<PerformancePage user={restrictedUser}/>);
   expect(screen.getByText(/Your account does not have permission to read performance policies/)).toBeTruthy();

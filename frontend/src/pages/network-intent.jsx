@@ -1,7 +1,7 @@
 import React,{useEffect,useMemo,useState} from "react";
 import {Cpu,FileCode2,Network,RefreshCw,ShieldCheck,Terminal,UploadCloud} from "lucide-react";
 import {api} from "@/api";
-import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
+import {OperationModeBar} from "@/components/operation-mode";
 import {useNotifications} from "@/components/notifications";
 import {PreflightConfirmDialog} from "@/components/preflight-dialog";
 import {AdvancedJsonEditor,DeviceCredentialBindingEditor} from "@/components/resource-controls";
@@ -28,27 +28,15 @@ const EMPTY_INTENT = {
 
 const formatJson=value=>JSON.stringify(value,null,2);
 
-function JsonEditor({value,onChange,disabled}) {
- return <textarea
-  aria-label="Canonical network intent JSON"
-  className="network-intent-editor"
-  spellCheck="false"
-  rows={24}
-  value={value}
-  onChange={event=>onChange(event.target.value)}
-  disabled={disabled}
- />;
-}
-
 export default function NetworkIntentPage({user}) {
  const workspace=useWorkspace();
  const projectId=workspace.activeProjectId||"";
- const canManage=canPerform(user,"network_intent.manage");
- const canPublish=canPerform(user,"network_intent.publish");
- const canAutomationRead=canPerform(user,"network_automation.read");
- const canAutomationManage=canPerform(user,"network_automation.manage");
- const canAutomationApprove=canPerform(user,"network_automation.approve");
- const canAutomationExecute=canPerform(user,"network_automation.execute");
+ const canManage=canPerform(user,"network_intent.manage",projectId||null);
+ const canPublish=canPerform(user,"network_intent.publish",projectId||null);
+ const canAutomationRead=canPerform(user,"network_automation.read",projectId||null);
+ const canAutomationManage=canPerform(user,"network_automation.manage",projectId||null);
+ const canAutomationApprove=canPerform(user,"network_automation.approve",projectId||null);
+ const canAutomationExecute=canPerform(user,"network_automation.execute",projectId||null);
  const topologyProfiles=useAsyncLoader(
   ()=>projectId?api.topologies(projectId):Promise.resolve({items:[]}),
   [projectId],
@@ -436,15 +424,6 @@ export default function NetworkIntentPage({user}) {
   {notice?<InlineNotice tone="success">{notice}</InlineNotice>:null}
   {error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
 
-  <HierarchicalSteps
-   activeStep={intentMode==="ansible"?4:intentMode==="compile"?3:selectedRevision?2:1}
-   steps={[
-    {id:"scope",label:"Select scope & profile",detail:selectedProfile?selectedProfile.name:"Unbound",complete:Boolean(profileId&&topologyRevisionId),onClick:()=>setIntentMode("authoring")},
-    {id:"author",label:"Edit canonical intent",detail:selectedRevision?"Rev #"+selectedRevision.revision_number:"Draft JSON",complete:Boolean(selectedRevision),onClick:()=>setIntentMode("authoring")},
-    {id:"compile",label:"Publish & compile",detail:compilation?.status||selectedRevision?.status||"Pending",complete:selectedRevision?.status==="PUBLISHED",onClick:()=>setIntentMode("compile")},
-    {id:"ansible",label:"Ansible plan & execute",detail:selectedAnsiblePlan?.status||"Optional",complete:selectedAnsiblePlan?.status==="EXECUTED",onClick:()=>setIntentMode("ansible")},
-   ]}
-  />
   <OperationModeBar
    label="Network Intent operation mode"
    activeMode={intentMode}
@@ -660,10 +639,10 @@ export default function NetworkIntentPage({user}) {
     {selectedAnsiblePlan.plan?.targets?.map(target=><p className="table-secondary" key={target.device_id}>{target.name} · {target.adapter_id} · {target.host}:{target.port} · {target.credential_type} vault reference · Read-back: {target.readback_method}</p>)}
     {(selectedAnsiblePlan.validation?.detail||selectedAnsiblePlan.validation?.message)&&selectedAnsiblePlan.status==="BLOCKED"?<p className="table-secondary">{selectedAnsiblePlan.validation.detail||selectedAnsiblePlan.validation.message}</p>:null}
     <div className="form-actions">
-     {canAutomationApprove&&selectedAnsiblePlan.status==="PREVIEWED"&&selectedAnsiblePlan.created_by!==user?.username?<Button type="button" loading={busyAction==="ansible-approve"} onClick={approveAnsiblePlan}>Approve hash-pinned plan</Button>:null}
+     {canAutomationApprove&&selectedAnsiblePlan.status==="PREVIEWED"&&String(selectedAnsiblePlan.created_by||"").trim().toLowerCase()!==String(user?.username||"").trim().toLowerCase()?<Button type="button" loading={busyAction==="ansible-approve"} onClick={approveAnsiblePlan}>Approve hash-pinned plan</Button>:null}
      {canAutomationExecute&&selectedAnsiblePlan.status==="APPROVED"?<Button type="button" loading={busyAction==="ansible-execute"} onClick={executeAnsiblePlan}>Execute approved plan</Button>:null}
     </div>
-    {selectedAnsiblePlan.status==="PREVIEWED"&&selectedAnsiblePlan.created_by===user?.username?<p className="muted">The plan creator cannot approve their own change; a different ADMIN or OWNER must review the exact plan hash.</p>:null}
+    {selectedAnsiblePlan.status==="PREVIEWED"&&String(selectedAnsiblePlan.created_by||"").trim().toLowerCase()===String(user?.username||"").trim().toLowerCase()?<p className="muted">The plan creator cannot approve their own change; a different ADMIN or OWNER must review the exact plan hash.</p>:null}
     {selectedAnsiblePlan.status==="STALE"?<p className="muted">This approved plan is stale because its source capabilities or compiled output changed. Create a fresh plan and obtain a new independent approval.</p>:null}
     {selectedAnsiblePlan.status==="APPROVED"?<p className="muted">Approval is bound to the exact plan SHA-256. Execution revalidates the source revision and current capabilities before opening any Device connection.</p>:null}
     {selectedAnsiblePlan.executions?.map(execution=><div className="table-secondary" key={execution.execution_id}>
@@ -708,6 +687,7 @@ export default function NetworkIntentPage({user}) {
    loading={publishImpactModal.loading}
    submitting={busyAction==="publish"}
    error={publishImpactModal.error}
+   onRetry={publishRevision}
    onConfirm={executePublishRevision}
   />
  </div>;

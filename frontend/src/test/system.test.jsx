@@ -83,6 +83,12 @@ describe("System, Artifacts, Health, Baselines and Operations pages",()=>{
   await waitFor(()=>expect(api.promoteBaseline).toHaveBeenCalledWith(expect.objectContaining({run_id:"run-9",name:"Golden"})));
  });
 
+ it("disables baseline promotion tab for users without baselines.manage permission",async()=>{
+  renderWithQuery(<BaselinesPage user={operatorUser}/>);
+  expect(await screen.findByText("Active baselines")).toBeTruthy();
+  expect(screen.getByRole("tab",{name:"Promote Run"}).disabled).toBe(true);
+ });
+
  it("restricts waivers and sync queue to admins and confirms waiver creation",async()=>{
   const {unmount}=renderWithQuery(<OperationsPage user={operatorUser}/>);
   expect(await screen.findByText("Firmware operation")).toBeTruthy();

@@ -150,3 +150,7 @@ export function useWorkspace(){
  if(!value)throw new Error("useWorkspace must be used within WorkspaceProvider.");
  return value;
 }
+
+export function useWorkspaceOptional(){
+ return useContext(WorkspaceContext);
+}

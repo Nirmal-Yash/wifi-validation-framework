@@ -1,7 +1,8 @@
 import React,{useCallback,useEffect,useMemo,useState} from "react";
 import {Boxes,GitCompareArrows,Layers} from "lucide-react";
 import {api} from "@/api";
-import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
+import {OperationModeBar} from "@/components/operation-mode";
+import {AdvancedJsonEditor} from "@/components/resource-controls";
 import {useWorkspace} from "@/components/workspace-context";
 import {useNotifications} from "@/components/notifications";
 import {canPerform} from "@/permissions";
@@ -14,13 +15,13 @@ export default function InfrastructurePage({user}) {
  const workspaceContext=useWorkspace();
  const projectId=workspaceContext.activeProjectId||"";
  const labId=workspaceContext.activeLabId||"";
- const canRead=canPerform(user,"infrastructure.read");
- const canReadTopology=canPerform(user,"topology.read");
- const canManage=canPerform(user,"infrastructure.manage");
- const canApprove=canPerform(user,"infrastructure.approve");
- const canExecute=canPerform(user,"infrastructure.execute");
- const canDestroy=canPerform(user,"infrastructure.destroy");
- const canReconcile=canPerform(user,"infrastructure.reconcile");
+ const canRead=canPerform(user,"infrastructure.read",projectId||null);
+ const canReadTopology=canPerform(user,"topology.read",projectId||null);
+ const canManage=canPerform(user,"infrastructure.manage",projectId||null);
+ const canApprove=canPerform(user,"infrastructure.approve",projectId||null);
+ const canExecute=canPerform(user,"infrastructure.execute",projectId||null);
+ const canDestroy=canPerform(user,"infrastructure.destroy",projectId||null);
+ const canReconcile=canPerform(user,"infrastructure.reconcile",projectId||null);
  const [modules,setModules]=useState([]);
  const [workspaces,setWorkspaces]=useState([]);
  const [plans,setPlans]=useState([]);
@@ -198,14 +199,6 @@ export default function InfrastructurePage({user}) {
   <div className="module-intro"><div className="module-intro-icon">⌘</div><div><strong>Infrastructure provisioning and state management</strong><p>OpenTofu owns infrastructure resources; Ansible remains the separate device-configuration layer. Workspaces are isolated per Lab, and no plan is applied without independent approval and explicit confirmation.</p></div></div>
   {notice?<InlineNotice tone="success">{notice}</InlineNotice>:null}
   {error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
-  <HierarchicalSteps
-   activeStep={infraMode==="reconciliation"?3:infraMode==="lifecycle"?2:1}
-   steps={[
-    {id:"workspaces",label:"Modules & workspaces",detail:selectedWorkspace?selectedWorkspace.name:workspaces.length+" workspace(s)",complete:Boolean(selectedWorkspace),onClick:()=>setInfraMode("workspaces")},
-    {id:"lifecycle",label:"Plans & hash approval",detail:selectedPlan?selectedPlan.status:planRows.length+" plan(s)",complete:selectedPlan?.status==="APPLIED",onClick:()=>setInfraMode("lifecycle")},
-    {id:"reconciliation",label:"Bindings & drift",detail:latestReconciliation?latestReconciliation.status:bindings.length+" binding(s)",complete:Boolean(bindings.length),onClick:()=>setInfraMode("reconciliation")},
-   ]}
-  />
   <OperationModeBar
    label="Infrastructure operation mode"
    activeMode={infraMode}
@@ -227,7 +220,7 @@ export default function InfrastructurePage({user}) {
    {canManage?<form className="form-grid" onSubmit={createWorkspace}>
     <Field label="Workspace name" required><input value={name} onChange={event=>setName(event.target.value)} maxLength={120} required/></Field>
     <Field label="OpenTofu module" required><select value={moduleKey} onChange={event=>setModuleKey(event.target.value)} required><option value="">Choose approved module</option>{modules.map(item=><option key={item.module_key} value={item.module_key}>{item.module_key}</option>)}</select></Field>
-    <Field label="Non-secret variables JSON" className="full-width" hint="Secret-like keys are rejected. Keep provider credentials in the operator's approved process identity; never paste secrets here."><textarea rows={6} value={variablesText} onChange={event=>setVariablesText(event.target.value)} spellCheck="false"/></Field>
+    <AdvancedJsonEditor label="Non-secret variables JSON" value={variablesText} onChange={setVariablesText} rows={6} hint="Secret-like keys are rejected. Keep provider credentials in the operator's approved process identity; never paste secrets here."/>
     <div className="full-width"><Button type="submit" disabled={!labId||!moduleKey||!name.trim()} loading={busy==="workspace-create"}>Create isolated Lab workspace</Button></div>
    </form>:<p className="muted">Workspace creation requires infrastructure.manage.</p>}
    {!labId?<InlineNotice tone="info">Choose a Lab in the global workspace selector to create a new workspace. Existing Project workspaces remain visible.</InlineNotice>:null}
@@ -316,10 +309,10 @@ export default function InfrastructurePage({user}) {
      {key:"actions",label:"Actions",render:item=>(item.actions||[]).join(" → ")},
     ]} emptyTitle="No resource changes" emptyMessage="This plan contains no resource actions."/>
     <div className="button-row">
-     {canApprove&&selectedPlan.status==="PREVIEWED"&&selectedPlan.created_by!==user?.username?<Button size="sm" onClick={approvePlan} disabled={busy!==""} loading={busy==="plan-approve"}>Approve exact plan hash</Button>:null}
+     {canApprove&&selectedPlan.status==="PREVIEWED"&&String(selectedPlan.created_by||"").trim().toLowerCase()!==String(user?.username||"").trim().toLowerCase()?<Button size="sm" onClick={approvePlan} disabled={busy!==""} loading={busy==="plan-approve"}>Approve exact plan hash</Button>:null}
      {canExecute&&selectedPlan.status==="APPROVED"&&(selectedPlan.kind!=="DESTROY"||canDestroy)?<Button size="sm" onClick={applyPlan} disabled={busy!==""} loading={busy==="plan-apply"}>Apply approved plan</Button>:null}
     </div>
-    {selectedPlan.status==="PREVIEWED"&&selectedPlan.created_by===user?.username?<p className="muted">The plan creator cannot approve their own change. Another authorized reviewer must approve this exact SHA-256.</p>:null}
+    {selectedPlan.status==="PREVIEWED"&&String(selectedPlan.created_by||"").trim().toLowerCase()===String(user?.username||"").trim().toLowerCase()?<p className="muted">The plan creator cannot approve their own change. Another authorized reviewer must approve this exact SHA-256.</p>:null}
     {selectedPlan.executions?.map(item=><p key={item.execution_id} className="table-secondary">Execution <code>{item.execution_id}</code> · {item.status} · {item.result?.recovery_required?"Recovery required":item.result?.success?"Applied":"Pending"}</p>)}
    </div>:null}
   </Section>

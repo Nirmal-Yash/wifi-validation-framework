@@ -110,4 +110,16 @@ describe("shared application shell",()=>{
   await waitFor(()=>expect(document.querySelector(".workspace-card")?.textContent).toContain("Organization A"));
   expect(document.querySelector(".content-body--studio")).toBeTruthy();
  });
+
+ it("switches light/dark theme quietly without emitting notifications",async()=>{
+  try{localStorage.removeItem("netregress-theme");}catch{}
+  renderShell(<AppShell user={{username:"owner",role:"OWNER",permissions:["workspace.read"]}} routeName="dashboard" onLogout={vi.fn()}>
+   <h2>Dashboard content</h2>
+  </AppShell>);
+  const toggleBtn=await screen.findByRole("button",{name:"Switch to dark theme"});
+  fireEvent.click(toggleBtn);
+  expect(document.documentElement.dataset.theme).toBe("dark");
+  expect(screen.queryByText(/Theme updated/i)).toBeNull();
+  expect(screen.queryByRole("button",{name:/Activity notifications \(\d+ unread\)/})).toBeNull();
+ });
 });

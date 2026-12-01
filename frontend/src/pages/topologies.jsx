@@ -258,8 +258,8 @@ export default function TopologyStudioPage({user}){
  const applyHistory=useAsyncLoader(()=>profileId&&activeLabId?api.topologyApplies(profileId):Promise.resolve({items:[]}),[profileId,activeLabId],{enabled:Boolean(profileId&&activeLabId),queryKey:"topology-apply-history"});
  const providerDevices=useAsyncLoader(()=>activeLabId&&projectId?api.devices(projectId,activeLabId,"ACTIVE"):Promise.resolve({items:[]}),[activeLabId,projectId],{enabled:Boolean(activeLabId&&projectId),queryKey:"topology-provider-devices"});
  const providerCredentials=useAsyncLoader(()=>bindingForm.controller_device_id?api.credentials(projectId,bindingForm.controller_device_id):Promise.resolve({items:[]}),[projectId,bindingForm.controller_device_id],{enabled:Boolean(projectId&&bindingForm.controller_device_id),queryKey:"topology-provider-credentials"});
- const nodeCredentials=useAsyncLoader(()=>projectId?api.credentials(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId&&canPerform(user,"credentials.read")),queryKey:"topology-node-credential-references"});
- const configurationProfiles=useAsyncLoader(()=>projectId?api.configurationProfiles(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId&&canPerform(user,"configurations.read")),queryKey:"topology-node-configuration-profiles"});
+ const nodeCredentials=useAsyncLoader(()=>projectId?api.credentials(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId&&canPerform(user,"credentials.read",projectId||null)),queryKey:"topology-node-credential-references"});
+ const configurationProfiles=useAsyncLoader(()=>projectId?api.configurationProfiles(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId&&canPerform(user,"configurations.read",projectId||null)),queryKey:"topology-node-configuration-profiles"});
  const [providerCatalog,setProviderCatalog]=useState(null);
  const [providerPlan,setProviderPlan]=useState(null);
  const [providerInterfaces,setProviderInterfaces]=useState(null);
@@ -270,11 +270,11 @@ export default function TopologyStudioPage({user}){
  const [providerError,setProviderError]=useState("");
  const selectedNodeRecord=nodes.find(item=>item.id===selectedNode)||null;
  const selectedLinkRecord=links.find(item=>item.id===selectedLink)||null;
- const canManage=canPerform(user,"topology.manage");
- const canPublish=canPerform(user,"topology.publish");
- const canManageProvider=canPerform(user,"topology.provider.manage");
- const canOperateProvider=canPerform(user,"topology.provider.operate");
- const canApplyTopology=canPerform(user,"topology.apply");
+ const canManage=canPerform(user,"topology.manage",projectId||null);
+ const canPublish=canPerform(user,"topology.publish",projectId||null);
+ const canManageProvider=canPerform(user,"topology.provider.manage",projectId||null);
+ const canOperateProvider=canPerform(user,"topology.provider.operate",projectId||null);
+ const canApplyTopology=canPerform(user,"topology.apply",projectId||null);
  const binding=providerBinding.data?.binding||null;
  const deviceRows=providerDevices.data?.items||[];
  const credentialRows=(providerCredentials.data?.items||[]).filter(item=>item.credential_type==="API_TOKEN"&&item.status==="ACTIVE");

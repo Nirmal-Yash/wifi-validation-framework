@@ -49,8 +49,8 @@ export function CredentialsPage({user}){
  const records=useAsyncLoader(()=>api.credentials(projectId),[projectId],{enabled:Boolean(projectId),queryKey:"managed-credentials"});
  const devices=useAsyncLoader(()=>projectId&&typeof api.devices==="function"?api.devices(projectId,undefined,"ACTIVE"):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId),queryKey:"credential-enroll-devices"});
  const mutation=useMutation();
- const canManage=canPerform(user,"credentials.manage");
- const canVerify=canPerform(user,"credentials.verify");
+ const canManage=canPerform(user,"credentials.manage",projectId||null);
+ const canVerify=canPerform(user,"credentials.verify",projectId||null);
  const [form,setForm]=useState({device_id:"",label:"Primary SSH",credential_type:"SSH_PASSWORD",username:"",secret:""});
  const [rotation,setRotation]=useState({});
  const [mode,setMode]=useState("directory");
@@ -240,7 +240,9 @@ export function ConfigurationPage({user}){
   const result=await perform(()=>api.rollbackConfigurationRevision(selectedProfile,{source_revision_id:source}),"Rollback draft created from the selected historical revision.");
   if(result?.revision_id)setRevisionId(result.revision_id);
  }
- const canDeployDevice=canPerform(user,"configurations.deploy");
+ const canManageConfigs=canPerform(user,"configurations.manage",projectId||null);
+ const canPublishConfigs=canPerform(user,"configurations.publish",projectId||null);
+ const canDeployDevice=canPerform(user,"configurations.deploy",projectId||null);
  async function buildDeploymentPlan(){
   setDeploymentError("");setDeploymentPlan(null);setDeploymentRecord(null);setDeploymentConfirmed(false);
   if(!selectedProfile||!selectedRevision||selectedRevision.status!=="PUBLISHED"||!selectedDeviceId){
@@ -343,7 +345,7 @@ export function ConfigurationPage({user}){
    {projects.loading?<LoadingState label="Loading Projects…"/>:projects.error?<ErrorState error={projects.error} onRetry={projects.reload}/>:null}
   </Section>
   <PageNotice notice={notice}/>{error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
-  {configMode==="schemas"&&canPerform(user,"configurations.manage")?<Section title="Schema registry" subtitle="Register a typed object schema. Sensitive secret-like fields and open-ended properties are rejected.">
+  {configMode==="schemas"&&canManageConfigs?<Section title="Schema registry" subtitle="Register a typed object schema. Sensitive secret-like fields and open-ended properties are rejected.">
    <div className="button-row"><Button type="button" variant="outline" onClick={()=>setSchemaForm({schema_id:"openwrt.wifi.v1",name:"OpenWrt Wi-Fi v1",definition:OPENWRT_WIFI_SCHEMA})}>Load supported OpenWrt Wi-Fi schema</Button></div>
    <form className="form-grid" onSubmit={registerSchema}>
     <Field label="Schema ID"><input value={schemaForm.schema_id} onChange={event=>setSchemaForm({...schemaForm,schema_id:event.target.value})} required/></Field>
@@ -353,7 +355,7 @@ export function ConfigurationPage({user}){
    </form>
    {schemas.loading?<LoadingState label="Loading configuration schemas…"/>:schemas.error?<ErrorState error={schemas.error} onRetry={schemas.reload}/>:schemas.data?.items?.length?<DataTable caption="Registered configuration schemas" columns={[{key:"schema_id",label:"Schema"},{key:"version",label:"Version"},{key:"name",label:"Name"},{key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>}]} rows={schemas.data.items} rowKey={item=>item.schema_record_id}/>:<EmptyState title="No registered schemas" message="Register a configuration schema to define which values a profile can contain."/>}
   </Section>:null}
-  {configMode==="schemas"&&canPerform(user,"configurations.manage")?<Section title="Create a profile" subtitle="Project, Lab and configured Device scopes feed the existing deterministic resolver.">
+  {configMode==="schemas"&&canManageConfigs?<Section title="Create a profile" subtitle="Project, Lab and configured Device scopes feed the existing deterministic resolver.">
    <form className="form-grid" onSubmit={createProfile}>
     <Field label="Profile name"><input value={profileForm.name} onChange={event=>setProfileForm({...profileForm,name:event.target.value})} required/></Field>
     <Field label="Scope"><select value={profileForm.scope_type} onChange={event=>setProfileForm({...profileForm,scope_type:event.target.value,scope_id:""})}><option value="PROJECT">Project defaults</option><option value="LAB">Lab</option><option value="DEVICE">Device</option></select></Field>
@@ -372,17 +374,17 @@ export function ConfigurationPage({user}){
     <Field label="Revision"><select value={revisionId} onChange={event=>setRevisionId(event.target.value)}><option value="">Select revision</option>{(revisions.data?.items||[]).map(item=><option key={item.revision_id} value={item.revision_id}>r{item.revision_number} · {item.status}</option>)}</select></Field>
    </div>
    {selectedProfileRecord?<div className="context-caption">{selectedProfileRecord.description||selectedProfileRecord.name} · {selectedProfileRecord.scope_type}:{selectedProfileRecord.scope_id} · {selectedProfileRecord.status}</div>:null}
-   {canPerform(user,"configurations.manage")?<form className="form-grid" onSubmit={createRevision}>
+   {canManageConfigs?<form className="form-grid" onSubmit={createRevision}>
     <AdvancedJsonEditor label="Configuration values (JSON)" value={valuesText} onChange={setValuesText} rows={8} hint="Never include passwords, tokens, PSKs or private keys. Attach them through the credential vault."/>
     <div className="form-actions"><Button type="submit" disabled={mutation.loading||!selectedProfile}>Create draft revision</Button></div>
    </form>:null}
    {revisions.loading?<LoadingState label="Loading revision history…"/>:revisions.error?<ErrorState error={revisions.error} onRetry={revisions.reload}/>:<DataTable caption="Configuration revision history" columns={revisionColumns} rows={revisions.data?.items||[]} rowKey={item=>item.revision_id} emptyTitle="No revisions" emptyMessage="Create the first draft revision for this profile."/>}
    <div className="button-row">
-    {canPerform(user,"configurations.publish")?<Button disabled={!selectedProfile||!revisionId||mutation.loading} onClick={publish}><ShieldCheck size={14}/>Publish selected revision</Button>:null}
-    {canPerform(user,"configurations.publish")?<Button variant="outline" disabled={!selectedProfile||!revisionId||mutation.loading} onClick={applyRevision}><UploadCloud size={14}/>Assign selected revision</Button>:null}
+    {canPublishConfigs?<Button disabled={!selectedProfile||!revisionId||mutation.loading} onClick={publish}><ShieldCheck size={14}/>Publish selected revision</Button>:null}
+    {canPublishConfigs?<Button variant="outline" disabled={!selectedProfile||!revisionId||mutation.loading} onClick={applyRevision}><UploadCloud size={14}/>Assign selected revision</Button>:null}
    </div>
   </Section>
-  {canPerform(user,"configurations.manage")?<Section title="Import legacy YAML" subtitle="Imports are parsed with safe_load and rejected when they contain inline secret fields.">
+  {canManageConfigs?<Section title="Import legacy YAML" subtitle="Imports are parsed with safe_load and rejected when they contain inline secret fields.">
    <form className="form-grid" onSubmit={importYaml}>
     <Field label="YAML source" className="full-width"><textarea rows={7} value={yamlText} onChange={event=>setYamlText(event.target.value)} placeholder={"ssid: LabNet\nchannel: 36"}/></Field>
     <div className="form-actions"><Button type="submit" variant="outline" disabled={!selectedProfile||!yamlText.trim()||mutation.loading}>Import as draft</Button></div>

@@ -35,9 +35,9 @@ export default function DevicesPage({user}){
  const [credentialReference,setCredentialReference]=useState("");
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
- const canRead=canPerform(user,"devices.read");
- const canManage=canPerform(user,"devices.manage");
- const canOperate=canPerform(user,"devices.operate");
+ const canRead=canPerform(user,"devices.read",projectId||null);
+ const canManage=canPerform(user,"devices.manage",projectId||null);
+ const canOperate=canPerform(user,"devices.operate",projectId||null);
  const observationHistory=useAsyncLoader(
   ()=>observationDeviceId?api.deviceObservations(observationDeviceId):Promise.resolve({items:[]}),
   [observationDeviceId,canRead],{enabled:Boolean(observationDeviceId&&canRead),queryKey:"device-network-observations"}

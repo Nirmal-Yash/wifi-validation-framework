@@ -18,7 +18,7 @@ export default function RunsPage({user}){
  const[filters,setFilters]=useState({project_id:workspace.activeProjectId||"",firmware:"",lab:workspace.activeLabId||"",profile:"",status:"",outcome:"",page:1});
  const[runMode,setRunMode]=useState("history");
  const[form,setForm]=useState({firmware_version:"v1.0",tests:"",project_id:workspace.activeProjectId||"",lab_id:workspace.activeLabId||"",performance_policy_revision_id:""}),[showLaunch,setShowLaunch]=useState(()=>new URLSearchParams(window.location.search).get("launch")==="1");
- const canReadPerformance=canPerform(user,"performance.read");
+ const canReadPerformance=canPerform(user,"performance.read",form.project_id||workspace.activeProjectId||null);
  const workspaceProjects=useAsyncLoader(()=>workspace.activeOrganizationId?api.workspaceProjects({organization_id:workspace.activeOrganizationId}):Promise.resolve({items:[]}),[workspace.activeOrganizationId],{enabled:Boolean(workspace.activeOrganizationId),queryKey:"run-visible-projects"});
  const workspaceLabs=useAsyncLoader(()=>form.project_id?api.workspaceLabs(form.project_id):Promise.resolve({items:[]}),[form.project_id],{enabled:showLaunch&&Boolean(form.project_id),queryKey:"run-launch-labs"});
  const filterLabs=useAsyncLoader(()=>filters.project_id&&typeof api.workspaceLabs==="function"?api.workspaceLabs(filters.project_id):Promise.resolve({items:[]}),[filters.project_id],{enabled:Boolean(filters.project_id),queryKey:"run-filter-labs"});
@@ -35,7 +35,7 @@ export default function RunsPage({user}){
   if(showLaunch&&workspace.activeProjectId&&form.project_id!==workspace.activeProjectId) setForm(current=>({...current,project_id:workspace.activeProjectId,lab_id:workspace.activeLabId||"",performance_policy_revision_id:""}));
  },[workspace.activeOrganizationId,workspace.activeProjectId,workspace.activeLabId]);
  const loader=useAsyncLoader(()=>api.runs({project_id:filters.project_id,firmware:filters.firmware,lab:filters.lab,profile:filters.profile,status:filters.status,outcome:filters.outcome,page:filters.page,limit:25}),[filters.project_id,filters.firmware,filters.lab,filters.profile,filters.status,filters.outcome,filters.page],{refreshMs:10000});
- const mutation=useMutation(),canLaunch=canPerform(user,"runs.execute");
+ const mutation=useMutation(),canLaunch=canPerform(user,"runs.execute",filters.project_id||workspace.activeProjectId||null);
  const {notify}=useNotifications();
  const [preflightState,setPreflightState]=useState({open:false,loading:false,report:null,error:null,payload:null,lastRequest:null});
  const statusOptions=useMemo(()=>["","QUEUED","PREPARING","LAB_HEALTH_CHECK","RUNNING","COMPLETED","FAILED","LAB_FAILED","CANCELLED","ABORTED"],[]);

@@ -38,7 +38,7 @@ export default function DashboardPage({user}){
     <div className="hero-metadata"><span><Database size={14} aria-hidden="true"/>{hasRunScope?totalLabel+" persisted Runs":"Select a Project for Run totals"}</span><span><Clock3 size={14} aria-hidden="true"/>Last activity {lastRun?formatDate(lastRun.created_at):"not recorded"}</span></div>
    </div>
    <div className="dashboard-hero-actions">
-    {canPerform(user,"runs.execute")?<Button onClick={()=>navigate("/runs?launch=1")}><Play size={15} aria-hidden="true"/>Start a Run<ArrowUpRight size={14} aria-hidden="true"/></Button>:null}
+    {canPerform(user,"runs.execute",projectId||null)?<Button onClick={()=>navigate("/runs?launch=1")}><Play size={15} aria-hidden="true"/>Start a Run<ArrowUpRight size={14} aria-hidden="true"/></Button>:null}
     <Button variant="outline" onClick={()=>navigate("/runs")}>Run history<ArrowUpRight size={14} aria-hidden="true"/></Button>
     <Button variant="ghost" onClick={()=>navigate("/artifacts")}><FileText size={15} aria-hidden="true"/>Evidence</Button>
    </div>

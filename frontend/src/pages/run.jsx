@@ -4,6 +4,7 @@ import {api} from "../api";
 import {Tabs,TabsContent,TabsList,TabsTrigger} from "@/components/ui/tabs";
 import {navigate} from "../router";
 import {useAsyncLoader,useMutation} from "../hooks";
+import {useNotifications} from "@/components/notifications";
 import {formatBytes,formatDate,formatDuration,terminalStatuses} from "../utils";
 import {canPerform} from "../permissions";
 import {ArtifactLink,Button,ConfirmDialog,DataTable,EmptyState,ErrorState,InlineNotice,JsonPanel,KeyValueGrid,LoadingState,Section,StatCard,StatusBadge} from "../components/ui";
@@ -31,9 +32,10 @@ export default function RunDetailPage({runId,user}){
  const baselineLoader=useAsyncLoader(()=>api.baselines(),[],{enabled:tab==="release-gate"});
  const releaseGateLoader=useAsyncLoader(()=>baselineRunId?api.releaseGate(runId,baselineRunId):Promise.resolve(null),[runId,baselineRunId],{enabled:tab==="release-gate"&&Boolean(baselineRunId)});
  const mutation=useMutation();
+ const {notify}=useNotifications();
  if(runLoader.loading&&!runLoader.data)return<LoadingState label="Loading Run…"/>;
  if(runLoader.error&&!runLoader.data)return<ErrorState error={runLoader.error} onRetry={runLoader.reload}/>;
- const run=runLoader.data,tests=testsLoader.data?.items||[],health=healthLoader.data?.items||run.health||[],telemetry=telemetryLoader.data?.items||[],artifacts=artifactsLoader.data?.items||run.artifacts||[],counts=run.test_counts||{},canOperate=canPerform(user,"runs.execute"),isActive=!terminalStatuses.has(run.lifecycle_status);
+ const run=runLoader.data,tests=testsLoader.data?.items||[],health=healthLoader.data?.items||run.health||[],telemetry=telemetryLoader.data?.items||[],artifacts=artifactsLoader.data?.items||run.artifacts||[],counts=run.test_counts||{},canOperate=canPerform(user,"runs.execute",run.project_id||null),isActive=!terminalStatuses.has(run.lifecycle_status);
  const statusCounts=tests.reduce((acc,test)=>{const status=String(test.status||"UNKNOWN").toUpperCase();acc[status]=(acc[status]||0)+1;return acc;},{});
  const passed=counts.pass??statusCounts.PASS??0,totalTests=counts.total??tests.length,blocked=counts.blocked??statusCounts.BLOCKED??0,unvalidated=counts.unvalidated??statusCounts.UNVALIDATED??0;
  const passPercent=totalTests?Math.min(100,(passed/totalTests)*100):0;
@@ -44,7 +46,7 @@ export default function RunDetailPage({runId,user}){
   {label:"Created",value:formatDate(run.created_at)},{label:"Started",value:formatDate(run.started_at)},{label:"Completed",value:formatDate(run.completed_at)},
   {label:"Duration",value:formatDuration(run.started_at,run.completed_at)},{label:"Configuration hash",value:run.configuration_hash||"—"}
  ];
- const performAction=async action=>{try{if(action==="cancel")await mutation.run(()=>api.cancel(runId,"Cancelled from NetRegress UI"));if(action==="retry")await mutation.run(()=>api.retry(runId));setConfirm(null);await runLoader.reload();await testsLoader.reload();}catch{setConfirm(null);}};
+ const performAction=async action=>{try{if(action==="cancel"){await mutation.run(()=>api.cancel(runId,"Cancelled from NetRegress UI"));notify({title:"Run cancellation requested",description:`Cancellation sent for ${run.display_id||runId}.`,tone:"warning",category:"RUN",route:"/runs/"+encodeURIComponent(runId)});}if(action==="retry"){const res=await mutation.run(()=>api.retry(runId));notify({title:"Run retry started",description:`Dispatched retry Run (${res?.run_id||"accepted"}) from ${run.display_id||runId}.`,tone:"success",category:"RUN",route:res?.run_id?"/runs/"+encodeURIComponent(res.run_id):"/runs"});}setConfirm(null);await runLoader.reload();await testsLoader.reload();}catch{setConfirm(null);}};
  return<div className="page-stack">
   <div className="breadcrumb"><a href="/runs" onClick={e=>{e.preventDefault();navigate("/runs");}}>Runs</a><span>/</span><span>{run.display_id}</span></div>
   <div className="page-actions-row"><span className="context-caption mono">{run.run_id}</span><div className="button-row">{canOperate&&isActive?<Button variant="danger" onClick={()=>setConfirm("cancel")}>Cancel Run</Button>:null}{canOperate&&!isActive&&run.lifecycle_status!=="COMPLETED"?<Button onClick={()=>setConfirm("retry")}>Retry Run</Button>:null}</div></div>

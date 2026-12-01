@@ -46,7 +46,7 @@ export default function PipelinesPage({user}){
  const [queuePreflight,setQueuePreflight]=useState({open:false,loading:false,report:null,error:null});
  const [confirmOp,setConfirmOp]=useState(null);
  const {notify}=useNotifications();
- const canManage=canPerform(user,"pipelines.manage");const canExecute=canPerform(user,"pipelines.execute");
+ const canManage=canPerform(user,"pipelines.manage",projectId||null);const canExecute=canPerform(user,"pipelines.execute",projectId||null);
  const projects=useAsyncLoader(()=>workspace.activeOrganizationId?api.workspaceProjects({organization_id:workspace.activeOrganizationId}):Promise.resolve({items:[]}),[workspace.activeOrganizationId],{enabled:Boolean(workspace.activeOrganizationId),queryKey:"pipeline-projects"});
  const projectRows=projects.data?.items||[];
  const labs=useAsyncLoader(()=>projectId?api.workspaceLabs(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId),queryKey:"pipeline-labs"});

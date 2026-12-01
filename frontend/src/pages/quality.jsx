@@ -2,6 +2,7 @@ import React,{useEffect,useState} from "react";
 import {Activity,ArrowUpRight,ClipboardCheck,GitCompare,Radio,Sliders,TrendingDown,TrendingUp,Wifi} from "lucide-react";
 import {api} from "../api";
 import {OperationModeBar} from "@/components/operation-mode";
+import {ResourceSelect} from "@/components/resource-controls";
 import {useWorkspace} from "@/components/workspace-context";
 import {navigate} from "../router";
 import {useAsyncLoader,useMutation} from "../hooks";
@@ -12,21 +13,35 @@ import {Button,DataTable,EmptyState,ErrorState,Field,InlineNotice,LineChart,Load
 const defaultTests=["wifi.latency.threshold","wifi.packet_loss.threshold","wifi.throughput.minimum","wifi.ping.success"];
 
 export function RegressionPage(){
- const[baseline,setBaseline]=useState(""),[current,setCurrent]=useState(""),[search,setSearch]=useState(""),[classification,setClassification]=useState(""),[submitted,setSubmitted]=useState(null);
+ const workspace=useWorkspace();
+ const projectId=workspace?.activeProjectId||"";
+ const runsLoader=useAsyncLoader(()=>projectId&&typeof api.runs==="function"?api.runs({project_id:projectId,limit:30}):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId),queryKey:"regression-selectable-runs"});
+ const runOptions=runsLoader.data?.items||[];
+ const[baseline,setBaseline]=useState(""),[current,setCurrent]=useState(""),[search,setSearch]=useState(""),[classification,setClassification]=useState(""),[submitted,setSubmitted]=useState(null),[validationError,setValidationError]=useState("");
  const[regressionMode,setRegressionMode]=useState("summary");
  const loader=useAsyncLoader(()=>submitted?api.regressions(submitted.baseline,submitted.current):Promise.resolve(null),[submitted?.baseline,submitted?.current],{enabled:Boolean(submitted)});
  const assessments=(loader.data?.assessments||[]).filter(item=>{const term=search.trim().toLowerCase();return(!term||(item.test_id||"").toLowerCase().includes(term)||(item.reason||"").toLowerCase().includes(term))&&(!classification||item.classification===classification);});
  const comparisons=loader.data?.assessments||[];
  const regressionCount=comparisons.filter(item=>["REGRESSION","SOFT_REGRESSION"].includes(item.classification)).length;
  const fixedCount=comparisons.filter(item=>["FIXED","IMPROVED"].includes(item.classification)).length;
+ const submitComparison=event=>{
+  event.preventDefault();
+  setValidationError("");
+  if(baseline.trim()&&baseline.trim()===current.trim()){
+   setValidationError("Baseline Run ID and Current Run ID must reference different Runs.");
+   return;
+  }
+  setSubmitted({baseline:baseline.trim(),current:current.trim()});
+ };
  return <div className="page-stack">
-  <div className="page-actions-row"><span className="context-caption">Explicit baseline-to-current comparison · no implicit baseline</span></div>
+  <div className="page-actions-row"><span className="context-caption">Explicit baseline-to-current comparison · no implicit baseline</span>{loader.data?.current_run_id?<Button size="sm" variant="outline" onClick={()=>navigate("/runs/"+encodeURIComponent(loader.data.current_run_id))}>Inspect Current Run <ArrowUpRight size={13}/></Button>:null}</div>
   <Section title="Compare Runs" subtitle="Choose an explicit baseline and current Run. No implicit baseline is assumed.">
-   <form className="filter-grid" onSubmit={event=>{event.preventDefault();setSubmitted({baseline:baseline.trim(),current:current.trim()});}}>
-    <Field label="Baseline Run ID" required><input value={baseline} onChange={e=>setBaseline(e.target.value)} placeholder="Baseline Run ID" required/></Field>
-    <Field label="Current Run ID" required><input value={current} onChange={e=>setCurrent(e.target.value)} placeholder="Current Run ID" required/></Field>
+   <form className="filter-grid" onSubmit={submitComparison}>
+    <ResourceSelect label="Baseline Run ID" value={baseline} onChange={v=>{setBaseline(v);setValidationError("");}} items={runOptions} getValue={item=>item.run_id} getLabel={item=>`${item.display_id||item.run_id} · ${item.firmware_version||"fw"} · ${item.lifecycle_status||""}`} placeholder="Select baseline Run" required allowManualFallback manualPlaceholder="Baseline Run ID"/>
+    <ResourceSelect label="Current Run ID" value={current} onChange={v=>{setCurrent(v);setValidationError("");}} items={runOptions} getValue={item=>item.run_id} getLabel={item=>`${item.display_id||item.run_id} · ${item.firmware_version||"fw"} · ${item.lifecycle_status||""}`} placeholder="Select current Run" required allowManualFallback manualPlaceholder="Current Run ID"/>
     <div className="filter-actions"><Button type="submit" disabled={!baseline.trim()||!current.trim()}><GitCompare size={15}/>Compare Runs</Button></div>
    </form>
+   {validationError?<InlineNotice tone="danger">{validationError}</InlineNotice>:null}
    {loader.error?<InlineNotice tone="danger">{loader.error.message}</InlineNotice>:null}
   </Section>
   {loader.loading?<LoadingState label="Comparing persisted Run evidence…"/>:null}
@@ -113,10 +128,10 @@ const DEFAULT_PERFORMANCE_POLICY=JSON.stringify({
 function PerformancePolicyWorkspace({user}){
  const workspace=useWorkspace();
  const canRead=canPerform(user,"performance.read");
- const canManage=canPerform(user,"performance.manage");
- const canPublish=canPerform(user,"performance.publish");
  const projects=useAsyncLoader(()=>workspace.activeOrganizationId?api.workspaceProjects({organization_id:workspace.activeOrganizationId}):Promise.resolve({items:[]}),[workspace.activeOrganizationId],{enabled:Boolean(workspace.activeOrganizationId&&canRead),queryKey:"performance-policy-projects"});
  const [projectId,setProjectId]=useState(workspace.activeProjectId||"");
+ const canManage=canPerform(user,"performance.manage",projectId||null);
+ const canPublish=canPerform(user,"performance.publish",projectId||null);
  const [labId,setLabId]=useState(workspace.activeLabId||"");
  const [profileId,setProfileId]=useState("");
  const [revisionId,setRevisionId]=useState("");
@@ -305,7 +320,7 @@ export function TelemetryPage({user}){
  const[runId,setRunId]=useState(""),[submitted,setSubmitted]=useState(""),[metricSelection,setMetricSelection]=useState("");
  const[providerNotice,setProviderNotice]=useState(""),[providerError,setProviderError]=useState("");
  const workspace=useWorkspace();
- const canReadProvider=canPerform(user,"topology.read");
+ const canReadProvider=canPerform(user,"topology.read",workspace.activeProjectId||null);
  const loader=useAsyncLoader(()=>api.telemetry(submitted),[submitted],{enabled:Boolean(submitted)});
  const observability=useAsyncLoader(
   ()=>submitted?api.runNetworkObservability(submitted):Promise.resolve(null),
