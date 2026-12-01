@@ -58,6 +58,7 @@ const navGroups=[
 ];
 const pageMeta={
  dashboard:{section:"Workspace",title:"Workspace overview",description:"Inspect lab readiness, validation activity and evidence from one local workspace."},
+ workspace:{section:"Workspace",title:"Projects and labs",description:"Administer organizations, Projects, target Labs and Project membership."},
  runs:{section:"Lab execution",title:"Validation runs",description:"Launch approved validation work and inspect persisted execution outcomes."},
  run:{section:"Lab execution",title:"Run detail",description:"Execution state, evidence, telemetry and effective configuration."},
  test:{section:"Lab execution",title:"Test detail",description:"Test contract, measurements and evidence semantics."},

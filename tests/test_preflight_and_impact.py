@@ -325,3 +325,213 @@ def test_release_gate_enriches_flakiness_waiver_expiry_and_baseline_age(tmp_path
     assert gate["expiring_waivers"][0]["audit_reference"] == "CHG-42"
     warning_codes = {item["code"] for item in gate["preflight_warnings"]}
     assert {"STALE_BASELINE", "FLAKY_TESTS_DETECTED", "WAIVER_EXPIRING_SOON"} <= warning_codes
+
+
+def test_governed_run_enforces_preflight_without_client_flag(tmp_path):
+    db_path = tmp_path / "governed_preflight.sqlite"
+    db = SQLiteDatabase(db_path)
+    db.initialize()
+    _seed_workspace(db, cred_status="REVOKED", cred_verify="FAILED")
+
+    app = create_app(db_path, auth_manager=AuthManager((), required=False))
+    client = app.test_client()
+
+    resp = client.post("/api/v1/runs", json={
+        "project_id": "proj-1",
+        "lab_id": "lab-1",
+        "firmware_version": "v2.0",
+        "tests": ["wifi-connect"],
+    })
+    assert resp.status_code == 409
+    assert resp.get_json()["error"]["code"] == "PREFLIGHT_BLOCKED"
+
+
+def test_pipeline_preflight_and_enqueue_block_recovery_required_and_invalid_tests(tmp_path):
+    db_path = tmp_path / "pipeline_preflight.sqlite"
+    db = SQLiteDatabase(db_path)
+    db.initialize()
+    _seed_workspace(db)
+    now = datetime.now(timezone.utc).isoformat()
+    invalid_def = json.dumps({
+        "steps": [
+            {"step_key": "cfg", "step_type": "CONFIG_DEPLOY", "input": {"profile_id": "cfg-1"}},
+            {"step_key": "val", "step_type": "VALIDATION_RUN", "input": {"tests": ["nonexistent.test.selector"]}},
+        ]
+    })
+    with db.transaction(immediate=True) as connection:
+        connection.execute(
+            """INSERT INTO pipeline_revisions(
+               revision_id,pipeline_id,revision_number,definition_json,definition_sha256,status,
+               created_at,created_by,published_at,published_by
+               ) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            ("pipe-rev-2", "pipe-1", 2, invalid_def, hashlib.sha256(invalid_def.encode()).hexdigest(),
+             "PUBLISHED", now, "owner", now, "owner"),
+        )
+        connection.execute(
+            """INSERT INTO pipeline_executions(
+               execution_id,project_id,lab_id,pipeline_id,revision_id,definition_sha256,status,
+               inputs_json,result_json,linked_run_id,idempotency_key,created_at,started_at,completed_at,
+               created_by,worker_id,lease_expires_at,heartbeat_at,attempt_count,last_error
+               ) VALUES(?,?,?,?,?,?,'RECOVERY_REQUIRED','{}','{}',NULL,?,?,NULL,NULL,?,NULL,NULL,NULL,0,NULL)""",
+            ("exec-rec-1", "proj-1", "lab-1", "pipe-1", "pipe-rev-2",
+             hashlib.sha256(invalid_def.encode()).hexdigest(), "idem-rec-1", now, "owner"),
+        )
+
+    app = create_app(db_path, auth_manager=AuthManager((), required=False))
+    client = app.test_client()
+
+    report = client.post("/api/v1/preflight/pipelines/pipe-1", json={"revision_id": "pipe-rev-2"})
+    assert report.status_code == 200
+    data = report.get_json()["data"]
+    assert data["status"] == "BLOCKED"
+    codes = {item["code"] for item in data["checks"]}
+    assert "INVALID_PIPELINE_TEST_SELECTOR" in codes
+    assert "UNRESOLVED_PIPELINE_RECOVERY" in codes
+
+    enqueue = client.post("/api/v1/pipelines/pipe-1/executions", json={"revision_id": "pipe-rev-2"})
+    assert enqueue.status_code == 409
+    assert enqueue.get_json()["error"]["code"] == "PREFLIGHT_BLOCKED"
+
+
+def test_run_process_manager_filters_secret_environment_variables(tmp_path, monkeypatch):
+    from lib.services.run_process import RunProcessManager
+
+    monkeypatch.setenv("NETREGRESS_SESSION_SECRET", "top-secret-session")
+    monkeypatch.setenv("WIFI_AP_PASS", "ok-test-var")
+    captured: dict[str, object] = {}
+
+    class FakePopen:
+        pid = 4242
+
+        def poll(self):
+            return 0
+
+        def wait(self, timeout=None):
+            return 0
+
+    def fake_popen(args, **kwargs):
+        captured["env"] = kwargs["env"]
+        return FakePopen()
+
+    manager = RunProcessManager(tmp_path)
+    monkeypatch.setattr("subprocess.Popen", fake_popen)
+    monkeypatch.setattr(manager, "_read_proc_stat", lambda pid: {"pid": pid, "pgrp": pid, "session": pid, "start_ticks": 1})
+    monkeypatch.setattr(manager, "_wait_for_group_exit", lambda pid, manifest, timeout: True)
+    manager._start_command(["pytest", "-q"], env={"NETREGRESS_PROJECT_ID": "proj-1"})
+    manager._process_guard  # attribute exists
+    child_env = captured["env"]
+    assert "NETREGRESS_SESSION_SECRET" not in child_env
+    assert child_env["WIFI_AP_PASS"] == "ok-test-var"
+    assert child_env["NETREGRESS_PROJECT_ID"] == "proj-1"
+
+
+def test_inventory_referential_integrity_for_configs_and_credentials(tmp_path):
+    from lib.services.configuration_profile_service import (
+        ConfigurationProfileError,
+        ConfigurationProfileNotFound,
+        ConfigurationProfileService,
+    )
+
+    db_path = tmp_path / "inventory_ref.sqlite"
+    db = SQLiteDatabase(db_path)
+    db.initialize()
+    _seed_workspace(db)
+    svc = ConfigurationProfileService(db)
+
+    try:
+        svc.apply("cfg-1", "cfg-rev-1", target_type="DEVICE", target_id="nonexistent-dev", actor="owner")
+        raise AssertionError("Expected nonexistent DEVICE assignment to be rejected")
+    except (ConfigurationProfileError, ConfigurationProfileNotFound):
+        pass
+
+    app = create_app(db_path, auth_manager=AuthManager((), required=False))
+    client = app.test_client()
+
+    cfg_resp = client.post("/api/v1/configuration/profiles", json={
+        "project_id": "proj-1",
+        "name": "Device Scoped Policy",
+        "scope_type": "DEVICE",
+        "scope_id": "dev-1",
+        "schema_record_id": "sch-1",
+    }, headers={"Idempotency-Key": "idem-cfg-1"})
+    assert cfg_resp.status_code == 201
+
+    bad_cred = client.post("/api/v1/credentials", json={
+        "project_id": "proj-1",
+        "device_id": "nonexistent-dev",
+        "label": "Orphan Secret",
+        "credential_type": "SSH_PASSWORD",
+        "username": "admin",
+        "secret": "secret-pass",
+    }, headers={"Idempotency-Key": "idem-cred-1"})
+    assert bad_cred.status_code == 404
+
+
+def test_release_gate_rejects_mismatched_promoted_baseline_scope(tmp_path):
+    from lib.domain import Baseline
+    from lib.repositories import SQLiteBaselineRepository
+
+    db_path = tmp_path / "baseline_scope.sqlite"
+    db = SQLiteDatabase(db_path)
+    db.initialize()
+    _seed_workspace(db)
+    run_repo = SQLiteRunRepository(db)
+    attempt_repo = SQLiteAttemptRepository(db)
+    result_repo = SQLiteTestResultRepository(db)
+    baseline_repo = SQLiteBaselineRepository(db)
+    now = datetime.now(timezone.utc)
+
+    for idx, (rid, did, fw, dev) in enumerate((("run-b", "RUN-B", "v1.0", "dev-1"), ("run-c", "RUN-C", "v2.0", "dev-2")), start=1):
+        run_repo.save(Run(
+            run_id=rid,
+            display_id=did,
+            firmware_version=fw,
+            lab_id="lab-1",
+            validation_profile="smoke",
+            selected_tests=("wifi.latency.threshold",),
+            test_definition_versions={"wifi.latency.threshold": "1.0"},
+            resolved_config={"device_id": dev},
+            configuration_hash=hashlib.sha256(rid.encode()).hexdigest(),
+            repository_commit="abc123",
+            lifecycle=RunLifecycle.COMPLETED,
+            outcome=BusinessOutcome.VALIDATED,
+            environment_health=EnvironmentHealthStatus.HEALTHY,
+            created_at=now,
+            started_at=now,
+            completed_at=now,
+            provenance="NATIVE",
+        ))
+        aid = f"att-s-{idx}"
+        attempt_repo.save(Attempt(attempt_id=aid, run_id=rid, number=1, started_at=now, completed_at=now))
+        result_repo.save(TestResult(
+            test_result_id=f"tr-s-{idx}",
+            run_id=rid,
+            attempt_id=aid,
+            test_id="wifi.latency.threshold",
+            node_id="wifi.latency.threshold",
+            test_version="1.0",
+            status=TestResultStatus.PASS,
+            criticality=Criticality.BLOCKING,
+            severity=Severity.HIGH,
+            evidence_state=EvidenceState.COMPLETE,
+            started_at=now,
+            completed_at=now,
+        ))
+
+    baseline_repo.save(Baseline(
+        baseline_id="base-scope-1",
+        name="Golden V1",
+        baseline_run_id="run-b",
+        status="ACTIVE",
+        promoted_by="owner",
+        promoted_at=now,
+        device_scope="dev-1",
+        firmware_major_scope="v1",
+        test_suite_version="",
+        lab_class="lab-1",
+    ))
+
+    gate = DashboardQueryService(db).release_gate("run-c", "run-b")
+    assert gate["accepted"] is False
+    assert gate["status"] == "REJECT"
+    assert "BASELINE_SCOPE_MISMATCH" in {item["code"] for item in gate["issues"]}

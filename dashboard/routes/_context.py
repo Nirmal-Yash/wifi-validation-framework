@@ -15,6 +15,7 @@ class ApiContext:
     project_repository: Any
     lab_repository: Any
     pipeline_service: Any
+    preflight: Any
     infrastructure_automation: Any
     ok: Callable[[Any], Any]
     error: Callable[..., Any]

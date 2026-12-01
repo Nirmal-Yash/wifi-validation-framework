@@ -21,16 +21,16 @@ function TokenNotice({title,token,onDismiss}){
  </div></InlineNotice>;
 }
 
-export function WorkspacePage({user}){
+ export function WorkspacePage({user}){
  const canCreateOrg=canPerform(user,"organizations.manage");
  const canCreateProject=canPerform(user,"projects.manage");
- const canManageLabs=canPerform(user,"labs.manage");
- const canManageMembers=canPerform(user,"members.manage");
  const currentUsername=String(user?.username||"").trim().toLowerCase();
  const organizations=useAsyncLoader(()=>api.workspaceOrganizations(),[],{queryKey:"workspace-organizations"});
  const [organizationId,setOrganizationId]=useState("");
  const projects=useAsyncLoader(()=>api.workspaceProjects({organization_id:organizationId}),[organizationId],{enabled:Boolean(organizationId),queryKey:"workspace-projects"});
  const [projectId,setProjectId]=useState("");
+ const canManageLabs=canPerform(user,"labs.manage",projectId||null);
+ const canManageMembers=canPerform(user,"members.manage",projectId||null);
  const [workspaceMode,setWorkspaceMode]=useState("labs");
  const [showOrgForm,setShowOrgForm]=useState(false);
  const [showProjectForm,setShowProjectForm]=useState(false);
@@ -69,11 +69,11 @@ export function WorkspacePage({user}){
   catch{}
  };
  const setMemberRole=async(item,roleId)=>{
-  try{await mutation.run(()=>api.assignProjectRole(projectId,item.username,{role_id:roleId}));await members.reload();}
+  try{await mutation.run(()=>api.assignProjectRole(projectId,item.username,{role_id:roleId}));await members.reload();notify({title:"Project role updated",description:`Updated ${item.username} in selected Project.`,tone:"success",category:"SECURITY"});}
   catch{}
  };
  const removeMember=async username=>{
-  try{await mutation.run(()=>api.removeWorkspaceMember(projectId,username));await members.reload();}
+  try{await mutation.run(()=>api.removeWorkspaceMember(projectId,username));await members.reload();notify({title:"Member removed",description:`Revoked ${username} membership from Project.`,tone:"warning",category:"SECURITY"});}
   catch{}
  };
 
@@ -168,6 +168,7 @@ export function AdministrationPage({user}){
  const canManageRoles=canPerform(user,"roles.manage");
  const canReadAudit=canPerform(user,"audit.read");
  const currentUsername=String(user?.username||"").trim().toLowerCase();
+ const {notify}=useNotifications();
  const actorPermissions=useMemo(()=>new Set(Array.isArray(user?.permissions)?user.permissions:[]),[user?.permissions]);
  const users=useAsyncLoader(()=>canReadUsers?api.identityUsers():Promise.resolve({items:[]}),[canReadUsers],{enabled:canReadUsers,queryKey:"admin-users"});
  const roles=useAsyncLoader(()=>canReadRoles?api.identityRoles():Promise.resolve({items:[]}),[canReadRoles],{enabled:canReadRoles,queryKey:"admin-roles"});
@@ -204,42 +205,42 @@ export function AdministrationPage({user}){
 
  const inviteUser=async event=>{
   event.preventDefault();
-  try{const result=await mutation.run(()=>api.inviteIdentityUser(invite));setIssuedToken({title:"Invitation token for "+result.user.username,token:result.invitation_token});setInvite({username:"",email:"",display_name:"",global_role_id:"global_viewer"});await users.reload();await audit.reload();}
+  try{const result=await mutation.run(()=>api.inviteIdentityUser(invite));setIssuedToken({title:"Invitation token for "+result.user.username,token:result.invitation_token});setInvite({username:"",email:"",display_name:"",global_role_id:"global_viewer"});notify({title:"User invitation issued",description:`Invitation created for ${result.user.username}.`,tone:"success",category:"SECURITY"});await users.reload();await audit.reload();}
   catch{}
  };
  const assignRole=async(username,id)=>{
-  try{await mutation.run(()=>api.assignGlobalRole(username,{role_id:id}));setLastAction("Global role updated for "+username);await users.reload();await audit.reload();}
+  try{await mutation.run(()=>api.assignGlobalRole(username,{role_id:id}));setLastAction("Global role updated for "+username);notify({title:"Global role updated",description:`Updated global role for ${username}.`,tone:"success",category:"SECURITY"});await users.reload();await audit.reload();}
   catch{}
  };
  const changeStatus=async(username,status)=>{
-  try{await mutation.run(()=>api.updateIdentityUser(username,{status}));setLastAction("Account "+username+" is now "+status+".");await users.reload();await audit.reload();}
+  try{await mutation.run(()=>api.updateIdentityUser(username,{status}));setLastAction("Account "+username+" is now "+status+".");notify({title:"Account status updated",description:`Account ${username} is now ${status}.`,tone:status==="SUSPENDED"?"warning":"success",category:"SECURITY"});await users.reload();await audit.reload();}
   catch{}
  };
  const resetPassword=async username=>{
-  try{const result=await mutation.run(()=>api.resetIdentityPassword(username));setIssuedToken({title:"Password reset token for "+username,token:result.reset_token});await audit.reload();}
+  try{const result=await mutation.run(()=>api.resetIdentityPassword(username));setIssuedToken({title:"Password reset token for "+username,token:result.reset_token});notify({title:"Password reset issued",description:`One-time reset token generated for ${username}.`,tone:"warning",category:"SECURITY"});await audit.reload();}
   catch{}
  };
  const revokeSessions=async username=>{
-  try{const result=await mutation.run(()=>api.revokeIdentitySessions(username));setLastAction(result.revoked_sessions+" session(s) revoked for "+username+".");await audit.reload();}
+  try{const result=await mutation.run(()=>api.revokeIdentitySessions(username));setLastAction(result.revoked_sessions+" session(s) revoked for "+username+".");notify({title:"Sessions revoked",description:`${result.revoked_sessions} session(s) revoked for ${username}.`,tone:"warning",category:"SECURITY"});await audit.reload();}
   catch{}
  };
  const createRole=async event=>{
   event.preventDefault();
-  try{const result=await mutation.run(()=>api.createIdentityRole(newRole));setRoleId(result.role_id);setNewRole({name:"",scope_type:"PROJECT",description:""});await roles.reload();await audit.reload();}
+  try{const result=await mutation.run(()=>api.createIdentityRole(newRole));setRoleId(result.role_id);setNewRole({name:"",scope_type:"PROJECT",description:""});notify({title:"Custom role created",description:`Created role ${result.name||result.role_id}.`,tone:"success",category:"SECURITY"});await roles.reload();await audit.reload();}
   catch{}
  };
  const savePermissions=async()=>{
   if(!selectedRole)return;
-  try{await mutation.run(()=>api.setRolePermissions(selectedRole.role_id,{permissions:permissionCodes}));setLastAction("Permissions updated for "+selectedRole.name+".");await roles.reload();await audit.reload();}
+  try{await mutation.run(()=>api.setRolePermissions(selectedRole.role_id,{permissions:permissionCodes}));setLastAction("Permissions updated for "+selectedRole.name+".");notify({title:"Role permissions updated",description:`Saved permissions for ${selectedRole.name}.`,tone:"success",category:"SECURITY"});await roles.reload();await audit.reload();}
   catch{}
  };
  const executeDeleteRole=async()=>{
   if(!selectedRole||selectedRole.is_system)return;
-  try{await mutation.run(()=>api.deleteIdentityRole(selectedRole.role_id));setConfirmDeleteRole(false);setRoleId("");setLastAction("Role deleted.");await roles.reload();await audit.reload();}
+  try{await mutation.run(()=>api.deleteIdentityRole(selectedRole.role_id));setConfirmDeleteRole(false);setRoleId("");setLastAction("Role deleted.");notify({title:"Role deleted",description:`Removed custom role ${selectedRole.name}.`,tone:"warning",category:"SECURITY"});await roles.reload();await audit.reload();}
   catch{setConfirmDeleteRole(false);}
  };
  const recordAuditCheckpoint=async()=>{
-  try{const checkpoint=await mutation.run(()=>api.createSecurityAuditCheckpoint());setLastAction("Cryptographic audit checkpoint recorded: "+checkpoint.checkpoint_id);await securityPosture.reload();}
+  try{const checkpoint=await mutation.run(()=>api.createSecurityAuditCheckpoint());setLastAction("Cryptographic audit checkpoint recorded: "+checkpoint.checkpoint_id);notify({title:"Audit checkpoint recorded",description:`Sealed ledger checkpoint ${checkpoint.checkpoint_id}.`,tone:"success",category:"SECURITY"});await securityPosture.reload();}
   catch{}
  };
  if(canReadUsers&&users.loading&&!users.data)return <LoadingState label="Loading account administration…"/>;

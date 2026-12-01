@@ -86,7 +86,18 @@ class RunProcessManager:
         process: subprocess.Popen | None = None
         manifest: dict[str, object] | None = None
         log_path = self.process_dir / f"pytest-{time.time_ns()}.log"
-        child_env = os.environ.copy()
+        _ALLOWED_ENV_EXACT = frozenset({
+            "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TZ",
+            "PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "CONDA_PREFIX",
+            "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "COMSPEC", "WINDIR",
+            "NETREGRESS_CI_MODE", "NETREGRESS_DB_PATH", "NETREGRESS_SQLITE_PATH",
+            "NETREGRESS_RESULTS_DIR", "NETREGRESS_CONFIG_JSON",
+        })
+        _ALLOWED_ENV_PREFIXES = ("WIFI_", "PYTEST_", "NETREGRESS_TEST_")
+        child_env = {
+            key: value for key, value in os.environ.items()
+            if key in _ALLOWED_ENV_EXACT or key.startswith(_ALLOWED_ENV_PREFIXES)
+        }
         child_env.update({str(key): str(value) for key, value in (env or {}).items()})
 
         try:

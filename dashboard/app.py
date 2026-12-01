@@ -16,6 +16,7 @@ from flask import Flask, Response, jsonify, render_template, request, session, s
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from lib.config_bootstrap import load_dotenv_safe
 from lib.db_helper import get_all_results, get_latest_results, get_metric_history, get_pass_rate_by_firmware, init_db
 from dashboard.api_v1 import create_api_blueprint
 from dashboard.query import DashboardQueryService
@@ -24,6 +25,7 @@ from lib.security import AuthManager
 from lib.services import apply_security_headers
 
 ROOT = Path(__file__).resolve().parent.parent
+load_dotenv_safe(project_root=ROOT, warn_insecure=False)
 DATABASE_PATH = resolve_database_path(project_root=ROOT)
 RUNNER_HOST = "127.0.0.1"
 try:

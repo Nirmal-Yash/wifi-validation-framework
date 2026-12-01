@@ -73,4 +73,21 @@ describe("Notification toast stack & Preflight confirmation dialog", () => {
     fireEvent.click(confirmBtn);
     expect(onConfirm).not.toHaveBeenCalled();
   });
+
+  it("fails closed when pre-flight fails to load or returns null report", () => {
+    const onConfirm = vi.fn();
+    render(
+      <PreflightConfirmDialog
+        open
+        onOpenChange={() => {}}
+        report={null}
+        error={new Error("Backend unreachable")}
+        onConfirm={onConfirm}
+      />
+    );
+    const unavailableBtn = screen.getByRole("button", { name: "Pre-flight unavailable" });
+    expect(unavailableBtn.disabled).toBe(true);
+    fireEvent.click(unavailableBtn);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
 });

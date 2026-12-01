@@ -1,11 +1,13 @@
 """Cross-domain deterministic Pre-Flight Readiness & Blast-Radius Engine."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 
+from lib.services.test_registry import TestRegistry
 from lib.services.waiver_service import WaiverService
 
 
@@ -150,6 +152,7 @@ def _finalize_report(
     checks: list[dict[str, Any]],
     impact: dict[str, Any],
     advisories: dict[str, Any] | None = None,
+    context_inputs: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     blocking_count = sum(1 for item in checks if item["status"] == "BLOCK")
     warning_count = sum(1 for item in checks if item["status"] == "WARN")
@@ -159,6 +162,19 @@ def _finalize_report(
         status = "WARNING"
     else:
         status = "READY"
+    fingerprint = hashlib.sha256(
+        json.dumps(
+            {
+                "domain": domain,
+                "target_id": target_id,
+                "project_id": project_id,
+                "lab_id": lab_id,
+                **(dict(context_inputs) if context_inputs else {}),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
     return {
         "domain": domain,
         "target_id": target_id,
@@ -168,6 +184,7 @@ def _finalize_report(
         "ready": status != "BLOCKED",
         "blocking_count": blocking_count,
         "warning_count": warning_count,
+        "context_fingerprint": fingerprint,
         "checks": checks,
         "impact": impact,
         "advisories": advisories or {"flaky_tests": [], "expiring_waivers": [], "stale_observations": []},
@@ -542,7 +559,7 @@ class PreflightReadinessService:
             if lab_id and _table_exists(connection, "runs"):
                 active_runs = connection.execute(
                     "SELECT run_id, display_id, lifecycle FROM runs "
-                    "WHERE lab_id = ? AND lifecycle IN ('QUEUED','RUNNING','CANCELLING') ORDER BY created_at DESC LIMIT 5",
+                    "WHERE lab_id = ? AND lifecycle IN ('QUEUED','PREPARING','LAB_HEALTH_CHECK','RUNNING') ORDER BY created_at DESC LIMIT 5",
                     (lab_id,),
                 ).fetchall()
                 if active_runs:
@@ -1000,26 +1017,77 @@ class PreflightReadinessService:
 
             if rev is not None:
                 definition = json.loads(rev["definition_json"])
+                test_registry = TestRegistry.default()
                 for step in definition.get("steps") or []:
                     if not isinstance(step, Mapping):
                         continue
-                    step_types.append(str(step.get("step_type") or step.get("type") or "UNKNOWN"))
-                    cfg_id = step.get("profile_id") or step.get("configuration_profile_id")
-                    if cfg_id and _table_exists(connection, "configuration_profiles"):
+                    step_type = str(step.get("step_type") or step.get("type") or "UNKNOWN")
+                    step_types.append(step_type)
+                    step_input = step.get("input") if isinstance(step.get("input"), Mapping) else {}
+                    cfg_id = (
+                        step.get("profile_id")
+                        or step.get("configuration_profile_id")
+                        or step_input.get("profile_id")
+                        or step_input.get("configuration_profile_id")
+                    )
+                    if cfg_id and step_type in {"CONFIGURATION_DEPLOY", "VALIDATION_RUN"} and _table_exists(connection, "configuration_profiles"):
                         cp = connection.execute(
-                            "SELECT name, status FROM configuration_profiles WHERE profile_id = ?",
+                            "SELECT project_id, name, status FROM configuration_profiles WHERE profile_id = ?",
                             (str(cfg_id),),
                         ).fetchone()
-                        if cp is None or cp["status"] == "ARCHIVED":
+                        if cp is None or cp["status"] == "ARCHIVED" or cp["project_id"] != project_id:
                             checks.append(_check(
                                 "REFERENCED_CONFIG_INVALID", "CONFIGURATION", "BLOCK",
                                 "Step references archived or missing config",
-                                f"Pipeline step references configuration profile '{cfg_id}', which is missing or archived.",
+                                f"Pipeline step '{step.get('key', step_type)}' references configuration profile '{cfg_id}', which is missing, archived, or outside Project scope.",
                             ))
+                    cfg_rev_id = step_input.get("configuration_revision_id") or (step_input.get("revision_id") if step_type == "CONFIGURATION_DEPLOY" else None)
+                    if cfg_rev_id and _table_exists(connection, "configuration_revisions"):
+                        cr = connection.execute(
+                            "SELECT status FROM configuration_revisions WHERE revision_id = ?",
+                            (str(cfg_rev_id),),
+                        ).fetchone()
+                        if cr is None or cr["status"] != "PUBLISHED":
+                            checks.append(_check(
+                                "REFERENCED_CONFIG_REVISION_UNPUBLISHED", "CONFIGURATION", "BLOCK",
+                                "Step references missing or unpublished configuration revision",
+                                f"Pipeline step '{step.get('key', step_type)}' references configuration revision '{cfg_rev_id}', which is not PUBLISHED.",
+                            ))
+                    if step_type == "VALIDATION_RUN":
+                        raw_tests = step_input.get("tests") or []
+                        for selector in raw_tests:
+                            if not isinstance(selector, str) or not selector.strip():
+                                continue
+                            try:
+                                test_registry.get(selector.strip())
+                            except KeyError:
+                                try:
+                                    test_registry.resolve(selector.strip())
+                                except KeyError:
+                                    checks.append(_check(
+                                        "INVALID_PIPELINE_TEST_SELECTOR", "PIPELINE", "BLOCK",
+                                        "Unknown test selector in VALIDATION_RUN",
+                                        f"Test selector '{selector}' is not registered in TestRegistry.",
+                                        remediation="Use a canonical semantic test ID or registered pytest node ID.",
+                                    ))
 
             affected_devices = self._evaluate_lab_devices_and_credentials(
                 connection, project_id=project_id, lab_id=lab_id, checks=checks,
             )
+
+            unresolved_recovery = connection.execute(
+                "SELECT execution_id, pipeline_id, last_error FROM pipeline_executions "
+                "WHERE project_id = ? AND lab_id = ? AND status = 'RECOVERY_REQUIRED' "
+                "ORDER BY created_at DESC LIMIT 1",
+                (project_id, lab_id),
+            ).fetchone()
+            if unresolved_recovery is not None:
+                checks.append(_check(
+                    "UNRESOLVED_PIPELINE_RECOVERY", "LOCK", "BLOCK",
+                    "Unresolved RECOVERY_REQUIRED pipeline execution on Lab",
+                    f"Execution '{unresolved_recovery['execution_id']}' is awaiting manual reconciliation and explicit recovery approval: {unresolved_recovery['last_error'] or 'provider outcome uncertain'}.",
+                    remediation="Inspect provider/device state in Pipelines and approve recovery before queueing another execution.",
+                ))
 
             active_execs = connection.execute(
                 "SELECT execution_id, status FROM pipeline_executions "
@@ -1041,7 +1109,7 @@ class PreflightReadinessService:
                 "WHERE pipeline_id = ? ORDER BY created_at DESC LIMIT 1",
                 (pipeline_id,),
             ).fetchone()
-            if last_exec is not None and last_exec["status"] in ("FAILED", "RECOVERY_REQUIRED"):
+            if last_exec is not None and last_exec["status"] == "FAILED":
                 checks.append(_check(
                     "RECENT_PIPELINE_FAILURE", "STABILITY", "WARN",
                     f"Previous execution ended with {last_exec['status']}",

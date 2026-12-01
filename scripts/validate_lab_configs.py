@@ -7,6 +7,8 @@ import sys
 
 import yaml
 
+from lib.config_bootstrap import load_dotenv_safe
+
 ROOT = Path(__file__).resolve().parent.parent
 _ENV_MARKER = re.compile(r"^__ENV__:([A-Z0-9_]+)$")
 
@@ -53,38 +55,7 @@ def load_yaml(path):
 
 def _load_dotenv_file(env_path=None):
     """Load variables from .env without overriding explicit process environment values."""
-    target = Path(env_path) if env_path is not None else (ROOT / ".env")
-    if target.is_symlink():
-        return [f"{target.name}: .env must be a regular file, not a symlink"]
-    if not target.is_file():
-        return []
-    if os.name != "nt" and (stat.S_IMODE(target.stat().st_mode) & 0o077):
-        print(
-            f"Warning: {target} permissions should be 0600 (owner-readable only).",
-            file=sys.stderr,
-        )
-    try:
-        from dotenv import load_dotenv
-        load_dotenv(dotenv_path=target, override=False)
-        return []
-    except ImportError:
-        pass
-    for raw_line in target.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[7:].strip()
-        if "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-            value = value[1:-1]
-        if key and key not in os.environ:
-            os.environ[key] = value
-    return []
+    return load_dotenv_safe(env_path, project_root=ROOT, warn_insecure=True)
 
 
 def _env_value_set(var_name):

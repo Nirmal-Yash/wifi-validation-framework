@@ -20,7 +20,7 @@ from lib.repositories import (
     SQLiteTestResultRepository,
 )
 from lib.services.regression_intelligence import RegressionIntelligenceService
-from lib.services.run_service import RunService
+from lib.services.run_service import RunService, configuration_hash
 from lib.services.release_gate import ReleaseGateEvaluator, ReleaseGateInput
 from lib.services.test_registry import TestRegistry
 from lib.services.waiver_service import WaiverService
@@ -555,6 +555,9 @@ class DashboardQueryService:
                     "source_updated_at": None,
                 }
 
+            has_obs_table = bool(connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider_observation_snapshots'"
+            ).fetchone())
             provider_items = []
             for item in labs:
                 provider_id = str(item["provider_id"] or "")
@@ -568,25 +571,57 @@ class DashboardQueryService:
                 else:
                     binding_status = "NOT_APPLICABLE"
                     binding_updated = None
+                last_health_check_at = None
+                connection_health = "UNKNOWN"
+                obs_used = False
+                if has_obs_table:
+                    obs = connection.execute(
+                        """SELECT observed_at, payload_json FROM provider_observation_snapshots
+                           WHERE project_id=? AND lab_id=? ORDER BY observed_at DESC, observation_id DESC LIMIT 1""",
+                        (project_id, item["lab_id"]),
+                    ).fetchone()
+                    if obs is not None:
+                        obs_used = True
+                        last_health_check_at = obs["observed_at"]
+                        try:
+                            obs_payload = json.loads(obs["payload_json"])
+                            candidate_health = str(
+                                obs_payload.get("connection_health") or obs_payload.get("health") or ""
+                            ).upper()
+                            if candidate_health in {"HEALTHY", "DEGRADED", "UNREACHABLE", "UNHEALTHY", "DOWN"}:
+                                connection_health = candidate_health
+                            elif obs_payload.get("reachable") is True or obs_payload.get("status") == "opened":
+                                connection_health = "HEALTHY"
+                            elif obs_payload.get("reachable") is False:
+                                connection_health = "UNREACHABLE"
+                        except (TypeError, json.JSONDecodeError):
+                            pass
                 provider_source_updated = max(
-                    (value for value in (item["updated_at"], binding_updated) if value),
+                    (value for value in (item["updated_at"], binding_updated, last_health_check_at) if value),
                     default=None,
                 )
+                sources = ["labs", "gns3_lab_bindings"] if provider_id.lower() == "gns3" else ["labs"]
+                if obs_used:
+                    sources.append("provider_observation_snapshots")
                 provider_items.append({
                     "lab_id": item["lab_id"],
                     "provider_id": provider_id,
                     "binding_status": binding_status,
-                    "connection_health": "UNKNOWN",
-                    "last_health_check_at": None,
-                    "source": ["labs", "gns3_lab_bindings"] if provider_id.lower() == "gns3" else ["labs"],
+                    "connection_health": connection_health,
+                    "last_health_check_at": last_health_check_at,
+                    "source": sources,
                     "source_updated_at": provider_source_updated,
                 })
 
+        observed_healths = [item["connection_health"] for item in provider_items if item["connection_health"] != "UNKNOWN"]
+        summary_health = "UNKNOWN"
+        if observed_healths:
+            summary_health = "DEGRADED" if any(h != "HEALTHY" for h in observed_healths) else "HEALTHY"
         provider_summary = {
             "access": "AVAILABLE",
             "items": provider_items,
             "configured": sum(1 for item in provider_items if item["binding_status"] == "CONFIGURED"),
-            "health": "UNKNOWN",
+            "health": summary_health,
             "source": ["labs", "gns3_lab_bindings"],
             "observed_at": observed_at,
             "source_updated_at": max(
@@ -1314,14 +1349,64 @@ class DashboardQueryService:
                 "code": "WAIVER_EXPIRING_SOON",
                 "message": f"{len(expiring_waivers)} active waiver(s) expire within 48 hours.",
             })
+        scope_issues: list[dict[str, Any]] = []
+        matching_baselines = [
+            b for b in self.baseline_repository.list_active()
+            if b.baseline_run_id == baseline_run_id
+        ]
+        if matching_baselines:
+            active_baseline = max(matching_baselines, key=lambda b: b.promoted_at)
+            curr_device = str(current.resolved_config.get("device_id", "")).strip()
+            curr_fw_major = current.firmware_version.split(".")[0]
+            curr_suite = configuration_hash(current.test_definition_versions)
+            if active_baseline.device_scope and curr_device != active_baseline.device_scope:
+                scope_issues.append({
+                    "code": "BASELINE_SCOPE_MISMATCH",
+                    "message": (
+                        f"Promoted baseline device_scope '{active_baseline.device_scope}' does not match "
+                        f"current Run device '{curr_device or 'UNKNOWN'}'."
+                    ),
+                    "test_id": None,
+                })
+            if active_baseline.firmware_major_scope and curr_fw_major != active_baseline.firmware_major_scope:
+                scope_issues.append({
+                    "code": "BASELINE_SCOPE_MISMATCH",
+                    "message": (
+                        f"Promoted baseline firmware_major_scope '{active_baseline.firmware_major_scope}' does not match "
+                        f"current firmware '{current.firmware_version}'."
+                    ),
+                    "test_id": None,
+                })
+            if active_baseline.test_suite_version and curr_suite != active_baseline.test_suite_version:
+                scope_issues.append({
+                    "code": "BASELINE_SCOPE_MISMATCH",
+                    "message": "Promoted baseline test_suite_version does not match current Run selected test definitions.",
+                    "test_id": None,
+                })
+            if active_baseline.lab_class and active_baseline.lab_class not in {current.lab_id, current_env}:
+                scope_issues.append({
+                    "code": "BASELINE_SCOPE_MISMATCH",
+                    "message": (
+                        f"Promoted baseline lab_class '{active_baseline.lab_class}' does not match "
+                        f"current Lab '{current.lab_id}' ({current_env})."
+                    ),
+                    "test_id": None,
+                })
+        all_issues = [
+            {"code": item.code, "message": item.message, "test_id": item.test_id}
+            for item in decision.issues
+        ] + scope_issues
+        gate_accepted = decision.accepted and not scope_issues
+        gate_status = "ACCEPT" if gate_accepted else "REJECT"
+        gate_summary = (
+            "release gate accepted" if gate_accepted
+            else f"release gate rejected with {len(all_issues)} issue(s)"
+        )
         return {
-            "status": decision.status.value,
-            "accepted": decision.accepted,
-            "summary": decision.summary,
-            "issues": [
-                {"code": item.code, "message": item.message, "test_id": item.test_id}
-                for item in decision.issues
-            ],
+            "status": gate_status,
+            "accepted": gate_accepted,
+            "summary": gate_summary,
+            "issues": all_issues,
             "waived_issues": [
                 {
                     "issue": {"code": item.issue.code, "message": item.issue.message, "test_id": item.issue.test_id},

@@ -36,7 +36,7 @@ export default function RunsPage({user}){
  const mutation=useMutation(),canLaunch=canPerform(user,"runs.execute");
  const {notify}=useNotifications();
  const [preflightState,setPreflightState]=useState({open:false,loading:false,report:null,error:null,payload:null});
- const statusOptions=useMemo(()=>["","QUEUED","PREPARING","LAB_HEALTH_CHECK","RUNNING","FINALIZING","COMPLETED","FAILED","LAB_FAILED","CANCELLED","ABORTED"],[]);
+ const statusOptions=useMemo(()=>["","QUEUED","PREPARING","LAB_HEALTH_CHECK","RUNNING","COMPLETED","FAILED","LAB_FAILED","CANCELLED","ABORTED"],[]);
  const apply=event=>{event.preventDefault();setFilters(current=>({...current,page:1}));setRunMode("history");};
  const clearFilters=()=>setFilters({project_id:workspace.activeProjectId||"",firmware:"",lab:workspace.activeLabId||"",profile:"",status:"",outcome:"",page:1});
  const activeFilterCount=[filters.project_id,filters.firmware,filters.lab,filters.profile,filters.status,filters.outcome].filter(Boolean).length;
@@ -65,7 +65,7 @@ export default function RunsPage({user}){
     setPreflightState({open:true,loading:false,report,error:null,payload:{...launchPayload,strict_preflight:true}});
     return;
    }catch(err){
-    setPreflightState({open:true,loading:false,report:null,error:err,payload:launchPayload});
+    setPreflightState({open:true,loading:false,report:null,error:err,payload:null});
     return;
    }
   }

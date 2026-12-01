@@ -7,11 +7,9 @@ import yaml
 from netmiko import ConnectHandler
 from netmiko.exceptions import NetmikoAuthenticationException, NetmikoTimeoutException
 
-try:
-    from dotenv import load_dotenv
-    load_dotenv()
-except ImportError:
-    pass
+from lib.config_bootstrap import load_dotenv_safe
+
+load_dotenv_safe(warn_insecure=False)
 
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "configs" / "devices.yaml"
 _ENV_MARKER = re.compile(r"^__ENV__:([A-Z0-9_]+)$")
@@ -32,16 +30,21 @@ def _resolve_env_markers(value, *, path="", strict=True):
             return resolved
     return value
 
-def load_devices():
-    """Load devices, resolve secret markers, then overlay explicit environment variables."""
-    with open(CONFIG_PATH,"r",encoding="utf-8") as f:
-        devices=yaml.safe_load(f)["devices"]
-    for name,dev in devices.items():
-        prefix=f"WIFI_{name.upper()}_"
-        if os.getenv(prefix+"HOST"): dev["host"]=os.getenv(prefix+"HOST")
-        if os.getenv(prefix+"USER"): dev["username"]=os.getenv(prefix+"USER")
-        if os.getenv(prefix+"PASSWORD"): dev["password"]=os.getenv(prefix+"PASSWORD")
-        if os.getenv(prefix+"PORT"): dev["port"]=int(os.getenv(prefix+"PORT"))
+def load_devices(*, strict_secrets: bool = False):
+    """Load devices, resolve configured secret markers, then overlay explicit environment variables."""
+    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+        devices = yaml.safe_load(f)["devices"]
+    devices = _resolve_env_markers(devices, strict=strict_secrets)
+    for name, dev in devices.items():
+        prefix = f"WIFI_{name.upper()}_"
+        if os.getenv(prefix + "HOST"):
+            dev["host"] = os.getenv(prefix + "HOST")
+        if os.getenv(prefix + "USER"):
+            dev["username"] = os.getenv(prefix + "USER")
+        if os.getenv(prefix + "PASSWORD"):
+            dev["password"] = os.getenv(prefix + "PASSWORD")
+        if os.getenv(prefix + "PORT"):
+            dev["port"] = int(os.getenv(prefix + "PORT"))
     return devices
 
 class ConnectionPool:
@@ -54,9 +57,9 @@ class ConnectionPool:
         conn=self._connections.get(device_name)
         if conn is not None:
             try: conn.find_prompt()
-            except Exception:
+            except (OSError, EOFError, RuntimeError):
                 try: conn.disconnect()
-                except Exception: pass
+                except (OSError, EOFError, RuntimeError): pass
                 del self._connections[device_name]; conn=None
         if conn is None:
             dev=_resolve_env_markers(self._devices[device_name].copy(), strict=True); dev.setdefault("conn_timeout",10); dev.setdefault("auth_timeout",10); dev.setdefault("fast_cli",True)
@@ -75,7 +78,7 @@ class ConnectionPool:
     def close_all(self):
         for conn in list(self._connections.values()):
             try: conn.disconnect()
-            except Exception: pass
+            except (OSError, EOFError, RuntimeError): pass
         self._connections.clear()
 
 def get_pool():

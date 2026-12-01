@@ -190,6 +190,11 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             ).fetchone()
         permissions=list(identity.permission_codes(username))
         wildcard=wildcard or user.get("workspace_scope","MEMBERSHIP")=="WILDCARD"
+        user_projects=["*"] if wildcard else list(identity.project_ids_for_user(username))
+        project_permissions={} if wildcard else {
+            pid:list(identity.permission_codes(username,pid))
+            for pid in user_projects
+        }
         return {
             "username":user["username"],
             "display_name":user["display_name"],
@@ -199,8 +204,15 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             "role":role["name"] if role else "VIEWER",
             "global_role_id":role["role_id"] if role else None,
             "permissions":permissions,
-            "projects":["*"] if wildcard else list(identity.project_ids_for_user(username)),
+            "projects":user_projects,
+            "project_permissions":project_permissions,
         }
+
+    def _device_accessible(project_id:str,target_device_id:str)->bool:
+        managed=device_inventory.get(target_device_id)
+        if managed is not None:
+            return managed["project_id"]==project_id and managed["status"]=="ACTIVE"
+        return target_device_id in load_devices()
 
     def request_project_id():
         values=request.view_args or {}
@@ -624,7 +636,7 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             performance_policy_hash=policy_revision["policy_hash"]
         firmware=str(payload.get("firmware_version","v1.0"))
         tests=tuple(str(x) for x in (payload.get("tests") or ()))
-        strict_preflight=bool(payload.get("strict_preflight",False))
+        strict_preflight=bool(payload.get("strict_preflight",bool(project_id and lab_id)))
         if strict_preflight:
             preflight_report=preflight.evaluate_run_preflight(
                 project_id=project_id,
@@ -2056,6 +2068,12 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             return error("NOT_FOUND","Project not found",404)
         if not isinstance(payload.get("secret"),str):
             return error("INVALID_REQUEST","secret is required",400)
+        target_device_id=str(payload.get("device_id") or "").strip()
+        if not target_device_id:
+            return error("INVALID_REQUEST","device_id is required",400)
+        managed_device=device_inventory.get(target_device_id)
+        if managed_device is None or managed_device["project_id"]!=project_id or managed_device["status"]!="ACTIVE":
+            return error("NOT_FOUND","Active managed device not found in this Project",404)
         idem_payload={
             "project_id":project_id,"device_id":payload.get("device_id"),
             "label":payload.get("label"),"credential_type":payload.get("credential_type"),
@@ -2251,7 +2269,7 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             return error("NOT_FOUND","Project not found",404)
         scope_type=str(payload.get("scope_type","PROJECT")).upper()
         scope_id=str(payload.get("scope_id",project_id))
-        if scope_type=="DEVICE" and scope_id not in load_devices():
+        if scope_type=="DEVICE" and not _device_accessible(project_id,scope_id):
             return error("NOT_FOUND","Device is not present in the configured device inventory",404)
         idem_payload={
             "project_id":project_id,"name":payload.get("name"),"description":payload.get("description"),
@@ -2264,7 +2282,7 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             item=configuration_profiles.create_profile(
                 project_id=project_id,name=payload.get("name"),description=payload.get("description",""),
                 scope_type=scope_type,scope_id=scope_id,schema_record_id=payload.get("schema_record_id"),
-                actor=_configuration_actor(),device_exists=(scope_type=="DEVICE" and scope_id in load_devices()),
+                actor=_configuration_actor(),device_exists=(scope_type=="DEVICE" and _device_accessible(project_id,scope_id)),
             )
         except ConfigurationProfileNotFound as exc: return error("NOT_FOUND",str(exc),404)
         except (ConfigurationProfileError,ValueError) as exc: return error("INVALID_CONFIGURATION_PROFILE",str(exc),400)
@@ -2306,6 +2324,14 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         payload=request.get_json(silent=True) or {}
         revision_id=str(payload.get("revision_id","")).strip()
         if not revision_id: return error("INVALID_REQUEST","revision_id is required",400)
+        if bool(payload.get("strict_preflight",False)):
+            try:
+                impact=preflight.evaluate_config_impact(profile_id,revision_id=revision_id,action="publish")
+            except PreflightNotFoundError as exc:
+                return error("NOT_FOUND",str(exc),404)
+            if not impact["ready"]:
+                blockers="; ".join(c["detail"] for c in impact["checks"] if c["status"]=="BLOCK")
+                return error("PREFLIGHT_BLOCKED",blockers or "Configuration failed preflight validation",409)
         scope="/api/v1/configuration/profiles/"+profile_id+"/publish"
         key,request_hash,cached,security_error=idempotency_preflight(scope,{"revision_id":revision_id})
         if security_error is not None: return security_error
@@ -2343,7 +2369,7 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         revision_id=str(payload.get("revision_id","")).strip()
         target_type=str(payload.get("target_type","")).strip().upper()
         target_id=str(payload.get("target_id","")).strip()
-        if target_type=="DEVICE" and target_id not in load_devices():
+        if target_type=="DEVICE" and not _device_accessible(item["project_id"],target_id):
             return error("NOT_FOUND","Device is not present in the configured device inventory",404)
         scope="/api/v1/configuration/profiles/"+profile_id+"/apply"
         idem_payload={"revision_id":revision_id,"target_type":target_type,"target_id":target_id}
@@ -2379,7 +2405,7 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             lab=lab_repository.get(lab_id)
             if lab is None or lab.project_id!=project_id:
                 return error("NOT_FOUND","Lab not found in this Project",404)
-        if device_id and device_id not in load_devices():
+        if device_id and not _device_accessible(project_id,device_id):
             return error("NOT_FOUND","Device is not present in the configured device inventory",404)
         try:
             result=configuration_profiles.resolve(project_id,lab_id=lab_id,device_id=device_id)
@@ -3236,6 +3262,14 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         revision_id = str(payload.get("revision_id", "")).strip()
         if not revision_id:
             return error("INVALID_REQUEST", "revision_id is required", 400)
+        if bool(payload.get("strict_preflight", False)):
+            try:
+                impact = preflight.evaluate_intent_impact(profile_id, revision_id=revision_id)
+            except PreflightNotFoundError as exc:
+                return error("NOT_FOUND", str(exc), 404)
+            if not impact["ready"]:
+                blockers = "; ".join(c["detail"] for c in impact["checks"] if c["status"] == "BLOCK")
+                return error("PREFLIGHT_BLOCKED", blockers or "Network intent failed preflight validation", 409)
         scope = "/api/v1/network-intent/profiles/" + profile_id + "/publish"
         key, request_hash, cached, security_error = idempotency_preflight(scope, {"revision_id": revision_id})
         if security_error is not None:
@@ -4148,6 +4182,7 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         lab_repository=lab_repository,
         pipeline_service=pipeline_service,
         infrastructure_automation=infrastructure_automation,
+        preflight=preflight,
         ok=ok,
         error=error,
         require_permission=require_permission,

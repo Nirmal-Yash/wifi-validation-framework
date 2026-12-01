@@ -127,7 +127,6 @@ a{color:inherit}
 [data-sidebar-provider][data-state="collapsed"] .sidebar{width:76px;min-width:76px}
 .sidebar-header{display:flex;height:70px;flex-shrink:0;align-items:center;justify-content:space-between;gap:10px;padding:0 15px;border-bottom:1px solid var(--sidebar-border)}
 .brand{display:flex;min-width:0;align-items:center;gap:11px;text-decoration:none}
-.brand-mark{display:grid;width:36px;height:36px;flex-shrink:0;place-items:center;border:1px solid rgba(140,179,255,.24);border-radius:11px;background:linear-gradient(145deg,#477dca,#244f8d);box-shadow:0 5px 15px rgba(29,75,139,.22);color:#fff;font-size:12px;font-weight:850;letter-spacing:-.04em}
 .brand-wordmark{display:grid;min-width:0;gap:3px}
 .brand-wordmark strong{color:var(--foreground);font-size:13px;font-weight:750;letter-spacing:-.025em}
 .brand-wordmark small{color:var(--sidebar-muted);font-size:8px;font-weight:750;letter-spacing:.14em}

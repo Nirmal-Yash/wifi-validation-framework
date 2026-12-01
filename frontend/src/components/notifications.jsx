@@ -81,10 +81,36 @@ function ToastItem({ toast, onDismiss }) {
   );
 }
 
+const STORAGE_KEY = "netregress.notifications";
+
+function loadStoredNotifications() {
+  try {
+    if (typeof window === "undefined" || !window.sessionStorage) return [];
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 50) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredNotifications(items) {
+  try {
+    if (typeof window === "undefined" || !window.sessionStorage) return;
+    const serializable = items.slice(0, 50).map(({ onAction, ...rest }) => rest);
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(serializable));
+  } catch {}
+}
+
 export function NotificationProvider({ children }) {
-  const [notifications, setNotifications] = useState([]);
+  const [notifications, setNotifications] = useState(loadStoredNotifications);
   const [activeToasts, setActiveToasts] = useState([]);
   const seqRef = useRef(0);
+
+  useEffect(() => {
+    saveStoredNotifications(notifications);
+  }, [notifications]);
 
   const dismissToast = useCallback((id) => {
     setActiveToasts((prev) => prev.filter((item) => item.id !== id));

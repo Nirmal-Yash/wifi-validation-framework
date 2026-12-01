@@ -31,7 +31,8 @@ export function PreflightConfirmDialog({
   danger = false,
   onConfirm,
 }) {
-  const isBlocked = report?.status === "BLOCKED" && !allowProceedOnBlocked;
+  const hasError = Boolean(error);
+  const isBlocked = hasError || !report || (report?.status === "BLOCKED" && !allowProceedOnBlocked);
   const checks = Array.isArray(report?.checks) ? report.checks : [];
   const impact = report?.impact || null;
   const advisories = report?.advisories || null;
@@ -160,7 +161,7 @@ export function PreflightConfirmDialog({
             loading={submitting}
             disabled={loading || isBlocked}
           >
-            {isBlocked ? "Blocked by pre-flight" : confirmLabel}
+            {hasError ? "Pre-flight unavailable" : isBlocked ? "Blocked by pre-flight" : confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

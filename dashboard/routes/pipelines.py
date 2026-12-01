@@ -16,6 +16,7 @@ def register_pipeline_routes(api: Blueprint, ctx: ApiContext) -> None:
     idempotency_preflight = ctx.idempotency_preflight
     idempotency_store_response = ctx.idempotency_store_response
     pipeline_service = ctx.pipeline_service
+    preflight = ctx.preflight
     lab_repository = ctx.lab_repository
 
     @api.get("/pipelines")
@@ -150,6 +151,22 @@ def register_pipeline_routes(api: Blueprint, ctx: ApiContext) -> None:
         payload = request.get_json(silent=True) or {}
         if not isinstance(payload, dict):
             return error("INVALID_REQUEST", "execution payload must be a JSON object", 400)
+        requested_revision = payload.get("revision_id")
+        if preflight is not None:
+            try:
+                report = preflight.evaluate_pipeline_preflight(
+                    pipeline_id,
+                    revision_id=str(requested_revision).strip() if requested_revision else None,
+                )
+            except Exception:
+                report = None
+            if report is not None and not report.get("ready", True):
+                blockers = "; ".join(c["detail"] for c in report.get("checks", []) if c.get("status") == "BLOCK")
+                return error(
+                    "PREFLIGHT_BLOCKED",
+                    blockers or "Pipeline execution failed server-side preflight validation",
+                    409,
+                )
         scope = "/api/v1/pipelines/" + pipeline_id + "/executions"
         key, request_hash, cached, security_error = idempotency_preflight(scope, payload)
         if security_error is not None:

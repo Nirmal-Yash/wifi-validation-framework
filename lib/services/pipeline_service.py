@@ -503,6 +503,17 @@ class PipelineService:
                     {"step_key": steps[ordinal - 1]["key"], "outcome": "SUCCESS"}
                 ]
         with self.database.transaction(immediate=True) as connection:
+            unresolved = connection.execute(
+                "SELECT execution_id FROM pipeline_executions "
+                "WHERE project_id=? AND lab_id=? AND status='RECOVERY_REQUIRED' "
+                "ORDER BY created_at DESC LIMIT 1",
+                (pipeline["project_id"], pipeline["lab_id"]),
+            ).fetchone()
+            if unresolved is not None:
+                raise PipelineConflict(
+                    f"Lab {pipeline['lab_id']} has unresolved RECOVERY_REQUIRED execution {unresolved['execution_id']}; "
+                    "reconcile state and approve recovery before queueing a new execution"
+                )
             connection.execute(
                 """INSERT INTO pipeline_executions(
                    execution_id,project_id,lab_id,pipeline_id,revision_id,definition_sha256,status,

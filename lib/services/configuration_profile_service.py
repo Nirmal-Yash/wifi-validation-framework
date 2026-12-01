@@ -258,7 +258,13 @@ class ConfigurationProfileService:
             if target_type=="LAB":
                 row=connection.execute("SELECT project_id FROM labs WHERE lab_id=?",(target_id,)).fetchone()
                 return row is not None and row["project_id"]==project_id
-        return bool(target_type=="DEVICE" and target_id)
+            if target_type=="DEVICE":
+                row=connection.execute(
+                    "SELECT project_id, status FROM devices WHERE device_id=?",
+                    (target_id,),
+                ).fetchone()
+                return row is not None and row["project_id"]==project_id and row["status"]=="ACTIVE"
+        return False
 
     def apply(self,profile_id:str,revision_id:str,*,target_type:str,target_id:str,actor:str)->dict:
         profile=self.get_profile(profile_id)

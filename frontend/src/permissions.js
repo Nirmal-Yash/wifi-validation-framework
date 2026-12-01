@@ -34,9 +34,15 @@ const LEGACY_PERMISSION_ALIAS=Object.freeze({
  "pipelines.read":"view","pipelines.manage":"admin","pipelines.execute":"execute",
  "infrastructure.read":"view","infrastructure.manage":"admin","infrastructure.approve":"admin","infrastructure.execute":"admin","infrastructure.destroy":"admin","infrastructure.reconcile":"admin",
 });
-export function canPerform(subject,permission){
+export function canPerform(subject,permission,projectId=null){
  if(subject&&typeof subject==="object"&&Array.isArray(subject.permissions)){
-  return subject.permissions.includes(permission);
+  if(!subject.permissions.includes(permission))return false;
+  if(projectId&&subject.project_permissions&&typeof subject.project_permissions==="object"&&!Array.isArray(subject.project_permissions)&&subject.workspace_scope!=="WILDCARD"&&!((subject.projects||[]).includes("*"))){
+   const scoped=subject.project_permissions[projectId];
+   if(!Array.isArray(scoped))return false;
+   return scoped.includes(permission);
+  }
+  return true;
  }
  const role=String(subject||"").toUpperCase();
  const legacyPermission=LEGACY_PERMISSION_ALIAS[permission]||permission;
