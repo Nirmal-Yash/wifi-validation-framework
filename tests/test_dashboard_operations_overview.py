@@ -236,9 +236,9 @@ def test_operations_overview_api_redacts_subsystems_by_project_role(tmp_path):
     identity.set_role_permissions(
         role["role_id"],
         ["workspace.read", "devices.read", "pipelines.read"],
-        "ops-admin",
+        "bootstrap",
     )
-    identity.assign_project_role("ops-admin", "project-a", role["role_id"], "ops-admin")
+    identity.assign_project_role("ops-admin", "project-a", role["role_id"], "bootstrap")
 
     response = client.get(
         "/api/v1/dashboard/operations-overview?project_id=project-a&lab_id=lab-a"
