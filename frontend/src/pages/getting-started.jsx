@@ -1,11 +1,16 @@
 import React, { useState } from "react";
-import { ArrowRight, BookOpen, CheckCircle2, Compass, Layers, Play, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, BookOpen, CheckCircle2, Compass, Layers, Loader2, Play, RefreshCw, ShieldCheck } from "lucide-react";
 import { api } from "@/api";
 import { useAsyncLoader } from "@/hooks";
 import { useWorkspace } from "@/components/workspace-context";
 import { FirstRunTourDialog } from "@/components/help-drawer";
 import { Button, Section, StatusBadge } from "@/components/ui";
 import { navigate } from "@/router";
+
+function settledList(entry) {
+  if (!entry || entry.status === "rejected") return { ok: false, items: [], error: entry?.reason?.message || "API request failed" };
+  return { ok: true, items: Array.isArray(entry.value?.items) ? entry.value.items : [], error: "" };
+}
 
 export default function GettingStartedPage() {
   const workspace = useWorkspace();
@@ -14,91 +19,152 @@ export default function GettingStartedPage() {
   const [tourOpen, setTourOpen] = useState(false);
 
   const probe = useAsyncLoader(async () => {
-    const [orgs, devs, creds, topos, runsRes, baseRes] = await Promise.all([
-      api.workspaceOrganizations().catch(() => ({ items: [] })),
-      projectId && typeof api.devices === "function" ? api.devices(projectId, labId || undefined, "ACTIVE").catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
-      projectId && typeof api.credentials === "function" ? api.credentials(projectId).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
-      projectId && typeof api.topologies === "function" ? api.topologies(projectId).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
-      typeof api.runs === "function" ? api.runs({ project_id: projectId || undefined, limit: 5 }).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
-      typeof api.baselines === "function" ? api.baselines().catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
+    const [orgsR, devsR, credsR, toposR, runsR, baseR] = await Promise.allSettled([
+      api.workspaceOrganizations(),
+      projectId && typeof api.devices === "function" ? api.devices(projectId, labId || undefined, "ACTIVE") : Promise.resolve({ items: [] }),
+      projectId && typeof api.credentials === "function" ? api.credentials(projectId) : Promise.resolve({ items: [] }),
+      projectId && typeof api.topologies === "function" ? api.topologies(projectId) : Promise.resolve({ items: [] }),
+      typeof api.runs === "function" ? api.runs({ project_id: projectId || undefined, limit: 5 }) : Promise.resolve({ items: [] }),
+      typeof api.baselines === "function" ? api.baselines() : Promise.resolve({ items: [] }),
     ]);
     return {
-      orgCount: (orgs?.items || []).length,
-      deviceCount: (devs?.items || []).length,
-      verifiedCredCount: (creds?.items || []).filter((c) => c.status === "ACTIVE").length,
-      topologyCount: (topos?.items || []).length,
-      runCount: (runsRes?.items || []).length,
-      baselineCount: (baseRes?.items || []).length,
+      orgs: settledList(orgsR),
+      devs: projectId ? settledList(devsR) : { ok: true, skipped: true, items: [] },
+      creds: projectId ? settledList(credsR) : { ok: true, skipped: true, items: [] },
+      topos: projectId ? settledList(toposR) : { ok: true, skipped: true, items: [] },
+      runs: settledList(runsR),
+      baselines: settledList(baseR),
     };
   }, [projectId, labId], { queryKey: "getting-started-probe" });
 
+  const checking = probe.loading && !probe.data;
   const stats = probe.data || {};
+  const credsItems = stats.creds?.items || [];
+  const activeCreds = credsItems.filter((c) => c.status === "ACTIVE");
+  const verifiedCreds = activeCreds.filter((c) => String(c.verification_status || "").toUpperCase() === "VERIFIED");
+
+  const buildStep = ({ id, title, checkOk, skipped, complete, completeDetail, incompleteDetail, unableDetail, naDetail, route, cta }) => {
+    let state = "INCOMPLETE";
+    let detail = incompleteDetail;
+    if (checking) {
+      state = "CHECKING";
+      detail = "Verifying live workspace prerequisites…";
+    } else if (!checkOk) {
+      state = "UNABLE_TO_VERIFY";
+      detail = unableDetail;
+    } else if (skipped) {
+      state = "NOT_APPLICABLE";
+      detail = naDetail;
+    } else if (complete) {
+      state = "COMPLETE";
+      detail = completeDetail;
+    }
+    return { id, title, state, detail, done: state === "COMPLETE", route, cta };
+  };
+
   const steps = [
-    {
+    buildStep({
       id: "org-project",
       title: "1. Organization & Active Project",
-      detail: projectId ? `Scoped to project '${workspace.selectedProject?.name || projectId}'.` : "Create or select an active Organization and Project in Workspaces.",
-      done: Boolean(stats.orgCount > 0 && projectId),
+      checkOk: stats.orgs ? stats.orgs.ok : true,
+      skipped: false,
+      complete: Boolean((stats.orgs?.items?.length || 0) > 0 && projectId),
+      completeDetail: `Scoped to project '${workspace.selectedProject?.name || projectId}'.`,
+      incompleteDetail: "Create or select an active Organization and Project in Workspaces or the top header.",
+      unableDetail: `Unable to verify organizations (${stats.orgs?.error || "API error"}).`,
       route: "/workspace",
       cta: "Manage Workspace",
-    },
-    {
+    }),
+    buildStep({
       id: "lab",
       title: "2. Validation Lab Provisioned",
-      detail: labId ? `Active Lab '${workspace.selectedLab?.name || labId}' (${workspace.selectedLab?.provider_id || "provider"}) selected.` : "Create or select an active Lab inside your Project.",
-      done: Boolean(labId),
+      checkOk: stats.orgs ? stats.orgs.ok : true,
+      skipped: !projectId,
+      complete: Boolean(labId),
+      completeDetail: `Active Lab '${workspace.selectedLab?.name || labId}' (${workspace.selectedLab?.provider_id || "provider"}) selected.`,
+      incompleteDetail: "Create or select an active Lab inside your Project.",
+      unableDetail: "Unable to verify Lab workspace scope.",
+      naDetail: "Select an active Project first before checking Labs.",
       route: "/workspace",
       cta: "Configure Lab",
-    },
-    {
+    }),
+    buildStep({
       id: "devices",
       title: "3. Lab Device Inventory Registered",
-      detail: `${stats.deviceCount || 0} active device(s) registered in current Lab scope.`,
-      done: Boolean((stats.deviceCount || 0) > 0),
+      checkOk: stats.devs ? stats.devs.ok : true,
+      skipped: Boolean(stats.devs?.skipped),
+      complete: Boolean((stats.devs?.items?.length || 0) > 0),
+      completeDetail: `${stats.devs?.items?.length || 0} active device(s) registered in current Lab scope.`,
+      incompleteDetail: "0 active devices registered in current Lab scope.",
+      unableDetail: `Unable to verify Device inventory (${stats.devs?.error || "API error"}).`,
+      naDetail: "Select an active Project to verify Device inventory.",
       route: "/devices",
       cta: "Register Devices",
-    },
-    {
+    }),
+    buildStep({
       id: "vault",
-      title: "4. Credential Vault Links Configured",
-      detail: `${stats.verifiedCredCount || 0} active Vault credential reference(s) stored cleanly without plaintext secrets.`,
-      done: Boolean((stats.verifiedCredCount || 0) > 0),
+      title: "4. Verified Credential Vault Links",
+      checkOk: stats.creds ? stats.creds.ok : true,
+      skipped: Boolean(stats.creds?.skipped),
+      complete: verifiedCreds.length > 0,
+      completeDetail: `${verifiedCreds.length} verified active Vault credential(s) linked cleanly without plaintext secrets.`,
+      incompleteDetail: activeCreds.length > 0
+        ? `${activeCreds.length} active credential(s) stored, 0 verified yet. Verify host keys in Credential Vault.`
+        : "0 verified Vault credentials found for this Project.",
+      unableDetail: `Unable to verify Credential Vault (${stats.creds?.error || "API error"}).`,
+      naDetail: "Select an active Project to verify Credential Vault records.",
       route: "/credentials",
       cta: "Open Vault",
-    },
-    {
+    }),
+    buildStep({
       id: "topology",
       title: "5. Topology Studio Profile Authored",
-      detail: `${stats.topologyCount || 0} topology profile(s) available for GNS3/CML/EVE-NG/PKT design.`,
-      done: Boolean((stats.topologyCount || 0) > 0),
+      checkOk: stats.topos ? stats.topos.ok : true,
+      skipped: Boolean(stats.topos?.skipped),
+      complete: Boolean((stats.topos?.items?.length || 0) > 0),
+      completeDetail: `${stats.topos?.items?.length || 0} topology profile(s) available for GNS3/CML/EVE-NG/PKT design.`,
+      incompleteDetail: "0 topology profiles authored for this Project.",
+      unableDetail: `Unable to verify topology profiles (${stats.topos?.error || "API error"}).`,
+      naDetail: "Select an active Project to verify topology profiles.",
       route: "/topologies",
       cta: "Open Topology Studio",
-    },
-    {
+    }),
+    buildStep({
       id: "runs",
       title: "6. First Validation Run Executed",
-      detail: `${stats.runCount || 0} persisted validation Run(s) recorded.`,
-      done: Boolean((stats.runCount || 0) > 0),
+      checkOk: stats.runs ? stats.runs.ok : true,
+      skipped: false,
+      complete: Boolean((stats.runs?.items?.length || 0) > 0),
+      completeDetail: `${stats.runs?.items?.length || 0} persisted validation Run(s) recorded.`,
+      incompleteDetail: "0 persisted validation Runs recorded in scope.",
+      unableDetail: `Unable to verify Run history (${stats.runs?.error || "API error"}).`,
       route: "/runs",
       cta: "Launch Validation Run",
-    },
-    {
+    }),
+    buildStep({
       id: "baseline",
       title: "7. Golden Baseline Promoted",
-      detail: `${stats.baselineCount || 0} promoted baseline(s) protecting release gates.`,
-      done: Boolean((stats.baselineCount || 0) > 0),
+      checkOk: stats.baselines ? stats.baselines.ok : true,
+      skipped: false,
+      complete: Boolean((stats.baselines?.items?.length || 0) > 0),
+      completeDetail: `${stats.baselines?.items?.length || 0} promoted baseline(s) protecting release gates.`,
+      incompleteDetail: "0 promoted baselines protecting release gates yet.",
+      unableDetail: `Unable to verify baselines (${stats.baselines?.error || "API error"}).`,
       route: "/baselines",
       cta: "Review Baselines",
-    },
+    }),
   ];
 
-  const completedCount = steps.filter((s) => s.done).length;
+  const completedCount = steps.filter((s) => s.state === "COMPLETE").length;
+  const unverifiedCount = steps.filter((s) => s.state === "UNABLE_TO_VERIFY").length;
   const pct = Math.round((completedCount / steps.length) * 100);
 
   return (
     <div className="page-stack">
       <div className="page-actions-row">
-        <span className="context-caption">Interactive First-Time Onboarding · Live Workspace Prerequisites ({completedCount}/{steps.length} complete)</span>
+        <span className="context-caption">
+          Interactive First-Time Onboarding · Live Workspace Prerequisites ({completedCount}/{steps.length} complete{unverifiedCount > 0 ? `, ${unverifiedCount} unable to verify` : ""})
+        </span>
         <div style={{ display: "flex", gap: 8 }}>
           <Button variant="outline" size="sm" onClick={() => probe.reload()}><RefreshCw size={14} /> Refresh Checks</Button>
           <Button variant="outline" size="sm" onClick={() => navigate("/docs")}><BookOpen size={14} /> Open Manual (/docs)</Button>
@@ -109,19 +175,22 @@ export default function GettingStartedPage() {
       <Section
         title="Workspace Readiness Checklist"
         subtitle={`Completion: ${pct}% — verify each operational building block before launching production firmware certification.`}
-        actions={<StatusBadge value={completedCount === steps.length ? "READY" : "IN_PROGRESS"} />}
+        actions={<StatusBadge value={checking ? "CHECKING" : unverifiedCount > 0 ? "UNABLE_TO_VERIFY" : completedCount === steps.length ? "READY" : "IN_PROGRESS"} />}
       >
         <div style={{ height: 8, width: "100%", borderRadius: 999, background: "var(--surface-2)", overflow: "hidden", marginBottom: 14 }}>
           <div style={{ height: "100%", width: `${pct}%`, background: "linear-gradient(90deg, #0ea5e9, #10b981)", transition: "width 240ms ease" }} />
         </div>
         <div className="nr-checklist-grid">
           {steps.map((step, idx) => (
-            <div key={step.id} className={`nr-checklist-item ${step.done ? "is-done" : ""}`}>
+            <div key={step.id} className={`nr-checklist-item ${step.done ? "is-done" : step.state === "UNABLE_TO_VERIFY" ? "is-unverified" : ""}`}>
               <div className="nr-checklist-step-num" aria-hidden="true">
-                {step.done ? <CheckCircle2 size={15} /> : idx + 1}
+                {step.done ? <CheckCircle2 size={15} /> : step.state === "UNABLE_TO_VERIFY" ? <AlertTriangle size={15} /> : step.state === "CHECKING" ? <Loader2 size={15} className="spin" /> : idx + 1}
               </div>
               <div>
-                <strong style={{ fontSize: 13.5 }}>{step.title}</strong>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: 13.5 }}>{step.title}</strong>
+                  <StatusBadge value={step.state} />
+                </div>
                 <p className="muted" style={{ margin: "2px 0 0", fontSize: 12.5 }}>{step.detail}</p>
               </div>
               <Button size="sm" variant={step.done ? "outline" : "default"} onClick={() => navigate(step.route)}>

@@ -140,6 +140,13 @@ describe("Runs, Run Detail and Test Detail pages",()=>{
    fireEvent.click(submitButtons[submitButtons.length-1]);
    expect(await screen.findByText("Pre-flight Run Readiness")).toBeTruthy();
    expect(screen.getByText("Active validation Run")).toBeTruthy();
+   expect(screen.getByText("Warning")).toBeTruthy();
+   const confirmBtn=screen.getByRole("button",{name:"Confirm & Start Run"});
+   expect(confirmBtn.disabled).toBe(true);
+   const ackBox=screen.getByRole("checkbox");
+   fireEvent.click(ackBox);
+   expect(ackBox.checked).toBe(true);
+   await waitFor(()=>expect(screen.getByRole("button",{name:"Confirm & Start Run"}).disabled).toBe(false));
    fireEvent.click(screen.getByRole("button",{name:"Confirm & Start Run"}));
    await waitFor(()=>expect(api.launch).toHaveBeenCalledWith(expect.objectContaining({
     firmware_version:"v1.4.0",strict_preflight:true,

@@ -1,5 +1,5 @@
-import React from "react";
-import { AlertTriangle, CheckCircle2, GitCompareArrows, Layers, ShieldAlert, ShieldCheck } from "lucide-react";
+import React, { useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, GitCompareArrows, Layers, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -30,9 +30,19 @@ export function PreflightConfirmDialog({
   allowProceedOnBlocked = false,
   danger = false,
   onConfirm,
+  onRetry = null,
 }) {
+  const [warningAck, setWarningAck] = useState(false);
+  const prevStateRef = useRef({ open: false, report: null });
+  if (prevStateRef.current.open !== open || prevStateRef.current.report !== report) {
+    prevStateRef.current = { open, report };
+    if (warningAck) setWarningAck(false);
+  }
+
   const hasError = Boolean(error);
+  const needsWarningAck = report?.status === "WARNING" && !allowProceedOnBlocked;
   const isBlocked = hasError || !report || (report?.status === "BLOCKED" && !allowProceedOnBlocked);
+  const confirmDisabled = loading || submitting || isBlocked || (needsWarningAck && !warningAck);
   const checks = Array.isArray(report?.checks) ? report.checks : [];
   const impact = report?.impact || null;
   const advisories = report?.advisories || null;
@@ -44,13 +54,17 @@ export function PreflightConfirmDialog({
         <DialogHeader>
           <div className="flex items-center justify-between gap-3 pr-8">
             <DialogTitle>{title}</DialogTitle>
-            {report?.status ? <StatusBadge status={report.status} /> : null}
+            {report?.status ? <StatusBadge value={report.status} /> : null}
           </div>
           <DialogDescription>{subtitle}</DialogDescription>
         </DialogHeader>
 
         {loading ? <LoadingState label="Running deterministic pre-flight and blast-radius checks..." /> : null}
-        {error ? <InlineNotice tone="danger">{error.message || String(error)}</InlineNotice> : null}
+        {error ? (
+          <InlineNotice tone="danger">
+            <strong>Pre-flight check failed:</strong> {error.message || String(error)}. This action cannot proceed until readiness verification succeeds.
+          </InlineNotice>
+        ) : null}
 
         {!loading && report ? (
           <div className="nr-preflight-stack">
@@ -148,10 +162,25 @@ export function PreflightConfirmDialog({
                 </div>
               </div>
             ) : null}
+            {needsWarningAck ? (
+              <label className="nr-preflight-ack">
+                <input
+                  type="checkbox"
+                  checked={warningAck}
+                  onChange={(event) => setWarningAck(event.target.checked)}
+                />
+                <span>I acknowledge these pre-flight warnings and accept proceeding with execution.</span>
+              </label>
+            ) : null}
           </div>
         ) : null}
 
         <DialogFooter>
+          {hasError && typeof onRetry === "function" ? (
+            <Button variant="outline" onClick={onRetry} disabled={loading || submitting}>
+              <RefreshCw size={14} aria-hidden="true" /> Retry pre-flight
+            </Button>
+          ) : null}
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
             {cancelLabel}
           </Button>
@@ -159,7 +188,7 @@ export function PreflightConfirmDialog({
             variant={danger || isBlocked ? "danger" : "default"}
             onClick={onConfirm}
             loading={submitting}
-            disabled={loading || isBlocked}
+            disabled={confirmDisabled}
           >
             {hasError ? "Pre-flight unavailable" : isBlocked ? "Blocked by pre-flight" : confirmLabel}
           </Button>

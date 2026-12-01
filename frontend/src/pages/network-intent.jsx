@@ -4,6 +4,7 @@ import {api} from "@/api";
 import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
 import {useNotifications} from "@/components/notifications";
 import {PreflightConfirmDialog} from "@/components/preflight-dialog";
+import {AdvancedJsonEditor,DeviceCredentialBindingEditor} from "@/components/resource-controls";
 import {useWorkspace} from "@/components/workspace-context";
 import {useAsyncLoader} from "@/hooks";
 import {canPerform} from "@/permissions";
@@ -67,6 +68,11 @@ export default function NetworkIntentPage({user}) {
   ()=>projectId&&canAutomationRead?api.networkAnsiblePlans(projectId):Promise.resolve({items:[]}),
   [projectId,canAutomationRead],
   {enabled:Boolean(projectId&&canAutomationRead),queryKey:"network-intent-ansible-plans"},
+ );
+ const projectCredentials=useAsyncLoader(
+  ()=>projectId&&typeof api.credentials==="function"?api.credentials(projectId):Promise.resolve({items:[]}),
+  [projectId],
+  {enabled:Boolean(projectId),queryKey:"network-intent-credentials"},
  );
  const [createTopologyProfileId,setCreateTopologyProfileId]=useState("");
  const [profileName,setProfileName]=useState("Network intent");
@@ -525,7 +531,15 @@ export default function NetworkIntentPage({user}) {
   </Section>
 
   <Section title="Canonical network intent v1.0" subtitle="Edit the strict JSON contract. Unknown fields, invalid addresses, out-of-range VLANs, dangling references and inline secrets are rejected by the backend.">
-   <JsonEditor value={definitionText} onChange={value=>{setDefinitionText(value);setValidation(null);}} disabled={!canManage}/>
+   <AdvancedJsonEditor
+    label="Canonical network intent JSON"
+    ariaLabel="Canonical network intent JSON"
+    value={definitionText}
+    onChange={value=>{setDefinitionText(value);setValidation(null);}}
+    rows={24}
+    disabled={!canManage}
+    textareaClassName="network-intent-editor"
+   />
    <div className="form-grid network-intent-actions">
     <Field label="Capability-aware validation">
      <label className="network-intent-checkbox"><input type="checkbox" checked={evaluateCapabilities} onChange={event=>setEvaluateCapabilities(event.target.checked)}/> Require observed target capability support</label>
@@ -589,18 +603,15 @@ export default function NetworkIntentPage({user}) {
   <Section title="Ansible automation" subtitle="Generate a target-scoped playbook from the published P09 compiler artifacts. Preview and approval are separate; execution may change live configuration and must be explicitly approved.">
    {!canAutomationRead?<InlineNotice tone="warning">Ansible plan history requires network_automation.read permission.</InlineNotice>:null}
    {canAutomationRead?<div className="form-grid">
-    <Field label="Credential Vault references by Device ID">
-     <textarea
-      aria-label="Ansible credential bindings JSON"
-      className="network-intent-editor"
-      rows={5}
-      spellCheck="false"
+    <div className="full-width">
+     <DeviceCredentialBindingEditor
+      devices={deviceRows.data?.items||[]}
+      credentials={projectCredentials.data?.items||[]}
       value={ansibleCredentialBindingsText}
-      onChange={event=>setAnsibleCredentialBindingsText(event.target.value)}
+      onChange={setAnsibleCredentialBindingsText}
       disabled={!canAutomationManage}
      />
-    </Field>
-    <p className="muted">Enter a JSON object mapping each target Device ID to its active same-Device SSH_PASSWORD or SSH_PRIVATE_KEY credential ID. Secret values are never accepted here or persisted in the plan.</p>
+    </div>
     <Field label="Execution mode">
      <select aria-label="Ansible execution mode" value={ansibleExecutionMode} onChange={event=>setAnsibleExecutionMode(event.target.value)} disabled={!canAutomationManage}>
       <option value="CONFIGURATION">Apply compiled configuration after approval</option>

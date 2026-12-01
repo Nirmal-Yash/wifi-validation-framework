@@ -116,6 +116,10 @@ export function NotificationProvider({ children }) {
     setActiveToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
+  const markRead = useCallback((id) => {
+    setNotifications((prev) => prev.map((item) => (item.id === id && !item.read ? { ...item, read: true } : item)));
+  }, []);
+
   const markAllRead = useCallback(() => {
     setNotifications((prev) => prev.map((item) => (item.read ? item : { ...item, read: true })));
   }, []);
@@ -164,10 +168,11 @@ export function NotificationProvider({ children }) {
       unreadCount,
       notify,
       dismissToast,
+      markRead,
       markAllRead,
       clearAll,
     }),
-    [notifications, activeToasts, unreadCount, notify, dismissToast, markAllRead, clearAll],
+    [notifications, activeToasts, unreadCount, notify, dismissToast, markRead, markAllRead, clearAll],
   );
 
   return (
@@ -187,9 +192,16 @@ export function useNotifications() {
 }
 
 export function NotificationBellDrawer() {
-  const { notifications, unreadCount, markAllRead, clearAll } = useNotifications();
+  const { notifications, unreadCount, markRead, markAllRead, clearAll } = useNotifications();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("ALL");
+  const filterTabRefs = useRef([]);
+  const filterTabs = [
+    { id: "ALL", label: "All" },
+    { id: "CONFIG", label: "Config & Topology" },
+    { id: "RUNS", label: "Runs & Pipelines" },
+    { id: "ALERTS", label: "Warnings" },
+  ];
 
   const filtered = useMemo(() => {
     if (filter === "ALL") return notifications;
@@ -198,10 +210,16 @@ export function NotificationBellDrawer() {
     return notifications.filter((n) => n.tone === "warning" || n.tone === "error");
   }, [notifications, filter]);
 
-  const handleOpenChange = (nextOpen) => {
-    setOpen(nextOpen);
-    if (nextOpen && unreadCount > 0) {
-      markAllRead();
+  const handleFilterKeyDown = (event, idx) => {
+    let next = null;
+    if (event.key === "ArrowRight") next = (idx + 1) % filterTabs.length;
+    else if (event.key === "ArrowLeft") next = (idx - 1 + filterTabs.length) % filterTabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = filterTabs.length - 1;
+    if (next !== null) {
+      event.preventDefault();
+      setFilter(filterTabs[next].id);
+      filterTabRefs.current[next]?.focus();
     }
   };
 
@@ -212,34 +230,32 @@ export function NotificationBellDrawer() {
         size="icon"
         className="nr-bell-btn"
         aria-label={unreadCount > 0 ? `Activity notifications (${unreadCount} unread)` : "Activity notifications"}
-        title="Activity & config updates"
-        onClick={() => handleOpenChange(true)}
+        title="Session activity notifications"
+        onClick={() => setOpen(true)}
       >
         <Bell size={17} />
         {unreadCount > 0 ? <span className="nr-bell-badge">{unreadCount > 9 ? "9+" : unreadCount}</span> : null}
       </Button>
-      <Sheet open={open} onOpenChange={handleOpenChange}>
+      <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" size="narrow" aria-describedby="nr-notif-desc">
           <SheetHeader>
-            <SheetTitle>Activity &amp; Configuration Log</SheetTitle>
+            <SheetTitle>Session Activity &amp; Configuration Log</SheetTitle>
             <SheetDescription id="nr-notif-desc">
-              Recent workspace switches, config revisions, pre-flight advisories, and runtime actions.
+              Recent browser-session workspace switches, config revisions, pre-flight checks, and runtime actions. Persistent audit logs live in Administration.
             </SheetDescription>
           </SheetHeader>
           <div className="nr-notif-filters" role="tablist" aria-label="Filter notifications">
-            {[
-              { id: "ALL", label: "All" },
-              { id: "CONFIG", label: "Config & Topology" },
-              { id: "RUNS", label: "Runs & Pipelines" },
-              { id: "ALERTS", label: "Warnings" },
-            ].map((tab) => (
+            {filterTabs.map((tab, idx) => (
               <button
                 key={tab.id}
+                ref={(el) => { filterTabRefs.current[idx] = el; }}
                 type="button"
                 role="tab"
+                tabIndex={filter === tab.id ? 0 : -1}
                 aria-selected={filter === tab.id}
                 className={`nr-notif-chip ${filter === tab.id ? "is-active" : ""}`}
                 onClick={() => setFilter(tab.id)}
+                onKeyDown={(event) => handleFilterKeyDown(event, idx)}
               >
                 {tab.label}
               </button>
@@ -249,7 +265,7 @@ export function NotificationBellDrawer() {
             <div className="nr-notif-empty">
               <Bell size={22} />
               <strong>No matching events yet</strong>
-              <p>Updates from Workspace switching, Configuration edits, Preflight checks, and Run actions appear here automatically.</p>
+              <p>Updates from Workspace switching, Configuration edits, Preflight checks, and Run actions appear here during this session.</p>
             </div>
           ) : (
             <div className="nr-notif-list">
@@ -258,7 +274,7 @@ export function NotificationBellDrawer() {
                 const Icon = meta.icon;
                 const timeLabel = new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
                 return (
-                  <div key={item.id} className={`nr-notif-item nr-notif-${item.tone}`}>
+                  <div key={item.id} className={`nr-notif-item nr-notif-${item.tone} ${item.read ? "" : "is-unread"}`}>
                     <span className="nr-notif-icon" aria-hidden="true"><Icon size={16} /></span>
                     <div className="nr-notif-body">
                       <div className="nr-notif-head">
@@ -268,18 +284,26 @@ export function NotificationBellDrawer() {
                       {item.description ? <p>{item.description}</p> : null}
                       <div className="nr-notif-meta">
                         <span>{item.category}</span>
-                        {item.route ? (
-                          <button
-                            type="button"
-                            className="nr-toast-link"
-                            onClick={() => {
-                              navigate(item.route);
-                              setOpen(false);
-                            }}
-                          >
-                            {item.actionLabel || "Inspect"}
-                          </button>
-                        ) : null}
+                        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                          {!item.read ? (
+                            <button type="button" className="nr-toast-link" onClick={() => markRead(item.id)}>
+                              Mark read
+                            </button>
+                          ) : null}
+                          {item.route ? (
+                            <button
+                              type="button"
+                              className="nr-toast-link"
+                              onClick={() => {
+                                markRead(item.id);
+                                navigate(item.route);
+                                setOpen(false);
+                              }}
+                            >
+                              {item.actionLabel || "Inspect"}
+                            </button>
+                          ) : null}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -288,6 +312,9 @@ export function NotificationBellDrawer() {
             </div>
           )}
           <SheetFooter>
+            <Button variant="outline" size="sm" onClick={markAllRead} disabled={unreadCount === 0}>
+              Mark all read
+            </Button>
             <Button variant="outline" size="sm" onClick={clearAll} disabled={notifications.length === 0}>
               <Trash2 size={14} /> Clear log
             </Button>

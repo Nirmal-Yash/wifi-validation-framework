@@ -1,5 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
-import {ArrowRight,Building2,FolderKanban,FlaskConical,Search,X} from "lucide-react";
+import {ArrowRight,Building2,FolderKanban,FlaskConical,Search} from "lucide-react";
+import {Dialog,DialogContent,DialogDescription,DialogTitle} from "@/components/ui/dialog";
 import {navigate} from "@/router";
 
 export function GlobalSearch({navigationItems,workspace}){
@@ -44,23 +45,11 @@ export function GlobalSearch({navigationItems,workspace}){
     setQuery("");
     setActiveIndex(0);
     setOpen(true);
-   }else if(open&&event.key==="Escape"){
-    event.preventDefault();
-    setOpen(false);
    }
   };
   window.addEventListener("keydown",handleShortcut);
   return()=>window.removeEventListener("keydown",handleShortcut);
- },[open]);
- useEffect(()=>{
-  if(open){
-   wasOpen.current=true;
-   inputRef.current?.focus();
-  }else if(wasOpen.current){
-   wasOpen.current=false;
-   triggerRef.current?.focus();
-  }
- },[open]);
+ },[]);
  useEffect(()=>setActiveIndex(0),[query]);
 
  const selectResult=item=>{
@@ -101,18 +90,24 @@ export function GlobalSearch({navigationItems,workspace}){
    <span>Search pages and workspace</span>
    <kbd>Ctrl K / ⌘ K</kbd>
   </button>
-  {open?<div className="global-search-overlay" onMouseDown={event=>{if(event.target===event.currentTarget)setOpen(false);}}>
-   <section className="global-search-dialog" role="dialog" aria-modal="true" aria-labelledby="global-search-title">
-    <h2 id="global-search-title" className="sr-only">Search NetRegress</h2>
+  <Dialog open={open} onOpenChange={next=>{
+   setOpen(next);
+   if(!next){setTimeout(()=>triggerRef.current?.focus(),0);}
+  }}>
+   <DialogContent className="global-search-dialog p-0 max-w-xl" aria-describedby="global-search-hint"
+    onOpenAutoFocus={event=>{event.preventDefault();inputRef.current?.focus();}}
+    onCloseAutoFocus={event=>{event.preventDefault();triggerRef.current?.focus();}}>
+    <DialogTitle className="sr-only">Search NetRegress</DialogTitle>
+    <DialogDescription id="global-search-hint" className="global-search-hint">
+     Search is limited to modules and workspace entries visible to your current account.
+    </DialogDescription>
     <div className="global-search-input-wrap">
      <Search size={17} aria-hidden="true"/>
      <input ref={inputRef} type="search" aria-label="Search NetRegress"
       aria-controls="global-search-results" aria-activedescendant={results[activeIndex]?.id}
       placeholder="Find a page, Organization, Project or Lab…"
       value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={onInputKeyDown}/>
-     <button type="button" className="global-search-close" aria-label="Close search" onClick={()=>setOpen(false)}><X size={16}/></button>
     </div>
-    <div className="global-search-hint">Search is limited to modules and workspace entries visible to your current account.</div>
     <div className="global-search-results" id="global-search-results" role="listbox" aria-label="Search results">
      {results.length?results.map((item,index)=><button key={item.id} id={item.id} type="button"
       role="option" aria-selected={activeIndex===index}
@@ -124,8 +119,8 @@ export function GlobalSearch({navigationItems,workspace}){
      </button>):<p className="global-search-empty">No matching pages or workspace entries.</p>}
     </div>
     <div className="global-search-footer"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
-   </section>
-  </div>:null}
+   </DialogContent>
+  </Dialog>
  </>;
 }
 

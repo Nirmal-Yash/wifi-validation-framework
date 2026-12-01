@@ -6,6 +6,7 @@ import {useAsyncLoader,useMutation} from "@/hooks";
 import {canPerform} from "@/permissions";
 import {OperationModeBar} from "@/components/operation-mode";
 import {useNotifications} from "@/components/notifications";
+import {AdvancedJsonEditor,CapabilitiesEditor,CredentialSelect,ScopeIndicator} from "@/components/resource-controls";
 import {Button,DataTable,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
 
 const DEVICE_TYPES=["ROUTER","ACCESS_POINT","CLIENT","MONITOR","SWITCH","SERVER","OTHER"];
@@ -45,6 +46,8 @@ export default function DevicesPage({user}){
   [projectId],{enabled:Boolean(projectId),queryKey:"device-inventory-labs"});
  const devices=useAsyncLoader(()=>projectId?api.devices(projectId,labId||undefined,"ACTIVE"):Promise.resolve({items:[]}),
   [projectId,labId],{enabled:Boolean(projectId),queryKey:"device-inventory-list"});
+ const credentials=useAsyncLoader(()=>projectId&&typeof api.credentials==="function"?api.credentials(projectId):Promise.resolve({items:[]}),
+  [projectId],{enabled:Boolean(projectId),queryKey:"device-inventory-credentials"});
  const mutation=useMutation();
  const {notify}=useNotifications();
  const projectItems=projects.data?.items||[];
@@ -134,6 +137,18 @@ export default function DevicesPage({user}){
     <Field label="Project"><select value={projectId} onChange={event=>{const value=event.target.value;setProjectId(value);workspace.selectProject(value);setLabId("");setShowCreate(false);}}><option value="">Select Project</option>{projectItems.map(item=><option key={item.project_id} value={item.project_id}>{item.name} · {item.slug}</option>)}</select></Field>
     <Field label="Lab filter"><select value={labId} onChange={event=>{setLabId(event.target.value);setObservationDeviceId("");setLatestObservation(null);workspace.selectLab(event.target.value);}} disabled={!projectId||labs.loading}><option value="">All Labs</option>{labItems.map(item=><option key={item.lab_id} value={item.lab_id}>{item.name}</option>)}</select></Field>
    </div>
+   <div style={{marginTop:10}}>
+    <ScopeIndicator
+     globalProjectName={workspace.selectedProject?.name}
+     globalLabName={workspace.selectedLab?.name}
+     localProjectId={projectId}
+     localProjectName={projectItems.find(p=>p.project_id===projectId)?.name}
+     localLabId={labId}
+     localLabName={labItems.find(l=>l.lab_id===labId)?.name}
+     isOverride={Boolean((workspace.activeProjectId&&projectId!==workspace.activeProjectId)||(workspace.activeLabId&&labId!==workspace.activeLabId))}
+     onReset={()=>{setProjectId(workspace.activeProjectId||"");setLabId(workspace.activeLabId||"");}}
+    />
+   </div>
    {projects.error?<InlineNotice tone="danger">{projects.error.message}</InlineNotice>:null}
    {labs.error?<InlineNotice tone="danger">{labs.error.message}</InlineNotice>:null}
   </Section>
@@ -150,8 +165,8 @@ export default function DevicesPage({user}){
     <Field label="Vendor"><input value={form.vendor} onChange={event=>setForm({...form,vendor:event.target.value})} maxLength={80}/></Field>
     <Field label="Model"><input value={form.model} onChange={event=>setForm({...form,model:event.target.value})} maxLength={120}/></Field>
     <Field label="SSH username"><input value={form.username} onChange={event=>setForm({...form,username:event.target.value})} maxLength={128}/></Field>
-    <Field label="Capabilities JSON" className="full-width" hint="Only declared DeviceCapabilities keys and boolean values are accepted."><textarea rows={6} value={form.capabilities} onChange={event=>setForm({...form,capabilities:event.target.value})} spellCheck="false"/></Field>
-    <Field label="Metadata JSON" className="full-width" hint="Never include passwords, tokens, PSKs, private keys or credential material."><textarea rows={4} value={form.metadata} onChange={event=>setForm({...form,metadata:event.target.value})} spellCheck="false"/></Field>
+    <CapabilitiesEditor value={form.capabilities} onChange={capabilities=>setForm({...form,capabilities})}/>
+    <AdvancedJsonEditor label="Metadata JSON" value={form.metadata} onChange={metadata=>setForm({...form,metadata})} rows={4} hint="Never include passwords, tokens, PSKs, private keys or credential material."/>
     <div className="form-actions"><Button type="submit" loading={mutation.loading} disabled={!projectId||!labItems.length}>Save inventory record</Button></div>
    </form>
    {!labItems.length?<InlineNotice tone="warning">Create an active Lab before registering devices.</InlineNotice>:null}
@@ -193,10 +208,10 @@ export default function DevicesPage({user}){
    ]} emptyTitle="No counter samples" emptyMessage="The source has not returned any validated interface counters."/>
    <InlineNotice tone="info">Counters are source-observed values. Rates require at least two time-separated samples and are not inferred from a single snapshot. Virtual interface counters are not physical RF certification.</InlineNotice>
   </Section>:<EmptyState title="Select a device to inspect" message="Click History or Observe on any device in the Inventory Directory."/>):null}
-  {mode==="credentials"&&canManage?<Section title="Link an OS-vault credential" subtitle="Create a device-bound credential in Credentials first, using the exact Device ID above. Then link its opaque credential ID here.">
+  {mode==="credentials"&&canManage?<Section title="Link an OS-vault credential" subtitle="Select the target Device and choose an active vault credential registered for that Device.">
    <form className="form-grid" onSubmit={linkCredential}>
-    <Field label="Device"><select value={selectedDeviceId} onChange={event=>setSelectedDeviceId(event.target.value)} required><option value="">Select device</option>{(devices.data?.items||[]).map(item=><option key={item.device_id} value={item.device_id}>{item.name} · {item.device_id.slice(0,12)}</option>)}</select></Field>
-    <Field label="Credential ID" required><input value={credentialReference} onChange={event=>setCredentialReference(event.target.value)} maxLength={128} placeholder="Opaque OS-vault credential ID" required/></Field>
+    <Field label="Device"><select value={selectedDeviceId} onChange={event=>{setSelectedDeviceId(event.target.value);setCredentialReference("");}} required><option value="">Select device</option>{(devices.data?.items||[]).map(item=><option key={item.device_id} value={item.device_id}>{item.name} · {item.vendor||item.device_type} · {item.host}</option>)}</select></Field>
+    <CredentialSelect label="Credential" value={credentialReference} onChange={setCredentialReference} credentials={credentials.data?.items||[]} deviceId={selectedDeviceId} required allowManualFallback/>
     <div className="form-actions"><Button type="submit" variant="outline" disabled={mutation.loading||!devices.data?.items?.length}>Link credential reference</Button></div>
    </form>
   </Section>:null}

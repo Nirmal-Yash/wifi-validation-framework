@@ -8,6 +8,7 @@ import {restrictedClipboardProps} from "@/lib/clipboard-guard";
 import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
 import {useNotifications} from "@/components/notifications";
 import {PreflightConfirmDialog} from "@/components/preflight-dialog";
+import {AdvancedJsonEditor,ResourceSelect,ScopeIndicator} from "@/components/resource-controls";
 import {Button,DataTable,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
 
 function useProjectSelection(){
@@ -43,8 +44,10 @@ function ProjectPicker({projects,projectId,onChange}){
 function PageNotice({notice}){return notice?<InlineNotice tone="success">{notice}</InlineNotice>:null;}
 
 export function CredentialsPage({user}){
+ const workspace=useWorkspace();
  const {projects,projectId,setProjectId}=useProjectSelection();
  const records=useAsyncLoader(()=>api.credentials(projectId),[projectId],{enabled:Boolean(projectId),queryKey:"managed-credentials"});
+ const devices=useAsyncLoader(()=>projectId&&typeof api.devices==="function"?api.devices(projectId,undefined,"ACTIVE"):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId),queryKey:"credential-enroll-devices"});
  const mutation=useMutation();
  const canManage=canPerform(user,"credentials.manage");
  const canVerify=canPerform(user,"credentials.verify");
@@ -90,12 +93,12 @@ export function CredentialsPage({user}){
    ...(canManage?[{id:"enroll",label:"Enroll Credential",description:"Store new OS-vault secret",icon:KeyRound}]:[]),
   ]}/>
   <Section title="Credential scope" subtitle="Choose the Project whose device credentials you are administering.">
-   <div className="config-toolbar"><ProjectPicker projects={projects} projectId={projectId} onChange={setProjectId}/><span className="context-caption">Project membership is enforced by the API.</span></div>
+   <div className="config-toolbar"><ProjectPicker projects={projects} projectId={projectId} onChange={setProjectId}/><ScopeIndicator globalProjectName={workspace.selectedProject?.name} globalLabName={workspace.selectedLab?.name} localProjectId={projectId} localProjectName={(projects.data?.items||[]).find(p=>p.project_id===projectId)?.name} isOverride={Boolean(workspace.activeProjectId&&projectId&&projectId!==workspace.activeProjectId)} onReset={()=>setProjectId(workspace.activeProjectId)}/></div>
   </Section>
   <PageNotice notice={notice}/>{error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
   {mode==="enroll"&&canManage?<Section title="Attach a credential" subtitle="Create a named credential for a configured device. The secret is transmitted once and stored by the host operating system.">
    <form className="form-grid credential-form" onSubmit={create}>
-    <Field label="Device ID" required><input value={form.device_id} onChange={event=>update("device_id",event.target.value)} placeholder="e.g. ap-01" required/></Field>
+    <ResourceSelect label="Device" value={form.device_id} onChange={value=>update("device_id",value)} items={devices.data?.items||[]} getValue={item=>item.device_id} getLabel={item=>`${item.name} · ${item.vendor||item.device_type} · ${item.host||item.device_key}`} placeholder="Select registered device" required allowManualFallback manualPlaceholder="e.g. ap-01"/>
     <Field label="Credential label" required><input value={form.label} onChange={event=>update("label",event.target.value)} maxLength={120} required/></Field>
     <Field label="Credential type" required><select value={form.credential_type} onChange={event=>update("credential_type",event.target.value)}><option value="SSH_PASSWORD">SSH password</option><option value="SSH_PRIVATE_KEY">SSH private key</option><option value="WIFI_PSK">Wi-Fi PSK</option><option value="API_TOKEN">API token</option></select></Field>
     <Field label="Username"><input value={form.username} onChange={event=>update("username",event.target.value)} autoComplete="off" placeholder="Device login"/></Field>
@@ -129,7 +132,9 @@ const OPENWRT_WIFI_SCHEMA=JSON.stringify({
  },
 },null,2);
 export function ConfigurationPage({user}){
+ const workspace=useWorkspace();
  const {projects,projectId,setProjectId}=useProjectSelection();
+ const labs=useAsyncLoader(()=>projectId&&typeof api.workspaceLabs==="function"?api.workspaceLabs(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId),queryKey:"configuration-labs"});
  const schemas=useAsyncLoader(()=>api.configurationSchemas(projectId),[projectId],{enabled:Boolean(projectId),queryKey:"configuration-schemas"});
  const profiles=useAsyncLoader(()=>api.configurationProfiles(projectId),[projectId],{enabled:Boolean(projectId),queryKey:"configuration-profiles"});
  const assignments=useAsyncLoader(()=>api.configurationAssignments(projectId),[projectId],{enabled:Boolean(projectId),queryKey:"configuration-assignments"});
@@ -334,7 +339,7 @@ export function ConfigurationPage({user}){
    {id:"deploy",label:"Assign, Preview & Deploy",description:"Resolver & OpenWrt deploy",icon:UploadCloud,badge:(assignments.data?.items||[]).length},
   ]}/>
   <Section title="Project and scope" subtitle="Schemas and profiles are isolated by Project.">
-   <div className="config-toolbar"><ProjectPicker projects={projects} projectId={projectId} onChange={value=>{setProjectId(value);setSelectedProfile("");setRevisionId("");setPreview(null);}}/><span className="context-caption">{(schemas.data?.items||[]).length} schemas · {(profiles.data?.items||[]).length} profiles</span></div>
+   <div className="config-toolbar"><ProjectPicker projects={projects} projectId={projectId} onChange={value=>{setProjectId(value);setSelectedProfile("");setRevisionId("");setPreview(null);}}/><ScopeIndicator globalProjectName={workspace.selectedProject?.name} globalLabName={workspace.selectedLab?.name} localProjectId={projectId} localProjectName={(projects.data?.items||[]).find(p=>p.project_id===projectId)?.name} isOverride={Boolean(workspace.activeProjectId&&projectId&&projectId!==workspace.activeProjectId)} onReset={()=>setProjectId(workspace.activeProjectId)}/></div>
    {projects.loading?<LoadingState label="Loading Projects…"/>:projects.error?<ErrorState error={projects.error} onRetry={projects.reload}/>:null}
   </Section>
   <PageNotice notice={notice}/>{error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
@@ -343,7 +348,7 @@ export function ConfigurationPage({user}){
    <form className="form-grid" onSubmit={registerSchema}>
     <Field label="Schema ID"><input value={schemaForm.schema_id} onChange={event=>setSchemaForm({...schemaForm,schema_id:event.target.value})} required/></Field>
     <Field label="Schema name"><input value={schemaForm.name} onChange={event=>setSchemaForm({...schemaForm,name:event.target.value})} required/></Field>
-    <Field label="Schema JSON" className="full-width"><textarea rows={7} value={schemaForm.definition} onChange={event=>setSchemaForm({...schemaForm,definition:event.target.value})}/></Field>
+    <AdvancedJsonEditor label="Schema JSON" value={schemaForm.definition} onChange={definition=>setSchemaForm({...schemaForm,definition})} rows={7}/>
     <div className="form-actions"><Button type="submit" disabled={mutation.loading||!projectId}>Register schema v1</Button></div>
    </form>
    {schemas.loading?<LoadingState label="Loading configuration schemas…"/>:schemas.error?<ErrorState error={schemas.error} onRetry={schemas.reload}/>:schemas.data?.items?.length?<DataTable caption="Registered configuration schemas" columns={[{key:"schema_id",label:"Schema"},{key:"version",label:"Version"},{key:"name",label:"Name"},{key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>}]} rows={schemas.data.items} rowKey={item=>item.schema_record_id}/>:<EmptyState title="No registered schemas" message="Register a configuration schema to define which values a profile can contain."/>}
@@ -352,7 +357,8 @@ export function ConfigurationPage({user}){
    <form className="form-grid" onSubmit={createProfile}>
     <Field label="Profile name"><input value={profileForm.name} onChange={event=>setProfileForm({...profileForm,name:event.target.value})} required/></Field>
     <Field label="Scope"><select value={profileForm.scope_type} onChange={event=>setProfileForm({...profileForm,scope_type:event.target.value,scope_id:""})}><option value="PROJECT">Project defaults</option><option value="LAB">Lab</option><option value="DEVICE">Device</option></select></Field>
-    {profileForm.scope_type!=="PROJECT"?<Field label={profileForm.scope_type==="LAB"?"Lab ID":"Device ID"}><input value={profileForm.scope_id} onChange={event=>setProfileForm({...profileForm,scope_id:event.target.value})} required/></Field>:null}
+    {profileForm.scope_type==="LAB"?<ResourceSelect label="Lab" value={profileForm.scope_id} onChange={value=>setProfileForm({...profileForm,scope_id:value})} items={(labs.data?.items||[]).filter(item=>item.status==="ACTIVE")} getValue={item=>item.lab_id} getLabel={item=>`${item.name} · ${item.provider_id||"lab"}`} placeholder="Select active Lab" required allowManualFallback manualPlaceholder="Lab ID"/>:null}
+    {profileForm.scope_type==="DEVICE"?<ResourceSelect label="Device" value={profileForm.scope_id} onChange={value=>setProfileForm({...profileForm,scope_id:value})} items={devices.data?.items||[]} getValue={item=>item.device_id} getLabel={item=>`${item.name} · ${item.vendor||item.device_type} · ${item.host||item.device_key}`} placeholder="Select registered Device" required allowManualFallback manualPlaceholder="Device ID"/>:null}
     <Field label="Description"><input value={profileForm.description} onChange={event=>setProfileForm({...profileForm,description:event.target.value})}/></Field>
     <Field label="Registered schema"><select value={profileForm.schema_record_id} onChange={event=>setProfileForm({...profileForm,schema_record_id:event.target.value})}><option value="">Select schema</option>{(schemas.data?.items||[]).map(item=><option key={item.schema_record_id} value={item.schema_record_id}>{item.schema_id} · v{item.version}</option>)}</select></Field>
     <div className="form-actions"><Button type="submit" disabled={mutation.loading||!projectId||!profileForm.schema_record_id}>Create profile</Button></div>
@@ -367,7 +373,7 @@ export function ConfigurationPage({user}){
    </div>
    {selectedProfileRecord?<div className="context-caption">{selectedProfileRecord.description||selectedProfileRecord.name} · {selectedProfileRecord.scope_type}:{selectedProfileRecord.scope_id} · {selectedProfileRecord.status}</div>:null}
    {canPerform(user,"configurations.manage")?<form className="form-grid" onSubmit={createRevision}>
-    <Field label="Configuration values (JSON)" className="full-width" hint="Never include passwords, tokens, PSKs or private keys. Attach them through the credential vault."><textarea rows={8} value={valuesText} onChange={event=>setValuesText(event.target.value)}/></Field>
+    <AdvancedJsonEditor label="Configuration values (JSON)" value={valuesText} onChange={setValuesText} rows={8} hint="Never include passwords, tokens, PSKs or private keys. Attach them through the credential vault."/>
     <div className="form-actions"><Button type="submit" disabled={mutation.loading||!selectedProfile}>Create draft revision</Button></div>
    </form>:null}
    {revisions.loading?<LoadingState label="Loading revision history…"/>:revisions.error?<ErrorState error={revisions.error} onRetry={revisions.reload}/>:<DataTable caption="Configuration revision history" columns={revisionColumns} rows={revisions.data?.items||[]} rowKey={item=>item.revision_id} emptyTitle="No revisions" emptyMessage="Create the first draft revision for this profile."/>}
@@ -443,7 +449,8 @@ export function ConfigurationPage({user}){
   <Section title="Assignment and effective preview" subtitle="Inspect the exact merged values and source provenance before a validation run.">
    <div className="form-grid">
     <Field label="Target type"><select value={target.target_type} onChange={event=>setTarget({...target,target_type:event.target.value,target_id:event.target.value==="PROJECT"?projectId:""})}><option value="PROJECT">Project</option><option value="LAB">Lab</option><option value="DEVICE">Device</option></select></Field>
-    {target.target_type!=="PROJECT"?<Field label="Target ID"><input value={target.target_id} onChange={event=>setTarget({...target,target_id:event.target.value})} placeholder="Configured target ID"/></Field>:null}
+    {target.target_type==="LAB"?<ResourceSelect label="Target Lab" value={target.target_id} onChange={value=>setTarget({...target,target_id:value})} items={(labs.data?.items||[]).filter(item=>item.status==="ACTIVE")} getValue={item=>item.lab_id} getLabel={item=>`${item.name} · ${item.provider_id||"lab"}`} placeholder="Select target Lab" allowManualFallback manualPlaceholder="Configured Lab ID"/>:null}
+    {target.target_type==="DEVICE"?<ResourceSelect label="Target Device" value={target.target_id} onChange={value=>setTarget({...target,target_id:value})} items={devices.data?.items||[]} getValue={item=>item.device_id} getLabel={item=>`${item.name} · ${item.vendor||item.device_type} · ${item.host||item.device_key}`} placeholder="Select target Device" allowManualFallback manualPlaceholder="Configured Device ID"/>:null}
     <div className="form-actions"><Button variant="outline" onClick={resolveEffective} disabled={!projectId||mutation.loading}>Preview effective configuration</Button></div>
    </div>
    {preview?<div className="config-preview"><div className="config-preview-meta"><strong>Resolved configuration</strong><span>SHA-256 · {preview.configuration_hash}</span></div><pre>{JSON.stringify({values:preview.values,provenance:preview.provenance,assignments:preview.assignments},null,2)}</pre></div>:null}
@@ -461,6 +468,7 @@ export function ConfigurationPage({user}){
    loading={impactModal.loading}
    submitting={mutation.loading||deploymentBusy}
    error={impactModal.error}
+   onRetry={impactModal.action==="deploy"?null:()=>publish()}
    onConfirm={()=>{
     if(impactModal.action==="deploy")executeDeployConfiguration();
     else executePublish();

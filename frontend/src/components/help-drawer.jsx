@@ -14,7 +14,7 @@ const TOUR_SLIDES = [
   {
     eyebrow: "STEP 2 OF 4 · SCOPED WORKSPACES",
     title: "Organization -> Project -> Lab Isolation",
-    body: "Use the sidebar workspace switcher to anchor every page to an active Organization, Project, and Lab. All device credentials, OpenTofu state, pipelines, and topologies remain strictly isolated per Project/Lab.",
+    body: "Use the Organization, Project, and Lab selectors in the top header to anchor every page cleanly. All device credentials, OpenTofu state, pipelines, and topologies remain strictly isolated per Project/Lab.",
   },
   {
     eyebrow: "STEP 3 OF 4 · PRE-FLIGHT & BLAST RADIUS",
@@ -82,7 +82,7 @@ const ROUTE_GUIDES = {
     title: "Operations Overview",
     summary: "Real-time summary of active Labs, recent validation Runs, Provider bindings, and Pipeline queues.",
     steps: [
-      "Verify Organization, Project, and Lab selection in the sidebar workspace switcher.",
+      "Verify Organization, Project, and Lab selection in the top header workspace bar.",
       "Review red or amber readiness banners before kicking off overnight firmware regressions.",
       "New to this workspace? Open Getting Started to check every onboarding prerequisite.",
     ],

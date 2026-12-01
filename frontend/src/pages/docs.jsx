@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { BookOpen, Cpu, FileCode2, GitBranch, KeyRound, Keyboard, Layers, Play, Search, ShieldCheck, Wrench } from "lucide-react";
 import { Button, DataTable, Section } from "@/components/ui";
 import { navigate } from "@/router";
@@ -37,6 +37,25 @@ export default function DocsPage() {
     if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.IntersectionObserver !== "function") return undefined;
+    const observer = new window.IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible.length > 0) {
+          const id = String(visible[0].target.id || "").replace(/^doc-sec-/, "");
+          if (id) setActiveId(id);
+        }
+      },
+      { rootMargin: "-15% 0px -65% 0px", threshold: [0, 0.25] },
+    );
+    SECTIONS.forEach((sec) => {
+      const el = document.getElementById(`doc-sec-${sec.id}`);
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <div className="page-stack">
       <div className="page-actions-row">
@@ -65,6 +84,7 @@ export default function DocsPage() {
               <button
                 key={sec.id}
                 type="button"
+                aria-current={activeId === sec.id ? "location" : undefined}
                 className={`nr-docs-nav-btn ${activeId === sec.id ? "is-active" : ""}`}
                 onClick={() => jumpTo(sec.id)}
               >

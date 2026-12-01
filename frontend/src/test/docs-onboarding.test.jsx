@@ -39,7 +39,7 @@ describe("Custom brand logo, Getting Started onboarding, Docs & Help drawer", ()
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
     api.workspaceOrganizations.mockResolvedValue({ items: [{ organization_id: "org-1" }] });
     api.devices.mockResolvedValue({ items: [{ device_id: "dev-1" }] });
-    api.credentials.mockResolvedValue({ items: [{ credential_id: "cred-1", status: "ACTIVE" }] });
+    api.credentials.mockResolvedValue({ items: [{ credential_id: "cred-1", status: "ACTIVE", verification_status: "VERIFIED" }] });
     api.topologies.mockResolvedValue({ items: [] });
     api.runs.mockResolvedValue({ items: [] });
     api.baselines.mockResolvedValue({ items: [] });
@@ -78,8 +78,21 @@ describe("Custom brand logo, Getting Started onboarding, Docs & Help drawer", ()
     expect(screen.queryByRole("button", { name: /3\. Topology Studio/ })).toBeNull();
 
     cleanup();
-    render(<HelpDrawerButton routeName="topologies" />);
+    render(<HelpDrawerButton routeName="dashboard" />);
     fireEvent.click(screen.getByRole("button", { name: "Help and documentation drawer" }));
-    expect(await screen.findByText("Topology Studio SOP")).toBeTruthy();
+    expect(await screen.findByText(/top header workspace bar/)).toBeTruthy();
+  });
+
+  it("distinguishes failed onboarding API probes from empty resources and unverified credentials", async () => {
+    api.devices.mockRejectedValue(new Error("Device service down"));
+    api.credentials.mockResolvedValue({ items: [{ credential_id: "cred-1", status: "ACTIVE", verification_status: "UNVERIFIED" }] });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <GettingStartedPage />
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(screen.getByText(/1 unable to verify/)).toBeTruthy());
+    expect(screen.getByText(/Unable to verify Device inventory/)).toBeTruthy();
+    expect(screen.getByText(/0 verified yet/)).toBeTruthy();
   });
 });

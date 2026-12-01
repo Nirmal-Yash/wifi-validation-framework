@@ -1,7 +1,8 @@
 import React,{useEffect,useState} from "react";
 import {GitBranch,PlayCircle} from "lucide-react";
 import {api} from "@/api";
-import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
+import {OperationModeBar} from "@/components/operation-mode";
+import {ScopeIndicator} from "@/components/resource-controls";
 import PipelineGraphEditor from "@/components/pipeline-graph-editor";
 import {validatePipelineGraph} from "@/pipeline-graph";
 import {useWorkspace} from "@/components/workspace-context";
@@ -187,16 +188,20 @@ export default function PipelinesPage({user}){
     <Field label="Lab"><select value={labId} onChange={event=>{setLabId(event.target.value);workspace.selectLab(event.target.value);setPipelineId("");setExecutionId("");}} disabled={!projectId||labs.loading}><option value="">All Labs</option>{labRows.map(item=><option key={item.lab_id} value={item.lab_id}>{item.name}</option>)}</select></Field>
     <Field label="Pipeline"><select value={pipelineId} onChange={event=>{setPipelineId(event.target.value);setExecutionId("");}} disabled={!projectId||pipelines.loading}><option value="">Select pipeline</option>{pipelineRows.map(item=><option key={item.pipeline_id} value={item.pipeline_id}>{item.name} · {item.latest_revision?.status||"DRAFT"}</option>)}</select></Field>
    </div>
+   <div style={{marginTop:10}}>
+    <ScopeIndicator
+     globalProjectName={workspace.selectedProject?.name}
+     globalLabName={workspace.selectedLab?.name}
+     localProjectId={projectId}
+     localProjectName={projectRows.find(p=>p.project_id===projectId)?.name}
+     localLabId={labId}
+     localLabName={labRows.find(l=>l.lab_id===labId)?.name}
+     isOverride={Boolean((workspace.activeProjectId&&projectId!==workspace.activeProjectId)||(workspace.activeLabId&&labId!==workspace.activeLabId))}
+     onReset={()=>{setProjectId(workspace.activeProjectId||"");setLabId(workspace.activeLabId||"");}}
+    />
+   </div>
    {labs.error?<InlineNotice tone="danger">{labs.error.message}</InlineNotice>:null}{pipelines.error?<InlineNotice tone="danger">{pipelines.error.message}</InlineNotice>:null}
   </Section>
-  <HierarchicalSteps
-   activeStep={pipelineMode==="executions"?(execution?3:2):1}
-   steps={[
-    {id:"design",label:"Author & publish DAG",detail:selectedPipeline?selectedPipeline.name:"Choose pipeline",complete:Boolean(publishedRevision),onClick:()=>setPipelineMode("designer")},
-    {id:"queue",label:"Queue published revision",detail:executionRows.length+" execution(s)",complete:executionRows.length>0,onClick:()=>setPipelineMode("executions")},
-    {id:"inspect",label:"Inspect steps & recovery",detail:execution?.status||"Idle",complete:execution?.status==="SUCCEEDED",onClick:()=>setPipelineMode("executions")},
-   ]}
-  />
   <OperationModeBar
    label="Pipeline operation mode"
    activeMode={pipelineMode}
@@ -209,7 +214,7 @@ export default function PipelinesPage({user}){
   {pipelineMode==="designer"?<>
   <Section title="Definitions and revisions" subtitle="Create or publish an immutable revision. The backend validates the step allow-list and resource scope." actions={canManage?<Button size="sm" onClick={()=>{if(pipelineId)editSelected();else{setName("Reference Wi-Fi pipeline");setDescription("");setDefinition(STARTER);setShowEditor(true);}}}>{pipelineId?"Edit / new revision":"Create pipeline"}</Button>:null}>
    {detail.loading&&!detail.data?<LoadingState label="Loading pipeline revisions…"/>:null}
-   {selectedPipeline?<div className="module-intro"><div><strong>{selectedPipeline.name}</strong><p>{selectedPipeline.description||"No description"} · <code>{selectedPipeline.pipeline_id}</code></p></div><div className="content-intro-meta"><StatusBadge value={selectedPipeline.status}/></div></div>:<EmptyState emptyTitle="No pipeline selected" emptyMessage="Create a Project/Lab-scoped pipeline to define an approved sequence of operations."/>}
+   {selectedPipeline?<div className="module-intro"><div><strong>{selectedPipeline.name}</strong><p>{selectedPipeline.description||"No description"} · <code>{selectedPipeline.pipeline_id}</code></p></div><div className="content-intro-meta"><StatusBadge value={selectedPipeline.status}/></div></div>:<EmptyState title="No pipeline selected" message="Create a Project/Lab-scoped pipeline to define an approved sequence of operations."/>}
    {revisions.length?<DataTable caption="Immutable pipeline revisions" rows={revisions} rowKey={item=>item.revision_id} columns={[
     {key:"revision_number",label:"Revision",render:item=>"r"+item.revision_number},
     {key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>},
@@ -283,6 +288,7 @@ export default function PipelinesPage({user}){
    loading={queuePreflight.loading}
    submitting={mutation.loading}
    error={queuePreflight.error}
+   onRetry={enqueue}
    onConfirm={executeEnqueue}
   />
   <ConfirmDialog

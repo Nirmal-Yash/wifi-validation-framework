@@ -1312,6 +1312,10 @@ svg[role="application"] g[role="button"]:focus-visible line {
  border:1px solid var(--border);
  background:var(--surface-2);
 }
+.nr-notif-item.is-unread {
+ border-color:color-mix(in srgb,var(--primary) 42%,var(--border));
+ background:color-mix(in srgb,var(--primary) 7%,var(--card));
+}
 .nr-notif-icon { margin-top:2px; color:var(--primary); }
 .nr-notif-warning .nr-notif-icon { color:#f59e0b; }
 .nr-notif-error .nr-notif-icon { color:#ef4444; }
@@ -1432,6 +1436,7 @@ svg[role="application"] g[role="button"]:focus-visible line {
  cursor:pointer;
 }
 .nr-docs-nav-btn:hover { background:var(--surface-3); color:var(--foreground); }
+.nr-docs-nav-btn:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
 .nr-docs-nav-btn.is-active {
  background:color-mix(in srgb,var(--primary) 14%,var(--card));
  border-color:color-mix(in srgb,var(--primary) 34%,var(--border));
@@ -1453,6 +1458,66 @@ svg[role="application"] g[role="button"]:focus-visible line {
 .nr-checklist-item.is-done {
  border-color:color-mix(in srgb,#10b981 36%,var(--border));
  background:color-mix(in srgb,#10b981 5%,var(--card));
+}
+.nr-checklist-item.is-unverified {
+ border-color:color-mix(in srgb,#f59e0b 40%,var(--border));
+ background:color-mix(in srgb,#f59e0b 6%,var(--card));
+}
+.nr-preflight-ack {
+ display:flex;
+ align-items:center;
+ gap:8px;
+ padding:10px 12px;
+ border-radius:9px;
+ border:1px solid color-mix(in srgb,#f59e0b 40%,var(--border));
+ background:color-mix(in srgb,#f59e0b 8%,var(--card));
+ font-size:12px;
+ font-weight:550;
+ color:var(--foreground);
+ cursor:pointer;
+}
+.nr-scope-pill {
+ display:inline-flex;
+ align-items:center;
+ gap:6px;
+ padding:3px 9px;
+ border-radius:999px;
+ border:1px solid var(--border);
+ background:var(--surface-2);
+ font-size:11px;
+ font-weight:600;
+ color:var(--muted-foreground);
+}
+.nr-scope-pill.is-override {
+ border-color:color-mix(in srgb,#f59e0b 45%,var(--border));
+ color:var(--foreground);
+}
+.nr-capabilities-grid {
+ display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(175px,1fr));
+ gap:8px;
+ margin-bottom:10px;
+}
+.nr-capability-toggle {
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:8px;
+ padding:7px 10px;
+ border:1px solid var(--border);
+ border-radius:8px;
+ background:var(--surface-2);
+ font-size:11.5px;
+ font-weight:550;
+ cursor:pointer;
+}
+.nr-json-status {
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:8px;
+ margin-top:4px;
+ font-size:11px;
 }
 .nr-checklist-step-num {
  width:28px;

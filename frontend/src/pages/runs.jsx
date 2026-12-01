@@ -6,6 +6,7 @@ import {useAsyncLoader,useMutation} from "../hooks";
 import {formatDate} from "../utils";
 import {Button,DataTable,ErrorState,Field,InlineNotice,LoadingState,Pagination,Section,StatusBadge} from "../components/ui";
 import {OperationModeBar} from "../components/operation-mode";
+import {ScopeIndicator} from "../components/resource-controls";
 import {canPerform} from "../permissions";
 import {useWorkspace} from "@/components/workspace-context";
 import {useNotifications} from "@/components/notifications";
@@ -20,6 +21,7 @@ export default function RunsPage({user}){
  const canReadPerformance=canPerform(user,"performance.read");
  const workspaceProjects=useAsyncLoader(()=>workspace.activeOrganizationId?api.workspaceProjects({organization_id:workspace.activeOrganizationId}):Promise.resolve({items:[]}),[workspace.activeOrganizationId],{enabled:Boolean(workspace.activeOrganizationId),queryKey:"run-visible-projects"});
  const workspaceLabs=useAsyncLoader(()=>form.project_id?api.workspaceLabs(form.project_id):Promise.resolve({items:[]}),[form.project_id],{enabled:showLaunch&&Boolean(form.project_id),queryKey:"run-launch-labs"});
+ const filterLabs=useAsyncLoader(()=>filters.project_id&&typeof api.workspaceLabs==="function"?api.workspaceLabs(filters.project_id):Promise.resolve({items:[]}),[filters.project_id],{enabled:Boolean(filters.project_id),queryKey:"run-filter-labs"});
  const workspacePerformanceAssignments=useAsyncLoader(()=>form.project_id?api.performanceAssignments(form.project_id):Promise.resolve({items:[]}),[form.project_id],{enabled:showLaunch&&Boolean(form.project_id)&&canReadPerformance,queryKey:"run-launch-performance-assignments"});
  const selectedPerformanceAssignment=(workspacePerformanceAssignments.data?.items||[]).find(item=>item.lab_id===form.lab_id)||null;
  const runPolicyProfiles=useAsyncLoader(()=>form.project_id?api.performancePolicies(form.project_id):Promise.resolve({items:[]}),[form.project_id],{enabled:showLaunch&&Boolean(form.project_id)&&canReadPerformance,queryKey:"run-launch-performance-profiles"});
@@ -35,7 +37,7 @@ export default function RunsPage({user}){
  const loader=useAsyncLoader(()=>api.runs({project_id:filters.project_id,firmware:filters.firmware,lab:filters.lab,profile:filters.profile,status:filters.status,outcome:filters.outcome,page:filters.page,limit:25}),[filters.project_id,filters.firmware,filters.lab,filters.profile,filters.status,filters.outcome,filters.page],{refreshMs:10000});
  const mutation=useMutation(),canLaunch=canPerform(user,"runs.execute");
  const {notify}=useNotifications();
- const [preflightState,setPreflightState]=useState({open:false,loading:false,report:null,error:null,payload:null});
+ const [preflightState,setPreflightState]=useState({open:false,loading:false,report:null,error:null,payload:null,lastRequest:null});
  const statusOptions=useMemo(()=>["","QUEUED","PREPARING","LAB_HEALTH_CHECK","RUNNING","COMPLETED","FAILED","LAB_FAILED","CANCELLED","ABORTED"],[]);
  const apply=event=>{event.preventDefault();setFilters(current=>({...current,page:1}));setRunMode("history");};
  const clearFilters=()=>setFilters({project_id:workspace.activeProjectId||"",firmware:"",lab:workspace.activeLabId||"",profile:"",status:"",outcome:"",page:1});
@@ -43,11 +45,20 @@ export default function RunsPage({user}){
  const executeLaunch=async(launchPayload)=>{
   try{
    const res=await mutation.run(()=>api.launch(launchPayload));
-   setPreflightState({open:false,loading:false,report:null,error:null,payload:null});
+   setPreflightState({open:false,loading:false,report:null,error:null,payload:null,lastRequest:null});
    setShowLaunch(false);
    notify({title:"Validation Run started",description:`Firmware ${launchPayload.firmware_version} dispatched (${res?.run_id||"accepted"}).`,tone:"success",category:"RUN",route:res?.run_id?"/runs/"+encodeURIComponent(res.run_id):"/runs",actionLabel:"View Run"});
    await loader.reload();
   }catch{}
+ };
+ const runPreflightCheck=async(launchPayload)=>{
+  setPreflightState({open:true,loading:true,report:null,error:null,payload:null,lastRequest:launchPayload});
+  try{
+   const report=await api.preflightRun(launchPayload);
+   setPreflightState({open:true,loading:false,report,error:null,payload:{...launchPayload,strict_preflight:true},lastRequest:launchPayload});
+  }catch(err){
+   setPreflightState({open:true,loading:false,report:null,error:err,payload:null,lastRequest:launchPayload});
+  }
  };
  const startRun=async event=>{
   event.preventDefault();
@@ -59,23 +70,19 @@ export default function RunsPage({user}){
    performance_policy_revision_id:form.performance_policy_revision_id||null,
   };
   if(typeof api.preflightRun==="function"){
-   setPreflightState({open:true,loading:true,report:null,error:null,payload:launchPayload});
-   try{
-    const report=await api.preflightRun(launchPayload);
-    setPreflightState({open:true,loading:false,report,error:null,payload:{...launchPayload,strict_preflight:true}});
-    return;
-   }catch(err){
-    setPreflightState({open:true,loading:false,report:null,error:err,payload:null});
-    return;
-   }
+   setShowLaunch(false);
+   await runPreflightCheck(launchPayload);
+   return;
   }
   await executeLaunch(launchPayload);
  };
  if(loader.loading&&!loader.data)return <LoadingState label="Loading Run history…"/>;
  if(loader.error&&!loader.data)return <ErrorState error={loader.error} onRetry={loader.reload}/>;
  const data=loader.data;
+ const filterProjectName=(workspaceProjects.data?.items||[]).find(p=>p.project_id===filters.project_id)?.name;
+ const filterLabName=(filterLabs.data?.items||[]).find(l=>l.lab_id===filters.lab)?.name;
  return <div className="page-stack">
-  <div className="page-actions-row"><span className="context-caption">{activeFilterCount?activeFilterCount+" active filter(s)":"Showing persisted execution history"}</span>{canLaunch?<Button onClick={()=>setShowLaunch(true)}><Play size={15} aria-hidden="true"/>Start Run</Button>:null}</div>
+  <div className="page-actions-row"><ScopeIndicator globalProjectName={workspace.selectedProject?.name} globalLabName={workspace.selectedLab?.name} localProjectId={filters.project_id} localProjectName={filterProjectName} localLabId={filters.lab} localLabName={filterLabName} isOverride={filters.project_id!==(workspace.activeProjectId||"")||filters.lab!==(workspace.activeLabId||"")} onReset={clearFilters}/>{canLaunch?<Button onClick={()=>setShowLaunch(true)}><Play size={15} aria-hidden="true"/>Start Run</Button>:null}</div>
   <OperationModeBar activeMode={runMode} onModeChange={setRunMode} label="Validation run modes" modes={[
    {id:"history",label:"Execution History",description:"Persisted Runs & outcomes",icon:Search,badge:data?.total??0},
    {id:"filters",label:"Filter & Query",description:"Scope by firmware, Lab & status",icon:Filter,badge:activeFilterCount},
@@ -83,9 +90,9 @@ export default function RunsPage({user}){
   {mutation.error?<InlineNotice tone="danger">{mutation.error.message}</InlineNotice>:mutation.success?<InlineNotice tone="success">The Runner accepted the Run request. Refreshing persisted history.</InlineNotice>:null}
   {runMode==="filters"?<Section title="Filter history" subtitle="Filters are applied by the Runner API." actions={<span className="filter-count">{activeFilterCount} active</span>}>
    <form className="filter-grid" onSubmit={apply}>
-    <Field label="Project"><select value={filters.project_id} onChange={e=>{setFilters({...filters,project_id:e.target.value,page:1});if(e.target.value)workspace.selectProject(e.target.value);}}><option value="">All assigned Projects</option>{(workspaceProjects.data?.items||[]).map(item=><option key={item.project_id} value={item.project_id}>{item.name} · {item.slug}</option>)}</select></Field>
+    <Field label="Project"><select value={filters.project_id} onChange={e=>{const nextProj=e.target.value;setFilters({...filters,project_id:nextProj,lab:"",page:1});if(nextProj)workspace.selectProject(nextProj);}}><option value="">All assigned Projects</option>{(workspaceProjects.data?.items||[]).map(item=><option key={item.project_id} value={item.project_id}>{item.name} · {item.slug}</option>)}</select></Field>
     <Field label="Firmware"><input value={filters.firmware} onChange={e=>setFilters({...filters,firmware:e.target.value,page:1})} placeholder="e.g. v1.0"/></Field>
-    <Field label="Lab"><input value={filters.lab} onChange={e=>setFilters({...filters,lab:e.target.value,page:1})} placeholder="Lab ID"/></Field>
+    <Field label="Lab"><select value={filters.lab} onChange={e=>setFilters({...filters,lab:e.target.value,page:1})} disabled={!filters.project_id||filterLabs.loading}><option value="">{filters.project_id?"All Labs":"Select Project for Lab filter"}</option>{(filterLabs.data?.items||[]).map(item=><option key={item.lab_id} value={item.lab_id}>{item.name} · {item.provider_id||"lab"}</option>)}</select></Field>
     <Field label="Profile"><input value={filters.profile} onChange={e=>setFilters({...filters,profile:e.target.value,page:1})} placeholder="Validation profile"/></Field>
     <Field label="Lifecycle status"><select value={filters.status} onChange={e=>setFilters({...filters,status:e.target.value,page:1})}>{statusOptions.map(value=><option key={value} value={value}>{value||"All statuses"}</option>)}</select></Field>
     <Field label="Business outcome"><select value={filters.outcome} onChange={e=>setFilters({...filters,outcome:e.target.value,page:1})}><option value="">All outcomes</option><option>VALIDATED</option><option>VALIDATED_WITH_WARNINGS</option><option>REJECTED</option><option>UNVALIDATED</option></select></Field>
@@ -156,6 +163,7 @@ export default function RunsPage({user}){
    loading={preflightState.loading}
    submitting={mutation.loading}
    error={preflightState.error}
+   onRetry={preflightState.lastRequest?()=>runPreflightCheck(preflightState.lastRequest):null}
    onConfirm={()=>{if(preflightState.payload)executeLaunch(preflightState.payload);}}
   />
  </div>;
