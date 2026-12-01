@@ -1,6 +1,6 @@
 # Frontend & Interactive Canvas Specification
 
-> **Reconciliation Note:** This specification supersedes the historical Flask/Jinja guidance in [FRONTEND_DESIGN.md](../FRONTEND_DESIGN.md). The canonical runtime UI is **React 19 + Vite 8 + Tailwind CSS v4 + Radix UI + TanStack Query**, rendered standalone or inside **Tauri v2**.
+> **Canonical UI Architecture:** The runtime UI is **React 19 + Vite 8 + Tailwind CSS v4 + Radix UI + TanStack Query**, rendered standalone or inside **Tauri v2** (legacy Flask/Jinja compatibility routes are optional and disabled via `NETREGRESS_DISABLE_LEGACY_UI=1`).
 
 ## 1. Frontend Architecture & Bundle Optimization
 

@@ -43,27 +43,28 @@ The historical 11/11 result must not be interpreted as the expected collection c
 
 ## Canonical documentation
 
-Read the canonical documents in this order:
+Start with the structured engineering portal at `docs/README.md`:
 
-1. docs/STAGE_A_FOUNDATION.md — Stage A baseline, compatibility guarantees, platform abstraction, product shell and resource persistence foundation
-2. docs/STAGE_B_FOUNDATION.md — Stage B project ownership, membership, API and workspace checkpoints
-3. docs/STAGE_C_FOUNDATION.md — credentials, configuration and performance policy foundations
-4. docs/STAGE_D_FOUNDATION.md — Device Inventory and Topology Studio programme (P17–P24)
-3. docs/01_DEVELOPMENT_PLAN_AND_ROADMAP.md — development order, historical phases and roadmap
-4. docs/02_SYSTEM_ARCHITECTURE_DATA_API.md — backend architecture, data model and API
-5. docs/03_TRACEABILITY_AND_SYSTEM_READINESS.md — traceability, audit and readiness
-6. docs/04_WIFI_LAB_REPRODUCTION_TESTING_OPERATIONS.md — installation, exact lab reproduction and operations
-7. docs/05_ARCHITECTURE_DECISIONS_AND_BUSINESS_LOGIC.md — architecture decisions and business invariants
-8. docs/STANDALONE_INSTALLATION_AND_OPERATIONS.md — standalone installation, maintenance, recovery and certification operations
-9. docs/UPGRADE_AND_FIRST_RUN_GUIDE.md — upgrade an existing checkout, pull current main, migrate the database, and operate the upgraded Runner
-10. docs/P33_P37_PRODUCTION_READINESS.md — Linux desktop, supply-chain, reliability, end-to-end and release-certification gates
+1. `docs/01_architecture/SYSTEM_DEFINITION_AND_GOALS.md` — canonical system definition, domain ownership map, and scope guardrails
+2. `docs/01_architecture/FRONTEND_AND_CANVAS_SPEC.md` — React 19 / Vite 8 / Tauri UI and Topology Studio canvas specification
+3. `docs/02_security/SECURITY_ARCHITECTURE.md` & `docs/02_security/HARDENING_AND_COMPLIANCE_GUIDE.md` — runtime security controls, cryptographic audit checkpoints, and `netregress_security_audit.py --strict`
+4. `docs/STANDALONE_INSTALLATION_AND_OPERATIONS.md` — standalone installation, maintenance, recovery, and certification operations
+5. `docs/UPGRADE_AND_FIRST_RUN_GUIDE.md` — upgrade an existing checkout, pull current main, migrate SQLite via Alembic, and operate the Runner
+6. `docs/03_operations/RUNBOOK_AND_CI_QUALITY_GATES.md` — CI quality matrix, `ruff.toml`, `eslint.config.js`, and DB upgrade workflow
+7. `docs/04_governance/DEVELOPMENT_STANDARDS.md` & `docs/09_REQUIREMENT_TRACEABILITY.md` — coding standards and live requirement traceability
 
-Supporting contracts remain separate:
-- docs/EXECUTION_AND_ADAPTERS.md
-- docs/SECURITY_AND_SAAS.md
-- docs/FRONTEND_DESIGN.md
-- docs/PRD.md
-- docs/AGENT_CONTEXT.md
+Deep architecture & operations references:
+- `docs/01_DEVELOPMENT_PLAN_AND_ROADMAP.md`
+- `docs/02_SYSTEM_ARCHITECTURE_DATA_API.md`
+- `docs/03_TRACEABILITY_AND_SYSTEM_READINESS.md`
+- `docs/04_WIFI_LAB_REPRODUCTION_TESTING_OPERATIONS.md`
+- `docs/05_ARCHITECTURE_DECISIONS_AND_BUSINESS_LOGIC.md`
+- `docs/06_PRODUCT_REQUIREMENTS_AND_SCOPE.md`
+- `docs/10_IMPLEMENTATION_DECISIONS.md`
+- `docs/EXECUTION_AND_ADAPTERS.md`
+- `docs/P33_P37_PRODUCTION_READINESS.md`
+- `docs/SECURITY_AND_SAAS.md`
+- `docs/AGENT_CONTEXT.md`
 
 ## Standalone installation and first startup
 
