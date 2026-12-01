@@ -2,7 +2,7 @@
 
 ## 1. Purpose
 
-This document defines how a Run reaches real equipment without putting device-specific logic into tests or the future Cloud.
+This document defines how a Run reaches real equipment without putting device-specific logic into tests or remote API clients.
 
 ## 2. Execution chain
 
@@ -412,3 +412,20 @@ Firmware mutations require `FirmwareAuthorization` with actor, reason, operation
 `FirmwareOperationService` owns stage sequencing and Run audit events. Flash is never automatically retried after uncertain state. Rollback is a separate explicitly authorized operation.
 
 `FakeDeviceAdapter` and `FakeFirmwareAdapter` are deterministic reference adapters for nominal, incompatible-image, flash-failure, reboot-failure and rollback scenarios.
+
+## 29. Execution Entry Points, Runtime & CLI Options
+
+- **Python Runtime Support:** Execution paths (`pytest`, `RunService`, `PipelineRuntime`, `WiFiLabProvisioningService`, `RunnerDoctor`) support Python `3.11+` through **`3.14`** (`P10` Ansible execution supports `3.12–3.14`; `NETREGRESS_ANSIBLE_PYTHON` overrides the setup interpreter).
+- **Direct Validation Suite (`pytest`):**
+  - Full suite: `python -m pytest tests/ -v --firmware-version=v1.0`
+  - Protected GNS3/`mac80211_hwsim` hardware lab only: `python -m pytest -m real_lab tests/ -v --firmware-version=v1.0` (preview selection with `--collect-only -q`).
+  - Wrapper: `RUN_DASHBOARD=0 FIRMWARE_VERSION=v1.0 NETREGRESS_VENV_DIR=./wifi-venv ./run_all.sh` (installs locked deps, runs `netregress_install.py`, executes `pytest` writing `results/reports/report.html`, and optionally starts `start_dashboard.sh`).
+- **Pipeline DAG Worker (`scripts/netregress_pipeline_worker.py`):**
+  - Run one leased step and exit: `python scripts/netregress_pipeline_worker.py --once`
+  - Daemon polling: `python scripts/netregress_pipeline_worker.py --poll-interval 2.0 --worker-id runner-01 --database results/test_results.db`
+- **Lab Provisioning & Diagnostics (`scripts/netregress_lab_setup.py`, `wifi_lab_reprovision_robust.sh`):**
+  - Plan or apply lab topology state: `python scripts/netregress_lab_setup.py --lab-id <LAB_ID> --action plan` (add `--action apply --confirm` and optional `--ssid`, `--actor`, `--database`).
+  - Reprovision Ubuntu VM / GNS3 lab: `./wifi_lab_reprovision_robust.sh` with `--setup-only`, `--run-ci-tests`, `--run-real-lab-tests`, `--run-full-suite`, `--repro-test`, or `--force-normalize-config`.
+- **Reproducibility & Verification (`scripts/netregress_reproduce.py`, `scripts/netregress_certification.py`):**
+  - Export Run reproduction bundle: `python scripts/netregress_reproduce.py <RUN_ID> --output results/reproduction`
+  - Certification matrix evaluation: `python scripts/netregress_certification.py --evidence results/certification-evidence.json`

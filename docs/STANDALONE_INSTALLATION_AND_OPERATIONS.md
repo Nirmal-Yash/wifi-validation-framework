@@ -4,42 +4,34 @@ This guide describes the current standalone Runner behavior. SQLite remains the 
 
 ## 1. Supported runtime and prerequisites
 
-- Python 3.11 or newer.
-- Node.js version permitted by frontend/package.json (currently ^22.22.2 || ^24.15.0 || >=26.0.0) and npm for the React/Vite dashboard.
+- **Python 3.11 or newer (`3.11`, `3.12`, `3.13`, and `3.14`):** `RunnerDoctor` verifies `sys.version_info >= (3, 11)`. Hosted backend CI tests on Python `3.12`; local setups on **Python 3.14** are supported (`python3.14 -m venv wifi-venv` and `PYTHON=python3.14`, with OS C-build headers such as `python3.14-dev` / `build-essential` present if any locked source package compiles an extension wheel). Optional P10 Ansible runtime specifically requires Python `3.12–3.14`.
+- Node.js version permitted by `frontend/package.json` (`^22.22.2 || ^24.15.0 || >=26.0.0`) and `npm` for the React/Vite dashboard.
 - Git for source-bound release manifest operations.
-- The packaged desktop qualification matrix currently covers Ubuntu 22.04 and Ubuntu 24.04. Protected GNS3/mac80211_hwsim lab operations remain Linux-oriented. Other distributions and desktop environments are not yet certified by the hosted package matrix.
-- Direct Python dependencies are declared in requirements.txt and the fully resolved, SHA-256 hash-locked graph is in the tracked requirements.lock.
+- The packaged desktop qualification matrix currently covers Ubuntu 22.04 and Ubuntu 24.04. Protected GNS3/`mac80211_hwsim` lab operations remain Linux-oriented. Other distributions and desktop environments are not yet certified by the hosted package matrix.
+- Direct Python dependencies are declared in `requirements.txt` and the fully resolved, SHA-256 hash-locked graph is in the tracked `requirements.lock`.
 
-Optional protected-lab programs include ip, iw, tcpdump, ssh, iperf3 and tshark. They are checked only when the doctor is invoked with --include-lab-tools; a workstation-only Runner does not need to pretend those checks were performed.
+Optional protected-lab programs include `ip`, `iw`, `tcpdump`, `ssh`, `iperf3` and `tshark` (plus `sshpass` for legacy password SSH). They are checked only when the doctor or installer is invoked with `--include-lab-tools`; a workstation-only Runner does not pretend those checks were performed.
 
 **Dependency reproducibility contract:** normal Python installation requires the tracked SHA-256 hash lock `requirements.lock`; normal frontend installation requires the tracked `frontend/package-lock.json` and uses `npm ci`. The release manifest checks both lockfiles against their direct dependency manifests and reports reproducibility as complete only when both tracked locks are valid. No unlocked fallback is permitted.
 
 ## 2. Clean installation
 
-From the repository root:
+From the repository root (example using Python `3.14`; any Python `>= 3.11` interpreter works):
 
 ~~~bash
-python3.11 -m venv wifi-venv
+python3.14 -m venv wifi-venv   # or python3 -m venv wifi-venv
 source wifi-venv/bin/activate
 python -m pip install --require-hashes -r requirements.lock
 python scripts/netregress_install.py
 ~~~
 
-The installer validates that it is running from a NetRegress checkout, creates the results and private local-state directories, and upgrades the canonical SQLite database to the single Alembic head. Existing databases are backed up by the migration manager before schema mutation. Installer failures are reported as JSON and return a non-zero exit code.
-
-For a non-mutating preflight:
-
-~~~bash
-python scripts/netregress_install.py --check-only
-~~~
-
-To prepare directories but defer database initialization:
-
-~~~bash
-python scripts/netregress_install.py --skip-database
-~~~
-
-Use --database /absolute/path/to/runner.sqlite to select an explicit SQLite database. The normal database resolver still applies when the option is omitted.
+Available `scripts/netregress_install.py` options:
+- `--check-only`: non-mutating preflight verifying repository paths, database state, and directory readiness.
+- `--skip-database`: prepare `results/*` and `.local/` directories without creating or upgrading SQLite.
+- `--database /abs/path/runner.sqlite`: target an explicit SQLite file instead of the default resolver (`NETREGRESS_DATABASE_PATH` / `results/test_results.db`).
+- `--local-dir /abs/path/.local`: override private auth/log state directory (`NETREGRESS_LOCAL_DIR`).
+- `--check-dashboard`: also verify the running local Flask API and Vite frontend endpoints.
+- `--include-lab-tools`: require `ip`, `iw`, `tcpdump`, `ssh`, `iperf3`, and `tshark` on `PATH`.
 
 Install the frontend toolchain after Node/npm have been installed:
 
@@ -321,3 +313,36 @@ python verify_system.py
 ~~~
 
 New operational scripts and APIs should be called directly; do not reintroduce separate database, dashboard, or report-generation implementations behind these legacy names.
+
+## 14. Comprehensive CLI & Environment Options Matrix
+
+### 14.1 Core Environment Variables
+- `PYTHON` / `NETREGRESS_VENV_DIR`: override interpreter in `scripts/start_dashboard.sh` (`PYTHON=python3.14`) or venv directory in `run_all.sh` (`NETREGRESS_VENV_DIR`).
+- `NETREGRESS_DATABASE_PATH` (legacy alias `TEST_DB_PATH`): canonical SQLite DB path (default `results/test_results.db`).
+- `NETREGRESS_LOCAL_DIR`: owner-only (`0700`) runtime state/log directory (default `.local`).
+- `NETREGRESS_PORT` / `NETREGRESS_FRONTEND_PORT` / `NETREGRESS_API_TARGET`: loopback Flask (`5050`) and Vite (`5173`) ports (`1024–65535`, must differ).
+- `NETREGRESS_AUTH_REQUIRED` / `NETREGRESS_SESSION_SECRET` / `NETREGRESS_SESSION_COOKIE_SECURE` / `NETREGRESS_DISABLE_LEGACY_UI`: authentication & hardening (`NETREGRESS_DISABLE_LEGACY_UI=1` disables legacy Jinja routes with `410 Gone`; `start_dashboard.sh` rejects `SESSION_COOKIE_SECURE=1` or `SameSite=None` on plain HTTP loopback).
+- `FIRMWARE_VERSION` / `NETREGRESS_FIRMWARE_ROOT` / `NETREGRESS_REQUIRE_FIRMWARE_SIGNATURE`: target firmware label (`v1.0`), image root (`firmware`), and GPG requirement (`0`/`1`).
+- `RUN_DASHBOARD`: set `0` with `./run_all.sh` to execute tests and exit without starting the dashboard.
+
+### 14.2 Execution, Worker, Provisioning & Maintenance CLIs
+
+| Script | Major Options & Flags | Purpose |
+|---|---|---|
+| `scripts/start_dashboard.sh` | `[--reset-owner]` | Verify Python/Node locks, start Flask API + Vite proxy on loopback, or reset Global Owner password cleanly. |
+| `scripts/netregress_install.py` | `--database`, `--local-dir`, `--skip-database`, `--check-only`, `--check-dashboard`, `--include-lab-tools` | Prepare `results/` + `.local/` directories and upgrade SQLite to Alembic head (`20261130_26` / `v36`). |
+| `scripts/netregress_doctor.py` | `--database`, `--check-dashboard`, `--include-lab-tools` | Read-only environment, dependency, DB schema, and optional lab-tool / dashboard health check. |
+| `scripts/netregress_db.py` | `--database`, subcommands `status`, `check`, `upgrade`, `backup --output`, `restore --backup --confirm` | Inspect Alembic head/drift, upgrade with auto-backup, and create/restore verified backups. |
+| `scripts/netregress_owner.py` | `--username` | Interactive password reset and session revocation for an active Global Owner. |
+| `scripts/netregress_pipeline_worker.py` | `--database`, `--worker-id`, `--poll-interval`, `--once` | Execute leased DAG pipeline steps via `PipelineRuntime`. |
+| `scripts/netregress_lab_setup.py` | `--lab-id` (required), `--database`, `--actor`, `--action {plan,apply}`, `--ssid`, `--confirm` | Deterministic Wi-Fi lab provisioning through `WiFiLabProvisioningService`. |
+| `scripts/netregress_migrate_legacy.py` | `--source`, `--target`, `--source-identity` | Idempotently import legacy `test_runs`/`baselines` into canonical SQLite repositories. |
+| `scripts/netregress_reproduce.py` | `<run_id>`, `--database`, `--output` | Export reproducible Run bundle under `results/reproduction`. |
+| `scripts/netregress_sync.py` | `--db`, `--url`, `--runner-id`, `--token`, `--limit`, `--status` | Inspect local sync queue (`--status`) or flush envelopes to an approved HTTPS endpoint. |
+| `scripts/netregress_release.py` | `{verify,manifest,doctor,verify-manifest}`, `--manifest`, `--database`, `--core-tests`, `--check-dashboard`, `--include-lab-tools` | Run release gates and generate/verify SHA-256 release manifests. |
+| `scripts/netregress_certification.py` | `--output`, `--evidence` | Generate or evaluate the 11-scenario certification matrix. |
+| `scripts/netregress_security_audit.py` | `--strict` | Execute `netregress-security-audit.v3` AST/XSS/API-authz gate (`181` routes + `47` UI files). |
+| `scripts/seed_demo_showcase.py` | `--api-base`, `--username`, `--skip-native-import` | Seed showcase workspace/topology fixtures via the authenticated loopback API. |
+| `scripts/netregress_ansible_setup.sh` | Env `NETREGRESS_ANSIBLE_PYTHON` (`3.12–3.14`) | Install optional pinned Ansible Core 2.21.6 and vendor collections cleanly. |
+| `scripts/generate_dependency_locks.sh` | Active project venv + `uv` (`>=0.8,<1`) | Refresh `requirements.lock`, `requirements-desktop-build.lock`, and `frontend/package-lock.json`. |
+| `wifi_lab_reprovision_robust.sh` | `--setup-only`, `--run-ci-tests`, `--run-real-lab-tests`, `--run-full-suite`, `--repro-test`, `--force-normalize-config` | Reprovision GNS3/`mac80211_hwsim` Ubuntu lab and optionally invoke scoped `pytest` suites. |

@@ -68,10 +68,10 @@ Deep architecture & operations references:
 
 ## Standalone installation and first startup
 
-Supported Python runtime: 3.11 or newer. Python packages install from the tracked SHA-256 hash lock (requirements.lock); the dashboard frontend also requires a Node.js release matching frontend/package.json (currently Node.js 22.22.2+, 24.15+, or 26+).
+Supported Python runtime: **3.11 or newer** (`3.11`, `3.12`, `3.13`, and **`3.14`**; hosted CI runs `3.12`, and optional P10 Ansible requires `3.12–3.14`). Python packages install from the tracked SHA-256 hash lock (`requirements.lock`); the dashboard frontend requires a Node.js release matching `frontend/package.json` (`22.22.2+`, `24.15+`, or `26+`).
 
 ~~~bash
-python3.11 -m venv wifi-venv
+python3.14 -m venv wifi-venv   # or python3 -m venv wifi-venv (Python 3.11+)
 source wifi-venv/bin/activate
 python -m pip install --require-hashes -r requirements.lock
 
@@ -87,6 +87,14 @@ python scripts/netregress_doctor.py
 # Start the authenticated local dashboard (first run creates the Global Owner in the browser).
 ./scripts/start_dashboard.sh
 ~~~
+
+Common launcher & runtime options:
+- `./scripts/start_dashboard.sh --reset-owner` — reset Global Owner password in SQLite and revoke persisted sessions.
+- `PYTHON=/path/to/python3.14 NETREGRESS_PORT=5051 NETREGRESS_FRONTEND_PORT=5174 ./scripts/start_dashboard.sh` — override interpreter or loopback ports (`NETREGRESS_DISABLE_LEGACY_UI=1` disables legacy Jinja routes with `410 Gone`).
+- `RUN_DASHBOARD=0 FIRMWARE_VERSION=v1.0 ./run_all.sh` — run install + full `pytest` suite without launching the dashboard (`NETREGRESS_VENV_DIR` overrides venv path).
+- `python scripts/netregress_pipeline_worker.py --once` — execute queued DAG pipeline steps (`--poll-interval`, `--worker-id`, `--database`).
+- `python scripts/netregress_lab_setup.py --lab-id <LAB_ID> --action plan|apply --confirm` — deterministic Wi-Fi lab provisioning (`--ssid`, `--actor`, `--database`).
+- `python scripts/netregress_security_audit.py --strict` — run `netregress-security-audit.v3` AST/XSS/route-authz gate (`181` routes).
 
 Open the local Vite URL printed by the launcher (default http://127.0.0.1:5173). Press Ctrl+C to stop both frontend and API processes. See docs/STANDALONE_INSTALLATION_AND_OPERATIONS.md for upgrades, backup/restore, release metadata, certification evidence and recovery procedures.
 
@@ -266,7 +274,7 @@ python scripts/netregress_sync.py --url "$NETREGRESS_SYNC_URL"
 The historical root entry points remain available as compatibility wrappers: run_all.sh uses the canonical installer, test suite and authenticated dashboard launcher; verify_system.py delegates to the canonical release gate.
 
 
-The platform includes canonical vendor-neutral Network Intent v1.0, all five P09 compiler adapters (Linux/FRR, Cisco IOS/IOS-XE, Arista EOS, Juniper Junos, Palo Alto PAN-OS), and an approval-controlled P10 Ansible workflow. P10 initial live execution supports Linux/FRR, IOS/IOS-XE and EOS; Junos/PAN-OS remain compile-only pending their distinct transports.
+The platform includes canonical vendor-neutral Network Intent v1.0, all five P09 compiler adapters (Linux/FRR, Cisco IOS/IOS-XE, Arista EOS, Juniper Junos, Palo Alto PAN-OS), and an approval-controlled P10 Ansible workflow. Live Ansible execution supports Linux/FRR, IOS/IOS-XE, EOS, and pinned `juniper.device` (`READ_ONLY` and compiler-produced Junos lines); PAN-OS remains compile-only pending its separate API credential lifecycle.
 
 
 ## Optional Ansible runtime (EXP-P10)

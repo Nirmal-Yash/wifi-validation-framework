@@ -18,7 +18,7 @@ For an upgrade, pull `main`, install dependencies, run the canonical installer (
 | Component | Supported boundary |
 |---|---|
 | OS | Linux for Runner/lab operation. Protected GNS3/mac80211_hwsim instructions target Ubuntu 22.04 in a VirtualBox guest. |
-| Python | 3.11 or newer; hosted backend CI uses 3.12. Ubuntu 22.04 stock `python3` may be 3.10. Install/use a separate interpreter; do not replace the OS Python symlink. |
+| Python | `3.11` or newer (`3.11`, `3.12`, `3.13`, and `3.14` supported by `RunnerDoctor`; hosted CI uses `3.12`, and optional P10 Ansible uses `3.12–3.14`). Ubuntu 22.04 stock `python3` may be 3.10; install a separate `3.11+`/`3.14` interpreter rather than replacing `/usr/bin/python3`. |
 | Node.js | `frontend/package.json`: 22.22.2+, 24.15+ or 26+. CI uses 22.22.2. |
 | UI | React 19, Vite 8, Vitest 5; npm is required to install/test/build. |
 | Database | Local SQLite; Alembic is the only schema migration authority. Non-SQLite `DATABASE_URL` is not enabled in the standalone Runner. |
@@ -80,18 +80,18 @@ Confirm the JSON reports `integrity_ok: true`. If the DB does not exist, continu
 
 ### 4.1 Python
 
-Use Python 3.11+ (or 3.12):
+Use Python 3.11+ (`3.12`, `3.13`, or `3.14` supported; ensure `python3.14-dev` / `build-essential` are installed if compiling any source wheel on `3.14`):
 
 ```bash
-python3.11 --version
-python3.11 -m venv wifi-venv
+python3.14 --version           # or python3.12 / python3.11
+python3.14 -m venv wifi-venv   # substitute your 3.11+ interpreter
 source wifi-venv/bin/activate
 python --version
 python -m pip install --require-hashes -r requirements.lock
 python -m pip check
 ```
 
-The `python` inside the activated venv must report 3.11 or newer. Do not use Ubuntu 22.04's default Python 3.10 or replace `/usr/bin/python3`. If you use Python 3.12, substitute `python3.12` when creating the venv.
+The `python` inside the activated venv must report `3.11` or newer (`3.11–3.14`). Do not use Ubuntu 22.04's default Python 3.10 or replace `/usr/bin/python3`. When launching with a non-default interpreter without activating the venv, pass `PYTHON=/path/to/python3.14 ./scripts/start_dashboard.sh`.
 
 ### 4.2 Node and npm
 
