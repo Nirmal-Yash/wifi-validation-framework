@@ -50,11 +50,11 @@ describe("Custom brand logo, Getting Started onboarding, Docs & Help drawer", ()
     queryClient?.clear();
   });
 
-  it("renders interlocking NR SVG brand logo without static text fallback", () => {
+  it("renders new 3-node chevron SVG brand logo cleanly", () => {
     const { container } = render(<NetRegressLogo size={36} />);
     const svg = container.querySelector("svg.nr-logo");
     expect(svg).toBeTruthy();
-    expect(svg.querySelectorAll("circle").length).toBe(4);
+    expect(svg.querySelectorAll("circle").length).toBe(3);
   });
 
   it("renders live 7-step Getting Started checklist and interactive Welcome Tour dialog", async () => {
