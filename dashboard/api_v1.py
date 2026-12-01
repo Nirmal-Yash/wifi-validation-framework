@@ -1235,6 +1235,8 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             return denied
         payload=request.get_json(silent=True) or {}
         actor=str((session.get("netregress_user") or {}).get("username","local"))
+        if actor.strip().lower()==str(username or "").strip().lower() and str(payload.get("status","")).strip().upper()!="ACTIVE":
+            return error("FORBIDDEN","users cannot suspend or deactivate their own account",403)
         target_profile=identity_profile(username)
         if target_profile and not set(target_profile["permissions"]).issubset(set(identity.permission_codes(actor))):
             return error("FORBIDDEN","you cannot change the status of an account above your Global authority",403)
@@ -1308,7 +1310,12 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             role=identity.set_role_permissions(role_id,requested_permissions,actor)
         except IdentityNotFoundError as exc:
             return error("NOT_FOUND",str(exc),404)
-        except (ValueError,IdentityPolicyError) as exc:
+        except IdentityPolicyError as exc:
+            message=str(exc)
+            if "assigned to themselves" in message or "protected system ownership" in message or "Global-only" in message:
+                return error("FORBIDDEN",message,403)
+            return error("ROLE_POLICY",message,400)
+        except ValueError as exc:
             return error("ROLE_POLICY",str(exc),400)
         return ok(role)
 
@@ -1334,6 +1341,8 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         payload=request.get_json(silent=True) or {}
         role_id=str(payload.get("role_id",""))
         actor=str((session.get("netregress_user") or {}).get("username","local"))
+        if actor.strip().lower()==str(username or "").strip().lower():
+            return error("FORBIDDEN","users cannot modify their own Global role",403)
         role=identity.get_role(role_id)
         if role is None or role["scope_type"]!="GLOBAL":
             return error("INVALID_ROLE","a Global role is required",400)
@@ -1361,6 +1370,8 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         if role is None or role["scope_type"]!="PROJECT":
             return error("INVALID_ROLE","a Project role is required",400)
         actor=str((session.get("netregress_user") or {}).get("username","local"))
+        if actor.strip().lower()==str(username or "").strip().lower():
+            return error("FORBIDDEN","users cannot modify their own Project role",403)
         actor_permissions=set(identity.permission_codes(actor,project_id))
         if not set(role["permissions"]).issubset(actor_permissions):
             return error("FORBIDDEN","you cannot assign permissions above your effective Project authority",403)
@@ -1689,6 +1700,8 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         role_id=str(payload.get("role_id","")).strip()
         role_name=str(payload.get("role","VIEWER")).upper()
         actor=str((session.get("netregress_user") or {}).get("username","local"))
+        if actor.strip().lower()==username.lower():
+            return error("FORBIDDEN","users cannot add or alter their own Project membership",403)
         user=identity.get_user(username)
         if user is None:
             return error("UNKNOWN_USER","Invite the account before assigning Project membership",404)
@@ -1709,7 +1722,7 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         # The legacy membership CHECK constraint remains stable. A custom role
         # uses VIEWER as its conservative compatibility label; role_assignments
         # is the effective permission source.
-        membership_role=role_name if not payload.get("role_id") else "VIEWER"
+        membership_role=role["name"] if role["name"] in {"OWNER","ADMIN","OPERATOR","VIEWER"} else "VIEWER"
         now=datetime.now(timezone.utc)
         try:
             with query.database.transaction(immediate=True) as connection:
@@ -1744,6 +1757,9 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         denied=require_permission("members.manage",project_id=project_id)
         if denied is not None:
             return denied
+        actor=str((session.get("netregress_user") or {}).get("username","local"))
+        if actor.strip().lower()==str(username or "").strip().lower():
+            return error("FORBIDDEN","users cannot revoke their own Project membership",403)
         memberships=membership_repository.list_for_project(project_id)
         target=next((item for item in memberships if item.username==username),None)
         if target is None:

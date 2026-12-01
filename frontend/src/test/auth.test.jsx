@@ -46,4 +46,14 @@ describe("NetRegress login screen",()=>{
   fireEvent.click(screen.getByRole("button",{name:/sign in securely/i}));
   await waitFor(()=>expect(onLogin).toHaveBeenCalledWith("owner","correct-password"));
  });
+ it("blocks copy and cut operations on sensitive password inputs",()=>{
+  render(<LoginPage onLogin={vi.fn()}/>);
+  const password=screen.getByLabelText("Password");
+  const copyEvent=new Event("copy",{bubbles:true,cancelable:true});
+  const cutEvent=new Event("cut",{bubbles:true,cancelable:true});
+  password.dispatchEvent(copyEvent);
+  password.dispatchEvent(cutEvent);
+  expect(copyEvent.defaultPrevented).toBe(true);
+  expect(cutEvent.defaultPrevented).toBe(true);
+ });
 });

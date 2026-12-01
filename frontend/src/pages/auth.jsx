@@ -1,6 +1,7 @@
 import React,{useState} from "react";
 import {Activity,Eye,EyeOff,LockKeyhole,ShieldCheck,Wifi} from "lucide-react";
 import {Button,Field,InlineNotice} from "@/components/ui";
+import {restrictedClipboardProps} from "@/lib/clipboard-guard";
 
 export default function LoginPage({onLogin,onBootstrap,setupRequired=false,notice,onDismissNotice}){
  const[username,setUsername]=useState("owner");
@@ -41,8 +42,8 @@ export default function LoginPage({onLogin,onBootstrap,setupRequired=false,notic
     {notice?<div className="login-notice"><InlineNotice tone="warning">{notice}</InlineNotice>{onDismissNotice?<button type="button" onClick={onDismissNotice} aria-label="Dismiss message">×</button>:null}</div>:null}
     <form className="login-form" onSubmit={submit}>
      <Field label="Username" required><input value={username} onChange={event=>setUsername(event.target.value)} autoComplete="username" autoCapitalize="none" spellCheck="false" required placeholder="owner"/></Field>
-     <Field label="Password" required><div className="password-field"><input value={password} onChange={event=>setPassword(event.target.value)} type={showPassword?"text":"password"} autoComplete={setupRequired?"new-password":"current-password"} minLength={setupRequired?12:undefined} required placeholder={setupRequired?"At least 12 characters":"Enter your password"}/><button type="button" aria-label={showPassword?"Hide password":"Show password"} onClick={()=>setShowPassword(value=>!value)}>{showPassword?<EyeOff size={16}/>:<Eye size={16}/>}</button></div></Field>
-     {setupRequired?<Field label="Confirm password" required><input value={confirmPassword} onChange={event=>setConfirmPassword(event.target.value)} type="password" autoComplete="new-password" minLength={12} required placeholder="Enter the password again"/></Field>:null}
+     <Field label="Password" required><div className="password-field"><input value={password} onChange={event=>setPassword(event.target.value)} type={showPassword?"text":"password"} autoComplete={setupRequired?"new-password":"current-password"} minLength={setupRequired?12:undefined} required placeholder={setupRequired?"At least 12 characters":"Enter your password"} {...restrictedClipboardProps()}/><button type="button" aria-label={showPassword?"Hide password":"Show password"} onClick={()=>setShowPassword(value=>!value)}>{showPassword?<EyeOff size={16}/>:<Eye size={16}/>}</button></div></Field>
+     {setupRequired?<Field label="Confirm password" required><input value={confirmPassword} onChange={event=>setConfirmPassword(event.target.value)} type="password" autoComplete="new-password" minLength={12} required placeholder="Enter the password again" {...restrictedClipboardProps({allowPaste:false})}/></Field>:null}
      {error?<InlineNotice tone="danger">{error.message||"Authentication failed."}</InlineNotice>:null}
      <Button className="login-submit" type="submit" loading={loading} disabled={!username.trim()||!password||(setupRequired&&(password.length<12||password!==confirmPassword||!onBootstrap))}>{setupRequired?"Create Owner account":"Sign in securely"} <LockKeyhole size={15}/></Button>
     </form>

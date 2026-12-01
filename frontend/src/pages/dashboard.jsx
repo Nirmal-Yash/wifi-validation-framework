@@ -1,12 +1,13 @@
-import React from "react";
+import React,{useState} from "react";
 import {
   Activity,ArrowUpRight,BookOpen,CheckCircle2,Clock3,Database,
-  FileText,Play,RefreshCw,ShieldCheck,
+  FileText,Layers,Play,RefreshCw,ShieldCheck,
 } from "lucide-react";
 import {api} from "../api";
 import {navigate} from "../router";
 import {useAsyncLoader} from "../hooks";
 import {formatDate,summarizeRunOutcomes} from "../utils";
+import {OperationModeBar} from "../components/operation-mode";
 import {Button,DataTable,EmptyState,ErrorState,InlineNotice,LoadingState,OutcomeBreakdown,Section,StatCard,StatusBadge} from "../components/ui";
 import {canPerform} from "../permissions";
 import {useWorkspace} from "../components/workspace-context";
@@ -15,6 +16,8 @@ export default function DashboardPage({user}){
  const workspace=useWorkspace();
  const projectId=workspace.activeProjectId;
  const labId=workspace.activeLabId;
+ const [mode,setMode]=useState("summary");
+ const [opsDomain,setOpsDomain]=useState("all");
  const runs=useAsyncLoader(()=>api.runs({limit:8,project_id:projectId,...(labId?{lab:labId}:{})}),[projectId,labId],{enabled:Boolean(projectId),refreshMs:10000});
  const operations=useAsyncLoader(()=>api.operationsOverview(projectId,labId||undefined),[projectId,labId],{enabled:Boolean(projectId),refreshMs:30000});
  const readiness=useAsyncLoader(()=>api.readiness(),[],{refreshMs:30000});
@@ -41,6 +44,13 @@ export default function DashboardPage({user}){
    </div>
   </section>
 
+  <OperationModeBar activeMode={mode} onModeChange={setMode} label="Overview modes" modes={[
+   {id:"summary",label:"Executive Summary",description:"KPIs, outcomes & readiness",icon:Activity},
+   {id:"operations",label:"Scoped Operations",description:"Labs, devices, topologies & pipelines",icon:Layers},
+   {id:"recent",label:"Latest Runs",description:"Recent persisted executions",icon:Database,badge:items.length},
+  ]}/>
+
+  {mode==="summary"?<>
   <div className="section-intro"><div><h2>At a glance</h2><p>Persisted Run volume in the selected Project/Lab scope alongside the latest eight Run outcomes.</p></div><div className="section-intro-meta">Updated {new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</div></div>
   <div className="stat-grid">
    <StatCard label="Total Runs" value={totalLabel} hint="Persisted Runs in selected scope" icon={<Database size={17}/>} />
@@ -63,9 +73,9 @@ export default function DashboardPage({user}){
     <p className="readiness-footnote"><BookOpen size={13} aria-hidden="true"/> Readiness is not proof of a successful REAL_LAB certification run.</p>
    </Section>
   </div>
+  </>:null}
 
-
-  <Section title="Network operations" subtitle={projectId?"Persisted Project/Lab state · source timestamps shown where available":"Select a Project to inspect scoped network operations."} actions={operations.isFetching?<span className="muted">Refreshing…</span>:null}>
+  {mode==="operations"?<Section title="Network operations" subtitle={projectId?"Persisted Project/Lab state · source timestamps shown where available":"Select a Project to inspect scoped network operations."} actions={operations.isFetching?<span className="muted">Refreshing…</span>:null}>
    {!projectId?<EmptyState title="No Project selected" message="Choose an Organization and Project in the application header to load operational data."/>:null}
    {operations.loading&&!operations.data?<LoadingState label="Loading network operations…"/>:null}
    {operations.error?<ErrorState error={operations.error} onRetry={operations.reload}/>:null}
@@ -76,128 +86,89 @@ export default function DashboardPage({user}){
      <StatCard label="Topology profiles" value={operations.data.topology?.access==="RESTRICTED"?"Restricted":(operations.data.topology?.profiles??0)} hint={operations.data.topology?.access==="RESTRICTED"?"Topology read permission required":(operations.data.topology?.revisions||0)+" revisions"} footnote={operations.data.topology?.access==="RESTRICTED"?undefined:"Source updated "+formatDate(operations.data.topology?.source_updated_at)} icon={<BookOpen size={17}/>} />
      <StatCard label="Pipelines" value={operations.data.pipelines?.access==="RESTRICTED"?"Restricted":(operations.data.pipelines?.total??0)} hint={operations.data.pipelines?.access==="RESTRICTED"?"Pipeline read permission required":(operations.data.pipelines?.queued||0)+" queued · "+(operations.data.pipelines?.running||0)+" running · "+(operations.data.pipelines?.cancelling||0)+" cancelling"} footnote={operations.data.pipelines?.access==="RESTRICTED"?undefined:"Source updated "+formatDate(operations.data.pipelines?.source_updated_at)} icon={<Play size={17}/>} />
     </div>
+    <div className="topology-palette-pills mb-3" role="group" aria-label="Operational domains">
+     {[["all","All domains"],["scope","Scope & Health"],["inventory","Inventory & Pipelines"],["evidence","Evidence & Actions"]].map(([id,label])=><button key={id} type="button" className={"topology-palette-pill"+(opsDomain===id?" is-active":"")} aria-pressed={opsDomain===id} onClick={()=>setOpsDomain(id)}>{label}</button>)}
+    </div>
     <div className="operations-detail-grid">
-     <div className="operations-detail-panel">
+     {(opsDomain==="all"||opsDomain==="scope")?<><div className="operations-detail-panel">
       <h3>Project and Lab scope</h3>
       <div className="operations-detail-row"><span><strong>{operations.data.scope?.project?.name||"Selected Project"}</strong><small>{operations.data.scope?.project?.project_id||projectId}</small></span><StatusBadge value={operations.data.scope?.project?.status}/></div>
-       <div className="operations-detail-row"><span>Organization</span><strong>{workspace.selectedOrganization?.name||operations.data.scope?.project?.organization_id||"Not recorded"}</strong></div>
-       <div className="operations-detail-row"><span>Selected Lab</span><strong>{workspace.selectedLab?.name||(labId||"All Labs")}</strong></div>
-      <div className="operations-detail-row"><span>Labs in Project</span><strong>{operations.data.labs?.total??0}</strong></div>
-      <div className="operations-detail-row"><span>Labs in current scope</span><strong>{operations.data.labs?.in_scope??0}</strong></div>
-      {Object.entries(operations.data.labs?.by_status||{}).map(([status,count])=><div className="operations-detail-row" key={status}><span>{status.replaceAll("_"," ")}</span><strong>{count}</strong></div>)}
-      <p className="muted">Project source updated at {formatDate(operations.data.scope?.project?.source_updated_at)} · Lab source updated at {formatDate(operations.data.labs?.source_updated_at)}</p>
+      <div className="operations-detail-row"><span>Organization</span><strong>{workspace.selectedOrganization?.name||operations.data.scope?.project?.organization_id||"Not recorded"}</strong></div>
+      <div className="operations-detail-row"><span>Selected Lab</span><strong>{workspace.selectedLab?.name||(labId||"All Labs")}</strong></div>
+      <div className="operations-detail-row"><span>Labs in Project / Scope</span><strong>{operations.data.labs?.total??0} / {operations.data.labs?.in_scope??0}</strong></div>
+      {(operations.data.labs?.items||[]).slice(0,4).map(item=><div className="operations-detail-row" key={item.lab_id}><span><strong>{item.name}</strong><small>{item.provider_id} · topology v{item.topology_version}</small></span><StatusBadge value={item.status}/></div>)}
      </div>
      <div className="operations-detail-panel">
-      <h3>Provider bindings</h3>
-      {operations.data.providers?.access==="RESTRICTED"?<p className="muted">Provider binding details require topology read permission.</p>:(operations.data.providers?.items||[]).length?operations.data.providers.items.map(item=><div className="operations-detail-row" key={item.lab_id}><span><strong>{item.provider_id||"Provider not recorded"} · {item.lab_id}</strong><small>Binding: {item.binding_status} · Source updated {formatDate(item.source_updated_at)}</small><small>Source: {(item.source||[]).join(" · ")||"Not recorded"}</small></span><StatusBadge value={item.connection_health}/></div>):<p className="muted">No Lab provider bindings are recorded in this scope.</p>}
-      <p className="chart-disclaimer">A saved binding is configuration metadata, not a live health check. Connection health remains unknown until an authenticated provider probe returns real evidence.</p>
-     </div>
-     <div className="operations-detail-panel">
+      <h3>Provider bindings &amp; Network health</h3>
+      {operations.data.providers?.access==="RESTRICTED"?<p className="muted">Provider binding details require topology read permission.</p>:(operations.data.providers?.items||[]).length?operations.data.providers.items.map(item=><div className="operations-detail-row" key={item.lab_id}><span><strong>{item.provider_id||"Provider not recorded"} · {item.lab_id}</strong><small>Binding: {item.binding_status}{item.connection_health==="UNKNOWN"?" · Connection health remains unknown until checked.":""}</small></span><StatusBadge value={item.connection_health}/></div>):<p className="muted">No Lab provider bindings are recorded in this scope.</p>}
+      <div className="operations-detail-row"><span>Network health</span><StatusBadge value={operations.data.network_health?.provider_health||"UNKNOWN"}/></div>
+      <div className="operations-detail-row"><span>Device reachability</span><StatusBadge value={operations.data.network_health?.device_reachability?.status||"UNAVAILABLE"}/></div>
+      <div className="operations-detail-row"><span>Configuration sync</span><StatusBadge value={operations.data.network_health?.configuration_sync?.status||"UNAVAILABLE"}/></div>
+      <div className="operations-detail-row"><span>Infrastructure resources</span><StatusBadge value={operations.data.network_health?.infrastructure_resources?.status||"UNAVAILABLE"}/></div>
+     </div></>:null}
+     {(opsDomain==="all"||opsDomain==="inventory")?<><div className="operations-detail-panel">
       <h3>Device inventory</h3>
-      {operations.data.devices?.access==="RESTRICTED"?<p className="muted">Device inventory counts are restricted by Project permissions.</p>:Object.entries(operations.data.devices?.by_status||{}).length?Object.entries(operations.data.devices.by_status).map(([status,count])=><div className="operations-detail-row" key={status}><span>{status.replaceAll("_"," ")}</span><strong>{count}</strong></div>):<p className="muted">No persisted devices are recorded in this scope.</p>}
-      {operations.data.devices?.access!=="RESTRICTED"?<p className="muted">Source updated at {formatDate(operations.data.devices?.source_updated_at)}</p>:null}
+      {operations.data.devices?.access==="RESTRICTED"?<p className="muted">Device inventory counts are restricted by Project permissions.</p>:<>
+       {Object.entries(operations.data.devices?.by_status||{}).map(([status,count])=><div className="operations-detail-row" key={status}><span>{status.replaceAll("_"," ")}</span><strong>{count}</strong></div>)}
+       {!Object.keys(operations.data.devices?.by_status||{}).length?<p className="muted">No persisted devices are recorded in this scope.</p>:null}
+      </>}
      </div>
      <div className="operations-detail-panel">
       <h3>Topology inventory</h3>
       {operations.data.topology?.access==="RESTRICTED"?<p className="muted">Topology and provider metadata require topology read permission.</p>:<>
-       <div className="operations-detail-row"><span>Profiles</span><strong>{operations.data.topology?.profiles??0}</strong></div>
-       <div className="operations-detail-row"><span>Revisions</span><strong>{operations.data.topology?.revisions??0}</strong></div>
-       <div className="operations-detail-row"><span>Provider apply records</span><strong>{operations.data.topology?.apply_records??0}</strong></div>
-        {Object.entries(operations.data.topology?.profiles_by_status||{}).map(([status,count])=><div className="operations-detail-row" key={"profile-"+status}><span>Profiles · {status.replaceAll("_"," ")}</span><strong>{count}</strong></div>)}
-        {Object.entries(operations.data.topology?.revisions_by_status||{}).map(([status,count])=><div className="operations-detail-row" key={"revision-"+status}><span>Revisions · {status.replaceAll("_"," ")}</span><strong>{count}</strong></div>)}
-        {Object.entries(operations.data.topology?.apply_by_status||{}).map(([status,count])=><div className="operations-detail-row" key={"apply-"+status}><span>Apply · {status.replaceAll("_"," ")}</span><strong>{count}</strong></div>)}
-        {(operations.data.topology?.latest_published_revisions||[]).map(item=><div className="operations-detail-row" key={"published-"+item.revision_id}><span>Latest published · {item.profile_name}</span><strong>r{item.revision_number}</strong></div>)}
-       <p className="muted">Source updated at {formatDate(operations.data.topology?.source_updated_at)}</p>
+       {Object.entries(operations.data.topology?.profiles_by_status||{}).map(([status,count])=><div className="operations-detail-row" key={"prof-"+status}><span>Profiles · {status}</span><strong>{count}</strong></div>)}
+       {Object.entries(operations.data.topology?.revisions_by_status||{}).map(([status,count])=><div className="operations-detail-row" key={"rev-"+status}><span>Revisions · {status}</span><strong>{count}</strong></div>)}
+       {Object.entries(operations.data.topology?.apply_by_status||{}).map(([status,count])=><div className="operations-detail-row" key={"apply-"+status}><span>Apply · {status}</span><strong>{count}</strong></div>)}
+       {(operations.data.topology?.latest_published_revisions||[]).map(item=><div className="operations-detail-row" key={"published-"+item.revision_id}><span>Latest published · {item.profile_name}</span><strong>r{item.revision_number}</strong></div>)}
       </>}
      </div>
      <div className="operations-detail-panel">
       <h3>Pipeline execution state</h3>
       {operations.data.pipelines?.access==="RESTRICTED"?<p className="muted">Pipeline execution counts are restricted by Project permissions.</p>:<>
-        <div className="operations-detail-row"><span>Definitions</span><strong>{operations.data.pipelines?.total??0}</strong></div>
-        {Object.entries(operations.data.pipelines?.by_status||{}).map(([status,count])=><div className="operations-detail-row" key={"definition-"+status}><span>Definitions · {status.replaceAll("_"," ")}</span><strong>{count}</strong></div>)}
-        <div className="operations-detail-row"><span>Total executions</span><strong>{operations.data.pipelines?.executions??0}</strong></div>
-        {Object.entries(operations.data.pipelines?.executions_by_status||{}).map(([status,count])=><div className="operations-detail-row" key={"execution-"+status}><span>Executions · {status.replaceAll("_"," ")}</span><strong>{count}</strong></div>)}
-        <div className="operations-detail-row"><span>Pipeline steps</span><strong>{operations.data.pipelines?.steps??0}</strong></div>
-        {Object.entries(operations.data.pipelines?.steps_by_status||{}).map(([status,count])=><div className="operations-detail-row" key={"step-"+status}><span>Steps · {status.replaceAll("_"," ")}</span><strong>{count}</strong></div>)}
-        <div className="operations-detail-row"><span>Active steps</span><strong>{operations.data.pipelines?.active_steps??0}</strong></div>
-        <div className="operations-detail-row"><span>Failed steps</span><strong>{operations.data.pipelines?.failed_steps??0}</strong></div>
-        <div className="operations-detail-row"><span>Recovery-required steps</span><strong>{operations.data.pipelines?.recovery_required_steps??0}</strong></div>
-        <div className="operations-detail-row"><span>Queued</span><strong>{operations.data.pipelines?.queued??0}</strong></div>
-        <div className="operations-detail-row"><span>Running</span><strong>{operations.data.pipelines?.running??0}</strong></div>
-        <div className="operations-detail-row"><span>Cancelling</span><strong>{operations.data.pipelines?.cancelling??0}</strong></div>
-        <div className="operations-detail-row"><span>Recovery required</span><strong>{operations.data.pipelines?.recovery_required??0}</strong></div>
-       <p className="muted">Source updated at {formatDate(operations.data.pipelines?.source_updated_at)}</p>
+       {Object.entries(operations.data.pipelines?.executions_by_status||{}).map(([status,count])=><div className="operations-detail-row" key={"exec-"+status}><span>Executions · {status.replaceAll("_"," ")}</span><strong>{count}</strong></div>)}
+       {Object.entries(operations.data.pipelines?.steps_by_status||{}).map(([status,count])=><div className="operations-detail-row" key={"step-"+status}><span>Steps · {status.replaceAll("_"," ")}</span><strong>{count}</strong></div>)}
       </>}
      </div>
      <div className="operations-detail-panel">
-      <h3>Validation activity</h3>
-       {operations.data.runs?.access==="RESTRICTED"?<p className="muted">Run lifecycle and business-outcome totals require runs.read permission.</p>:<>
-       <div className="operations-detail-row"><span>Total persisted Runs</span><strong>{operations.data.runs?.total??0}</strong></div>
+      <h3>Business outcomes &amp; Deployments</h3>
+      {operations.data.runs?.access==="RESTRICTED"?<p className="muted">Run lifecycle and business-outcome totals require runs.read permission.</p>:<>
        <div className="operations-detail-row"><span>Active Runs</span><strong>{operations.data.runs?.active??0}</strong></div>
-      <small className="muted">Run lifecycle</small>
-      {Object.entries(operations.data.runs?.by_lifecycle||{}).length?Object.entries(operations.data.runs.by_lifecycle).map(([status,count])=><div className="operations-detail-row" key={status}><span>{status.replaceAll("_"," ")}</span><strong>{count}</strong></div>):<p className="muted">No persisted Runs are recorded for this Project/Lab selection.</p>}
-      <small className="muted">Business outcomes</small>
-      {Object.entries(operations.data.runs?.by_outcome||{}).map(([outcome,count])=><div className="operations-detail-row" key={outcome}><span>{outcome.replaceAll("_"," ")}</span><strong>{count}</strong></div>)}
-      <p className="muted">Source updated at {formatDate(operations.data.runs?.source_updated_at)}</p>
-       </>}
-     </div>
-     <div className="operations-detail-panel">
+       <div className="operations-detail-row"><span>Business outcomes</span><span className="pill-list compact-pills">{Object.entries(operations.data.runs?.by_outcome||{}).map(([outcome,count])=><span className="pill" key={outcome}><StatusBadge value={outcome}/> <strong>{count}</strong></span>)}</span></div>
+      </>}
       <h3>Configuration deployments</h3>
       {operations.data.configuration?.access==="RESTRICTED"?<p className="muted">Configuration deployment history requires configurations.read permission.</p>:<>
-       <div className="operations-detail-row"><span>Total deployments</span><strong>{operations.data.configuration?.deployments??0}</strong></div>
-       {Object.entries(operations.data.configuration?.by_status||{}).map(([status,count])=><div className="operations-detail-row" key={"deployment-"+status}><span>{status.replaceAll("_"," ")}</span><strong>{count}</strong></div>)}
-       {operations.data.configuration?.latest?<div className="operations-detail-row"><span><strong>Latest deployment · {operations.data.configuration.latest.device_id}</strong><small>{operations.data.configuration.latest.deployment_id} · {formatDate(operations.data.configuration.latest.created_at)}</small></span><StatusBadge value={operations.data.configuration.latest.status}/></div>:<p className="muted">No device configuration deployments are recorded in this scope.</p>}
-       <p className="muted">A deployment result is historical evidence, not a live configuration-drift check.</p>
-       <p className="muted">Source updated at {formatDate(operations.data.configuration?.source_updated_at)}</p>
+       <div className="operations-detail-row"><span>Total / Applied / Failed</span><strong>{operations.data.configuration?.deployments??0} / {operations.data.configuration?.applied??0} / {operations.data.configuration?.failed??0}</strong></div>
+       {operations.data.configuration?.latest?<div className="operations-detail-row"><span>Latest · {operations.data.configuration.latest.deployment_id} ({operations.data.configuration.latest.device_id})</span><StatusBadge value={operations.data.configuration.latest.status}/></div>:<p className="muted">No device deployments recorded.</p>}
       </>}
-     </div>
-     <div className="operations-detail-panel">
+     </div></>:null}
+     {(opsDomain==="all"||opsDomain==="evidence")?<><div className="operations-detail-panel">
       <h3>Evidence inventory</h3>
       {operations.data.evidence?.access==="RESTRICTED"?<p className="muted">Evidence inventory requires evidence.read permission.</p>:<>
        <div className="operations-detail-row"><span>Telemetry artifacts</span><strong>{operations.data.evidence?.telemetry_artifacts??0}</strong></div>
        <div className="operations-detail-row"><span>Lab health snapshots</span><strong>{operations.data.evidence?.lab_health_snapshots??0}</strong></div>
-        <small className="muted">Verified Wi-Fi telemetry points</small>
-        {(operations.data.evidence?.wifi_metrics||[]).length?operations.data.evidence.wifi_metrics.map(metric=><div className="operations-detail-row" key={metric.metric+"-"+metric.interface}><span><strong>{metric.metric.replaceAll("_"," ")}</strong><small>{metric.interface} · {metric.environment_class||"Environment unknown"} · {formatDate(metric.captured_at)}</small><small>Mean {metric.mean_value} {metric.unit} · {metric.sample_count} samples · Run {metric.run_id}</small></span><strong>{metric.latest_value} {metric.unit}</strong></div>):<p className="muted">No integrity-verified numeric Wi-Fi telemetry points are available in this scope.</p>}
-       <p className="muted">Only persisted, non-deleted artifact records are counted.</p>
-       <p className="muted">Source updated at {formatDate(operations.data.evidence?.source_updated_at)}</p>
+       {(operations.data.evidence?.wifi_metrics||[]).map(item=><div className="operations-detail-row" key={item.metric+"-"+item.interface}><span><strong>{item.metric.replaceAll("_"," ")}</strong><small>Mean {item.mean_value} {item.unit} · {item.sample_count} samples · Run {item.run_id}</small></span><span className="mono">{item.interface}</span></div>)}
+      </>}
+      <h3>Performance observations</h3>
+      {operations.data.performance?.access==="RESTRICTED"?<p className="muted">Performance observations require performance.read permission.</p>:<>
+       {(operations.data.performance?.metrics||[]).map(item=><div className="operations-detail-row" key={item.name+"-"+item.run_id}><span>{item.test_id} · {item.name}</span><strong>{item.value} {item.unit}</strong></div>)}
+       {!operations.data.performance?.metrics?.length?<p className="muted">No authoritative performance metrics recorded.</p>:null}
       </>}
      </div>
      <div className="operations-detail-panel">
-      <h3>Network health</h3>
-      <div className="operations-detail-row"><span>Provider health</span><StatusBadge value={operations.data.network_health?.provider_health||"UNKNOWN"}/></div>
-      <div className="operations-detail-row"><span>Device reachability</span><StatusBadge value={operations.data.network_health?.device_reachability?.status||"UNAVAILABLE"}/></div>
-      <p className="muted">{operations.data.network_health?.device_reachability?.reason}</p>
-      <div className="operations-detail-row"><span>Configuration synchronization</span><StatusBadge value={operations.data.network_health?.configuration_sync?.status||"UNAVAILABLE"}/></div>
-      <p className="muted">{operations.data.network_health?.configuration_sync?.reason}</p>
-      <div className="operations-detail-row"><span>Infrastructure resources</span><StatusBadge value={operations.data.network_health?.infrastructure_resources?.status||"UNAVAILABLE"}/></div>
-      <p className="muted">{operations.data.network_health?.infrastructure_resources?.reason}</p>
-      <p className="muted">No live reachability, provider health, or infrastructure resource state is inferred from configuration metadata.</p>
-     </div>
-     <div className="operations-detail-panel">
       <h3>Action items</h3>
-      <div className="operations-detail-row"><span>Failed or partial topology applies</span><strong>{operations.data.action_items?.topology_apply_failures??(operations.data.topology?.access==="RESTRICTED"?"Restricted":"0")}</strong></div>
-      <div className="operations-detail-row"><span>Failed or partial configuration deployments</span><strong>{operations.data.action_items?.configuration_deployment_failures??(operations.data.configuration?.access==="RESTRICTED"?"Restricted":"0")}</strong></div>
-      <div className="operations-detail-row"><span>Pipeline recovery required</span><strong>{operations.data.action_items?.pipeline_recovery_required??(operations.data.pipelines?.access==="RESTRICTED"?"Restricted":"0")}</strong></div>
-      <div className="operations-detail-row"><span>Pipeline recovery-required steps</span><strong>{operations.data.action_items?.pipeline_recovery_required_steps??(operations.data.pipelines?.access==="RESTRICTED"?"Restricted":"0")}</strong></div>
+      <div className="operations-detail-row"><span>Topology apply failures</span><strong>{operations.data.action_items?.topology_apply_failures??0}</strong></div>
+      <div className="operations-detail-row"><span>Configuration deployment failures</span><strong>{operations.data.action_items?.configuration_deployment_failures??0}</strong></div>
+      <div className="operations-detail-row"><span>Pipeline recovery required</span><strong>{operations.data.action_items?.pipeline_recovery_required??0}</strong></div>
       <div className="operations-detail-row"><span>Regressions</span><StatusBadge value={operations.data.action_items?.regressions?.status||"UNAVAILABLE"}/></div>
-      <p className="muted">{operations.data.action_items?.regressions?.reason}</p>
       <div className="operations-detail-row"><span>Configuration drift</span><StatusBadge value={operations.data.action_items?.configuration_drift?.status||"UNAVAILABLE"}/></div>
-      <p className="muted">{operations.data.action_items?.configuration_drift?.reason}</p>
-      <div className="operations-detail-row"><span>Provider synchronization errors</span><StatusBadge value={operations.data.action_items?.provider_sync_errors?.status||"UNAVAILABLE"}/></div>
-      <p className="muted">{operations.data.action_items?.provider_sync_errors?.reason}</p>
-     </div>
-      <div className="operations-detail-panel">
-      <h3>Network performance</h3>
-      <StatusBadge value={operations.data.performance?.access==="RESTRICTED"?"RESTRICTED":(operations.data.performance?.status||"UNAVAILABLE")}/>
-      {operations.data.performance?.access==="RESTRICTED"?<p className="muted">Performance observations require performance.read permission.</p>:operations.data.performance?.metrics?.length?<div className="operations-metric-list">{operations.data.performance.metrics.slice(0,10).map(metric=><div className="operations-detail-row" key={metric.name+"-"+metric.unit}><span><strong>{metric.name.replaceAll("_"," ")}</strong><small>{metric.test_id} · {formatDate(metric.captured_at)}</small><small>Run {metric.run_id} · {metric.authoritative?"Authoritative":"Non-authoritative"}</small><small>Mean {metric.mean_value} {metric.unit} · {metric.sample_count} valid samples · range {metric.min_value}–{metric.max_value}</small></span><strong>{metric.value} {metric.unit}</strong></div>)}</div>:<p className="muted">{operations.data.performance?.reason||"No valid, timestamped performance sample is available."}</p>}
-      {operations.data.performance?.access!=="RESTRICTED"?<p className="muted">Source updated at {formatDate(operations.data.performance?.source_updated_at)}</p>:null}
-     </div>
+      <div className="operations-detail-row"><span>Provider sync errors</span><StatusBadge value={operations.data.action_items?.provider_sync_errors?.status||"UNAVAILABLE"}/></div>
+     </div></>:null}
     </div>
     <p className="readiness-footnote">Overview queried at {formatDate(operations.data.observed_at)}. Counts are persisted records, not a live provider/node health assertion.</p>
    </>:null}
-  </Section>
+  </Section>:null}
 
-  <Section title="Latest Runs" subtitle={projectId?(runs.loading&&!runs.data?"Loading recent Runs…":runs.error&&!runs.data?"Latest Run list unavailable":items.length+" displayed · "+total+" total persisted"):"Select a Project to inspect scoped Runs"} actions={<div className="panel-action-row"><Button variant="ghost" size="sm" disabled={!projectId} onClick={()=>runs.reload().catch(()=>{})}><RefreshCw size={14}/>Refresh</Button><Button variant="outline" size="sm" onClick={()=>navigate("/runs")}>View history<ArrowUpRight size={13}/></Button></div>}>
+  {mode==="recent"?<Section title="Latest Runs" subtitle={projectId?(runs.loading&&!runs.data?"Loading recent Runs…":runs.error&&!runs.data?"Latest Run list unavailable":items.length+" displayed · "+total+" total persisted"):"Select a Project to inspect scoped Runs"} actions={<div className="panel-action-row"><Button variant="ghost" size="sm" disabled={!projectId} onClick={()=>runs.reload().catch(()=>{})}><RefreshCw size={14}/>Refresh</Button><Button variant="outline" size="sm" onClick={()=>navigate("/runs")}>View history<ArrowUpRight size={13}/></Button></div>}>
    {!projectId?<EmptyState title="No Project selected" message="Select a Project in the application header before viewing its persisted Runs."/>:null}
    {projectId&&runs.loading&&!runs.data?<LoadingState label="Loading Project Runs…"/>:null}
    {projectId&&runs.error?<ErrorState error={runs.error} onRetry={runs.reload}/>:null}
@@ -209,6 +180,6 @@ export default function DashboardPage({user}){
     {key:"environment_class",label:"Environment",render:row=>row.environment_class||"Not recorded"},
     {key:"created_at",label:"Created",render:row=>formatDate(row.created_at)}
    ]} emptyTitle="No Runs yet" emptyMessage="No persisted Runs are recorded for the selected Project/Lab scope."/>:null}
-  </Section>
+  </Section>:null}
  </div>;
 }

@@ -5,6 +5,7 @@ import {navigate} from "../router";
 import {useAsyncLoader,useMutation} from "../hooks";
 import {formatDate} from "../utils";
 import {Button,DataTable,ErrorState,Field,InlineNotice,LoadingState,Pagination,Section,StatusBadge} from "../components/ui";
+import {OperationModeBar} from "../components/operation-mode";
 import {canPerform} from "../permissions";
 import {useWorkspace} from "@/components/workspace-context";
 import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from "@/components/ui/dialog";
@@ -12,6 +13,7 @@ import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogT
 export default function RunsPage({user}){
  const workspace=useWorkspace();
  const[filters,setFilters]=useState({project_id:workspace.activeProjectId||"",firmware:"",lab:workspace.activeLabId||"",profile:"",status:"",outcome:"",page:1});
+ const[runMode,setRunMode]=useState("history");
  const[form,setForm]=useState({firmware_version:"v1.0",tests:"",project_id:workspace.activeProjectId||"",lab_id:workspace.activeLabId||"",performance_policy_revision_id:""}),[showLaunch,setShowLaunch]=useState(()=>new URLSearchParams(window.location.search).get("launch")==="1");
  const canReadPerformance=canPerform(user,"performance.read");
  const workspaceProjects=useAsyncLoader(()=>workspace.activeOrganizationId?api.workspaceProjects({organization_id:workspace.activeOrganizationId}):Promise.resolve({items:[]}),[workspace.activeOrganizationId],{enabled:Boolean(workspace.activeOrganizationId),queryKey:"run-visible-projects"});
@@ -31,7 +33,7 @@ export default function RunsPage({user}){
  const loader=useAsyncLoader(()=>api.runs({project_id:filters.project_id,firmware:filters.firmware,lab:filters.lab,profile:filters.profile,status:filters.status,outcome:filters.outcome,page:filters.page,limit:25}),[filters.project_id,filters.firmware,filters.lab,filters.profile,filters.status,filters.outcome,filters.page],{refreshMs:10000});
  const mutation=useMutation(),canLaunch=canPerform(user,"runs.execute");
  const statusOptions=useMemo(()=>["","QUEUED","PREPARING","LAB_HEALTH_CHECK","RUNNING","FINALIZING","COMPLETED","FAILED","LAB_FAILED","CANCELLED","ABORTED"],[]);
- const apply=event=>{event.preventDefault();setFilters(current=>({...current,page:1}));};
+ const apply=event=>{event.preventDefault();setFilters(current=>({...current,page:1}));setRunMode("history");};
  const clearFilters=()=>setFilters({project_id:workspace.activeProjectId||"",firmware:"",lab:workspace.activeLabId||"",profile:"",status:"",outcome:"",page:1});
  const activeFilterCount=[filters.project_id,filters.firmware,filters.lab,filters.profile,filters.status,filters.outcome].filter(Boolean).length;
  const startRun=async event=>{event.preventDefault();try{
@@ -50,8 +52,12 @@ export default function RunsPage({user}){
  const data=loader.data;
  return <div className="page-stack">
   <div className="page-actions-row"><span className="context-caption">{activeFilterCount?activeFilterCount+" active filter(s)":"Showing persisted execution history"}</span>{canLaunch?<Button onClick={()=>setShowLaunch(true)}><Play size={15} aria-hidden="true"/>Start Run</Button>:null}</div>
+  <OperationModeBar activeMode={runMode} onModeChange={setRunMode} label="Validation run modes" modes={[
+   {id:"history",label:"Execution History",description:"Persisted Runs & outcomes",icon:Search,badge:data?.total??0},
+   {id:"filters",label:"Filter & Query",description:"Scope by firmware, Lab & status",icon:Filter,badge:activeFilterCount},
+  ]}/>
   {mutation.error?<InlineNotice tone="danger">{mutation.error.message}</InlineNotice>:mutation.success?<InlineNotice tone="success">The Runner accepted the Run request. Refreshing persisted history.</InlineNotice>:null}
-  <Section title="Filter history" subtitle="Filters are applied by the Runner API." actions={<span className="filter-count">{activeFilterCount} active</span>}>
+  {runMode==="filters"?<Section title="Filter history" subtitle="Filters are applied by the Runner API." actions={<span className="filter-count">{activeFilterCount} active</span>}>
    <form className="filter-grid" onSubmit={apply}>
     <Field label="Project"><select value={filters.project_id} onChange={e=>{setFilters({...filters,project_id:e.target.value,page:1});if(e.target.value)workspace.selectProject(e.target.value);}}><option value="">All assigned Projects</option>{(workspaceProjects.data?.items||[]).map(item=><option key={item.project_id} value={item.project_id}>{item.name} · {item.slug}</option>)}</select></Field>
     <Field label="Firmware"><input value={filters.firmware} onChange={e=>setFilters({...filters,firmware:e.target.value,page:1})} placeholder="e.g. v1.0"/></Field>
@@ -61,8 +67,8 @@ export default function RunsPage({user}){
     <Field label="Business outcome"><select value={filters.outcome} onChange={e=>setFilters({...filters,outcome:e.target.value,page:1})}><option value="">All outcomes</option><option>VALIDATED</option><option>VALIDATED_WITH_WARNINGS</option><option>REJECTED</option><option>UNVALIDATED</option></select></Field>
     <div className="filter-actions"><Button type="submit"><Filter size={14}/>Apply filters</Button><Button type="button" variant="outline" onClick={clearFilters}><RotateCcw size={14}/>Reset</Button></div>
    </form>
-  </Section>
-  <Section title="Persisted Run history" subtitle={data?.total===undefined?"Results from the canonical Runner API":data.total+" total Run"+(data.total===1?"":"s")} actions={<Button variant="ghost" size="sm" onClick={()=>loader.reload().catch(()=>{})}><Search size={14}/>Refresh results</Button>}>
+  </Section>:null}
+  {runMode==="history"?<Section title="Persisted Run history" subtitle={data?.total===undefined?"Results from the canonical Runner API":data.total+" total Run"+(data.total===1?"":"s")} actions={<Button variant="ghost" size="sm" onClick={()=>loader.reload().catch(()=>{})}><Search size={14}/>Refresh results</Button>}>
    <DataTable caption="Persisted Run history" rows={data?.items||[]} rowKey={row=>row.run_id} onRowClick={row=>navigate("/runs/"+encodeURIComponent(row.run_id))} columns={[
     {key:"display_id",label:"Run",width:"220px",render:row=><div className="run-table-identity"><strong>{row.display_id||row.run_id}</strong><span className="muted mono">{row.run_id}</span></div>},
     {key:"project_id",label:"Project",render:row=><span className="mono">{row.project_id||"—"}</span>},
@@ -72,7 +78,7 @@ export default function RunsPage({user}){
     {key:"created_at",label:"Created",render:row=>formatDate(row.created_at)}
    ]} emptyTitle="No matching Runs" emptyMessage={activeFilterCount?"Try clearing one or more filters.":"No Runs have been persisted yet."}/>
    <Pagination page={data?.page||1} pages={data?.pages||1} onChange={page=>setFilters({...filters,page})}/>
-  </Section>
+  </Section>:null}
   <Dialog open={showLaunch} onOpenChange={open=>{if(!mutation.loading)setShowLaunch(open);}}>
    <DialogContent className="run-launch-dialog">
     <div className="dialog-icon"><Play size={18}/></div>

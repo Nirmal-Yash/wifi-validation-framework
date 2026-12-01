@@ -1,5 +1,7 @@
 import React,{useCallback,useEffect,useMemo,useState} from "react";
+import {Boxes,GitCompareArrows,Layers} from "lucide-react";
 import {api} from "@/api";
+import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
 import {useWorkspace} from "@/components/workspace-context";
 import {canPerform} from "@/permissions";
 import {Button,DataTable,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
@@ -38,6 +40,7 @@ export default function InfrastructurePage({user}) {
  const [selectedTopologyNode,setSelectedTopologyNode]=useState("");
  const [loading,setLoading]=useState(false);
  const [busy,setBusy]=useState("");
+ const [infraMode,setInfraMode]=useState("workspaces");
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
 
@@ -171,6 +174,25 @@ export default function InfrastructurePage({user}) {
   <div className="module-intro"><div className="module-intro-icon">⌘</div><div><strong>Infrastructure provisioning and state management</strong><p>OpenTofu owns infrastructure resources; Ansible remains the separate device-configuration layer. Workspaces are isolated per Lab, and no plan is applied without independent approval and explicit confirmation.</p></div></div>
   {notice?<InlineNotice tone="success">{notice}</InlineNotice>:null}
   {error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
+  <HierarchicalSteps
+   activeStep={infraMode==="reconciliation"?3:infraMode==="lifecycle"?2:1}
+   steps={[
+    {id:"workspaces",label:"Modules & workspaces",detail:selectedWorkspace?selectedWorkspace.name:workspaces.length+" workspace(s)",complete:Boolean(selectedWorkspace),onClick:()=>setInfraMode("workspaces")},
+    {id:"lifecycle",label:"Plans & hash approval",detail:selectedPlan?selectedPlan.status:planRows.length+" plan(s)",complete:selectedPlan?.status==="APPLIED",onClick:()=>setInfraMode("lifecycle")},
+    {id:"reconciliation",label:"Bindings & drift",detail:latestReconciliation?latestReconciliation.status:bindings.length+" binding(s)",complete:Boolean(bindings.length),onClick:()=>setInfraMode("reconciliation")},
+   ]}
+  />
+  <OperationModeBar
+   label="Infrastructure operation mode"
+   activeMode={infraMode}
+   onModeChange={setInfraMode}
+   modes={[
+    {id:"workspaces",label:"Workspaces & Modules",description:"Approved OpenTofu catalogue, isolated labs & state",icon:Boxes,badge:workspaces.length||null},
+    {id:"lifecycle",label:"Plans & Apply",description:"Hash-pinned plan review, approval & apply/destroy",icon:Layers,badge:planRows.length||null},
+    {id:"reconciliation",label:"Bindings & Drift",description:"Topology node mapping & refresh-only reconciliation",icon:GitCompareArrows,badge:bindings.length||null},
+   ]}
+  />
+  {infraMode==="workspaces"?<>
   <Section title="Operator-managed OpenTofu modules" subtitle="The catalogue is read-only. Install and maintain trusted modules under NETREGRESS_OPENTOFU_MODULE_ROOT on the Runner host." actions={<Button size="sm" variant="outline" onClick={refresh} disabled={loading}>Refresh</Button>}>
    {loading&&!modules.length?<LoadingState label="Loading module catalogue…"/>:null}
    <DataTable caption="Approved local modules" rows={modules} rowKey={item=>item.module_key} columns={[
@@ -206,7 +228,9 @@ export default function InfrastructurePage({user}) {
    {selectedWorkspace?.status==="RECOVERY_REQUIRED"?<InlineNotice tone="warning">A previous apply may have partially changed infrastructure. Normal plans are blocked. Reconcile actual provider state and create a fresh recovery plan for independent review; no automatic replay or rollback is performed.</InlineNotice>:null}
    {stateResult?<div className="network-intent-validation" aria-live="polite"><strong>State inspection</strong><p>{stateResult.resource_count} resource address(es) · Raw state values exposed: No</p><DataTable caption="Observed resource addresses" rows={(stateResult.resource_addresses||[]).map(address=>({address}))} rowKey={item=>item.address} columns={[{key:"address",label:"Resource address",render:item=><code>{item.address}</code>}]} emptyTitle="No resources in state" emptyMessage="The workspace currently reports no managed resource addresses."/></div>:null}
   </Section>
+  </>:null}
 
+  {infraMode==="reconciliation"?<>
   <Section title="Topology resource bindings" subtitle="Map observed OpenTofu state resources to logical nodes in an active Project/Lab topology profile and exact published revision. Every remapping preserves superseded history.">
    {selectedWorkspace&&canManage&&canReadTopology?<form className="form-grid" onSubmit={createBinding}>
     <Field label="Observed state resource" required><select value={selectedResourceAddress} onChange={event=>setSelectedResourceAddress(event.target.value)} required><option value="">Select from state inspection</option>{(stateResult?.resource_addresses||[]).map(address=><option key={address} value={address}>{address}</option>)}</select></Field>
@@ -245,6 +269,9 @@ export default function InfrastructurePage({user}) {
     {latestReconciliation.details?.resource_list_truncated?<p className="muted">The displayed resource list is truncated to 2,000 items; aggregate counts include all observed state resources.</p>:null}
    </div>:<p className="muted">No reconciliation has been recorded. Run a refresh-only reconciliation to detect drift, resources without topology mappings, and missing mapped resources.</p>}
   </Section>
+  </>:null}
+  {infraMode==="lifecycle"?<>
+  {selectedWorkspace?<div className="module-intro"><div><strong>Active workspace · {selectedWorkspace.name}</strong><p><code>{selectedWorkspace.workspace_id}</code> · {selectedWorkspace.module_key} · <StatusBadge value={selectedWorkspace.status}/></p></div></div>:<InlineNotice tone="info">Select a Lab workspace in the Workspaces & Modules mode to create or manage plans.</InlineNotice>}
   <Section title="Plan review and execution" subtitle="Binary plan files remain private and are SHA-256 verified. Review, approval and execution are separate actions.">
    <DataTable caption="Infrastructure plan history" rows={planRows} rowKey={item=>item.plan_id} columns={[
     {key:"kind",label:"Kind",render:item=>item.kind||"APPLY"},
@@ -272,6 +299,7 @@ export default function InfrastructurePage({user}) {
     {selectedPlan.executions?.map(item=><p key={item.execution_id} className="table-secondary">Execution <code>{item.execution_id}</code> · {item.status} · {item.result?.recovery_required?"Recovery required":item.result?.success?"Applied":"Pending"}</p>)}
    </div>:null}
   </Section>
+  </>:null}
   <p className="muted">P11 uses an operator-managed local module catalogue and local backend. Remote state, live cloud qualification, automatic rollback and provider-side recovery are not claimed. A failed apply blocks subsequent normal plans until explicit P12 recovery.</p>
  </div>;
 }

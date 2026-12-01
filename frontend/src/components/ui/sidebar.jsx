@@ -30,5 +30,5 @@ export function SidebarMenuButton({children,isActive=false,tooltip,className,onC
 }
 export function SidebarTrigger({className,...props}){
  const{open,toggle}=useSidebar(),Icon=open?PanelLeftClose:PanelLeftOpen;
- return <Button variant="ghost" size="icon" className={cn("sidebar-trigger",className)} aria-label={open?"Collapse sidebar":"Open navigation"} title="Toggle sidebar (Ctrl+B)" onClick={toggle} {...props}><Icon size={17}/></Button>;
+ return <Button variant="ghost" size="icon-sm" className={cn("sidebar-trigger",className)} aria-label={open?"Collapse sidebar":"Expand sidebar"} title={open?"Collapse sidebar (Ctrl+B)":"Expand sidebar (Ctrl+B)"} onClick={toggle} {...props}><Icon size={17}/></Button>;
 }

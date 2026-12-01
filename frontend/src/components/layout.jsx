@@ -9,6 +9,7 @@ import {
 import {navigate} from "@/router";
 import {canAccessRoute,canExecute,canPerform} from "@/permissions";
 import {DropdownMenu,DropdownMenuContent,DropdownMenuItem,DropdownMenuLabel,DropdownMenuSeparator,DropdownMenuTrigger} from "@/components/ui/dropdown-menu";
+import {TooltipProvider} from "@/components/ui/tooltip";
 import {
  Sidebar,SidebarContent,SidebarFooter,SidebarGroup,SidebarGroupLabel,
  SidebarHeader,SidebarInset,SidebarMenu,SidebarMenuButton,SidebarMenuItem,
@@ -133,19 +134,22 @@ function AppShellContent({user,routeName,onLogout,children}){
  const searchItems=visibleGroups.flatMap(group=>group.items.map(([key,href,label])=>({key,href,label,group:group.title})));
  const activeKey=routeName==="run"||routeName==="test"?"runs":routeName;
  const go=(event,href)=>{event.preventDefault();navigate(href);};
- return <SidebarProvider>
+ return <TooltipProvider delayDuration={250}><SidebarProvider>
   <a className="skip-link" href="#main-content">Skip to main content</a>
   <Sidebar>
-   <SidebarHeader><Brand/><SidebarTrigger/></SidebarHeader>
+   <SidebarHeader><Brand/><SidebarTrigger className="sidebar-trigger--desktop"/></SidebarHeader>
    <div className="workspace-card" role="group" aria-label="Current workspace">
-    <span className="workspace-icon"><Activity size={16}/></span>
-    <span className="workspace-copy">
+    <div className="workspace-card-top">
+     <span className="workspace-icon"><Activity size={14}/></span>
+     <span className="workspace-eyebrow">Organization</span>
+     <span className="workspace-status" title="Standalone local application">LOCAL</span>
+    </div>
+    <div className="workspace-copy">
      <strong title={workspace.selectedOrganization?.name||"No Organization selected"}>{workspace.selectedOrganization?.name||(workspace.organizationsLoading?"Loading workspace…":"Choose Organization")}</strong>
      <small title={[workspace.selectedProject?.name,workspace.selectedLab?.name].filter(Boolean).join(" · ")}>
       {workspace.selectedProject?.name||"No Project selected"}{workspace.selectedLab?.name?" · "+workspace.selectedLab.name:""}
      </small>
-    </span>
-    <span className="workspace-status" title="Standalone local application">LOCAL MODE</span>
+    </div>
    </div>
    <SidebarContent role="navigation" aria-label="Primary navigation">
     {visibleGroups.map(group=><SidebarGroup key={group.title}>
@@ -163,7 +167,7 @@ function AppShellContent({user,routeName,onLogout,children}){
   </Sidebar>
   <SidebarInset>
    <header className="topbar">
-    <div className="topbar-start"><SidebarTrigger/><div className="breadcrumbs"><span>NetRegress</span><ChevronRight size={13}/><span>{meta.section}</span><ChevronRight size={13}/><strong>{meta.title}</strong></div></div>
+    <div className="topbar-start"><SidebarTrigger className="sidebar-trigger--mobile"/><div className="breadcrumbs"><span>NetRegress</span><ChevronRight size={13}/><span>{meta.section}</span><ChevronRight size={13}/><strong>{meta.title}</strong></div></div>
     <div className="workspace-context-controls" aria-label="Active workspace context" aria-busy={workspace.loading}>
      <label><span>Organization</span><select aria-label="Active organization" value={workspace.activeOrganizationId} onChange={event=>workspace.selectOrganization(event.target.value)} disabled={workspace.organizationsLoading||!workspace.organizations.length}>
       <option value="">{workspace.organizationsLoading?"Loading organizations…":workspace.organizations.length?"Select organization":"No organizations available"}</option>
@@ -185,13 +189,13 @@ function AppShellContent({user,routeName,onLogout,children}){
      <span className="local-pill" title="Standalone local application runtime">Local runtime</span><span className="topbar-divider"/><ThemeToggle/><UserMenu user={user} onLogout={onLogout}/>
     </div>
    </header>
-   <main id="main-content" className="content-body" tabIndex="-1">
-    <div className="content-intro"><div><div className="eyebrow">{meta.section}</div><h1>{meta.title}</h1><p>{meta.description}</p></div><div className="content-intro-meta"><span className="role-chip">{user.role}</span></div></div>
+   <main id="main-content" className={"content-body"+(routeName==="topologies"?" content-body--studio":"")} tabIndex="-1">
+    {routeName==="topologies"?null:<div className="content-intro"><div><div className="eyebrow">{meta.section}</div><h1>{meta.title}</h1><p>{meta.description}</p></div><div className="content-intro-meta"><span className="role-chip">{user.role}</span></div></div>}
     <div className="page-content" key={routeName+window.location.pathname+window.location.search}>{children}</div>
    </main>
    <footer className="app-footer"><span>NetRegress · Network validation platform</span><span>Local-first · Evidence-led validation</span></footer>
   </SidebarInset>
- </SidebarProvider>;
+ </SidebarProvider></TooltipProvider>;
 }
 
 export default function AppShell(props){

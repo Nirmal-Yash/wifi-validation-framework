@@ -1,8 +1,10 @@
 import React,{useEffect,useState} from "react";
+import {Activity,KeyRound,Plus,Router as RouterLucide} from "lucide-react";
 import {api} from "@/api";
 import {useWorkspace} from "@/components/workspace-context";
 import {useAsyncLoader,useMutation} from "@/hooks";
 import {canPerform} from "@/permissions";
+import {OperationModeBar} from "@/components/operation-mode";
 import {Button,DataTable,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
 
 const DEVICE_TYPES=["ROUTER","ACCESS_POINT","CLIENT","MONITOR","SWITCH","SERVER","OTHER"];
@@ -24,6 +26,7 @@ export default function DevicesPage({user}){
  const [labId,setLabId]=useState(workspace.activeLabId||"");
  const [form,setForm]=useState(emptyForm);
  const [showCreate,setShowCreate]=useState(false);
+ const [mode,setMode]=useState("directory");
  const [selectedDeviceId,setSelectedDeviceId]=useState("");
  const [observationDeviceId,setObservationDeviceId]=useState("");
  const [latestObservation,setLatestObservation]=useState(null);
@@ -96,6 +99,7 @@ export default function DevicesPage({user}){
   if(!item.credential_id){setError("Link an active same-device SSH_PASSWORD credential before collecting observations.");return;}
   if(item.capabilities?.supports_ssh===false){setError("This device is declared as not supporting SSH.");return;}
   setObservationDeviceId(item.device_id);
+  setMode("observations");
   try{
    const result=await mutation.run(()=>api.captureDeviceObservation(item.device_id));
    setLatestObservation(result);
@@ -116,7 +120,12 @@ export default function DevicesPage({user}){
  if(projects.error&&!projects.data)return <ErrorState error={projects.error} onRetry={projects.reload}/>;
  return <div className="page-stack">
   <div className="module-intro"><div className="module-intro-icon"><RouterIcon/></div><div><strong>Managed device inventory</strong><p>Devices are owned by a Project and Lab. Secrets remain in the OS credential vault; the database stores only an opaque credential reference.</p></div></div>
-  <Section title="Inventory scope" subtitle="Select the Project and optionally narrow the list to one Lab." actions={canManage?<Button size="sm" onClick={()=>{setForm({...emptyForm(),lab_id:labId});setShowCreate(value=>!value);}}>{showCreate?"Close":"Register device"}</Button>:null}>
+  <OperationModeBar activeMode={mode} onModeChange={setMode} label="Device inventory modes" modes={[
+   {id:"directory",label:"Inventory Directory",description:"Active devices & actions",icon:RouterLucide,badge:(devices.data?.items||[]).length},
+   ...(canManage?[{id:"credentials",label:"Vault Linking",description:"Bind opaque credential IDs",icon:KeyRound}]:[]),
+   ...(canRead?[{id:"observations",label:"Interface Observations",description:"Read-only SSH counters",icon:Activity}]:[]),
+  ]}/>
+  <Section title="Inventory scope" subtitle="Select the Project and optionally narrow the list to one Lab." actions={canManage?<Button size="sm" onClick={()=>{setForm({...emptyForm(),lab_id:labId});setShowCreate(value=>!value);setMode("directory");}}><Plus size={14}/>{showCreate?"Close":"Register device"}</Button>:null}>
    <div className="form-grid">
     <Field label="Project"><select value={projectId} onChange={event=>{const value=event.target.value;setProjectId(value);workspace.selectProject(value);setLabId("");setShowCreate(false);}}><option value="">Select Project</option>{projectItems.map(item=><option key={item.project_id} value={item.project_id}>{item.name} · {item.slug}</option>)}</select></Field>
     <Field label="Lab filter"><select value={labId} onChange={event=>{setLabId(event.target.value);setObservationDeviceId("");setLatestObservation(null);workspace.selectLab(event.target.value);}} disabled={!projectId||labs.loading}><option value="">All Labs</option>{labItems.map(item=><option key={item.lab_id} value={item.lab_id}>{item.name}</option>)}</select></Field>
@@ -126,7 +135,7 @@ export default function DevicesPage({user}){
   </Section>
   {notice?<InlineNotice tone="success">{notice}</InlineNotice>:null}
   {error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
-  {showCreate&&canManage?<Section title="Register device" subtitle="This creates an inventory record only. It does not connect to the device or change its configuration.">
+  {mode==="directory"&&showCreate&&canManage?<Section title="Register device" subtitle="This creates an inventory record only. It does not connect to the device or change its configuration.">
    <form className="form-grid" onSubmit={createDevice}>
     <Field label="Lab" required><select value={form.lab_id} onChange={event=>setForm({...form,lab_id:event.target.value})} required><option value="">Select active Lab</option>{labItems.map(item=><option key={item.lab_id} value={item.lab_id}>{item.name} · {item.lab_id.slice(0,8)}</option>)}</select></Field>
     <Field label="Device key" required hint="Stable, unique key within this Lab."><input value={form.device_key} onChange={event=>setForm({...form,device_key:event.target.value})} maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,63}" required/></Field>
@@ -143,7 +152,7 @@ export default function DevicesPage({user}){
    </form>
    {!labItems.length?<InlineNotice tone="warning">Create an active Lab before registering devices.</InlineNotice>:null}
   </Section>:null}
-  <Section title="Devices" subtitle={devices.data?.items?.length+" active record(s) in the selected scope"}>
+  {mode==="directory"?<Section title="Devices" subtitle={devices.data?.items?.length+" active record(s) in the selected scope"}>
    {devices.loading?<LoadingState label="Loading devices…"/>:devices.error?<ErrorState error={devices.error} onRetry={devices.reload}/>:null}
    <DataTable caption="Managed device inventory" rows={devices.data?.items||[]} rowKey={item=>item.device_id} columns={[
     {key:"name",label:"Device",render:item=><div className="run-table-identity"><strong>{item.name}</strong><span className="muted mono">{item.device_key}</span></div>},
@@ -154,14 +163,14 @@ export default function DevicesPage({user}){
     {key:"device_id",label:"Device ID",render:item=><code title={item.device_id}>{item.device_id}</code>},
     {key:"credential_id",label:"Vault reference",render:item=>item.credential_id?<code title={item.credential_id}>{item.credential_id}</code>:"Not linked"},
     {key:"actions",label:"Actions",render:item=><div className="button-row">
-     {canRead?<Button size="sm" variant="ghost" onClick={()=>{setObservationDeviceId(item.device_id);setLatestObservation(null);}}>History</Button>:null}
+     {canRead?<Button size="sm" variant="ghost" onClick={()=>{setObservationDeviceId(item.device_id);setLatestObservation(null);setMode("observations");}}>History</Button>:null}
      {canOperate?<Button size="sm" variant="outline" disabled={mutation.loading||!item.credential_id||item.capabilities?.supports_ssh===false} title={!item.credential_id?"Link an active same-device SSH_PASSWORD credential first":"Collect read-only network interface counters"} onClick={()=>captureObservation(item)}>Observe</Button>:null}
      {canManage?<Button size="sm" variant="ghost" disabled={mutation.loading} onClick={()=>archiveDevice(item)}>Archive</Button>:null}
      {!canRead&&!canOperate&&!canManage?"—":null}
     </div>}
    ]} emptyTitle="No devices in this scope" emptyMessage="Register the first device or choose another Lab."/>
-  </Section>
-  {canRead&&observationDeviceId?<Section title="Network interface observations" subtitle="Read-only Linux RX/TX counters collected through host-key-verified SSH. Snapshots are immutable and SHA-256 verified." actions={<Button size="sm" variant="outline" onClick={()=>observationHistory.reload()}>Refresh history</Button>}>
+  </Section>:null}
+  {mode==="observations"&&canRead?(observationDeviceId?<Section title="Network interface observations" subtitle="Read-only Linux RX/TX counters collected through host-key-verified SSH. Snapshots are immutable and SHA-256 verified." actions={<Button size="sm" variant="outline" onClick={()=>observationHistory.reload()}>Refresh history</Button>}>
    {observationHistory.loading?<LoadingState label="Loading device observation history…"/>:null}
    {observationHistory.error?<InlineNotice tone="danger">{observationHistory.error.message}</InlineNotice>:null}
    {latestObservation?.device_id===observationDeviceId?<div className="environment-summary"><strong>Latest capture</strong><span>{new Date(latestObservation.captured_at).toLocaleString()}</span><code>{latestObservation.payload_sha256}</code></div>:null}
@@ -179,8 +188,8 @@ export default function DevicesPage({user}){
     {key:"captured_at",label:"Captured",render:item=>new Date(item.captured_at).toLocaleString()}
    ]} emptyTitle="No counter samples" emptyMessage="The source has not returned any validated interface counters."/>
    <InlineNotice tone="info">Counters are source-observed values. Rates require at least two time-separated samples and are not inferred from a single snapshot. Virtual interface counters are not physical RF certification.</InlineNotice>
-  </Section>:null}
-  {canManage?<Section title="Link an OS-vault credential" subtitle="Create a device-bound credential in Credentials first, using the exact Device ID above. Then link its opaque credential ID here.">
+  </Section>:<EmptyState title="Select a device to inspect" message="Click History or Observe on any device in the Inventory Directory."/>):null}
+  {mode==="credentials"&&canManage?<Section title="Link an OS-vault credential" subtitle="Create a device-bound credential in Credentials first, using the exact Device ID above. Then link its opaque credential ID here.">
    <form className="form-grid" onSubmit={linkCredential}>
     <Field label="Device"><select value={selectedDeviceId} onChange={event=>setSelectedDeviceId(event.target.value)} required><option value="">Select device</option>{(devices.data?.items||[]).map(item=><option key={item.device_id} value={item.device_id}>{item.name} · {item.device_id.slice(0,12)}</option>)}</select></Field>
     <Field label="Credential ID" required><input value={credentialReference} onChange={event=>setCredentialReference(event.target.value)} maxLength={128} placeholder="Opaque OS-vault credential ID" required/></Field>

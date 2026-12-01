@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useState} from "react";
-import {FileCode2,Network,RefreshCw,ShieldCheck,UploadCloud} from "lucide-react";
+import {Cpu,FileCode2,Network,RefreshCw,ShieldCheck,Terminal,UploadCloud} from "lucide-react";
 import {api} from "@/api";
+import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
 import {useWorkspace} from "@/components/workspace-context";
 import {useAsyncLoader} from "@/hooks";
 import {canPerform} from "@/permissions";
@@ -86,6 +87,7 @@ export default function NetworkIntentPage({user}) {
  const [logicalNodeId,setLogicalNodeId]=useState("");
  const [targetDeviceId,setTargetDeviceId]=useState("");
  const [busyAction,setBusyAction]=useState("");
+ const [intentMode,setIntentMode]=useState("authoring");
 
  const profileRows=profiles.data?.items||[];
  const topologyRows=topologyProfiles.data?.items||[];
@@ -405,6 +407,27 @@ export default function NetworkIntentPage({user}) {
   {notice?<InlineNotice tone="success">{notice}</InlineNotice>:null}
   {error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
 
+  <HierarchicalSteps
+   activeStep={intentMode==="ansible"?4:intentMode==="compile"?3:selectedRevision?2:1}
+   steps={[
+    {id:"scope",label:"Select scope & profile",detail:selectedProfile?selectedProfile.name:"Unbound",complete:Boolean(profileId&&topologyRevisionId),onClick:()=>setIntentMode("authoring")},
+    {id:"author",label:"Edit canonical intent",detail:selectedRevision?"Rev #"+selectedRevision.revision_number:"Draft JSON",complete:Boolean(selectedRevision),onClick:()=>setIntentMode("authoring")},
+    {id:"compile",label:"Publish & compile",detail:compilation?.status||selectedRevision?.status||"Pending",complete:selectedRevision?.status==="PUBLISHED",onClick:()=>setIntentMode("compile")},
+    {id:"ansible",label:"Ansible plan & execute",detail:selectedAnsiblePlan?.status||"Optional",complete:selectedAnsiblePlan?.status==="EXECUTED",onClick:()=>setIntentMode("ansible")},
+   ]}
+  />
+  <OperationModeBar
+   label="Network Intent operation mode"
+   activeMode={intentMode}
+   onModeChange={setIntentMode}
+   modes={[
+    {id:"authoring",label:"Authoring & Bindings",description:"Profile scope, node bindings & canonical JSON",icon:Network,badge:selectedProfile?"Rev #"+(selectedRevision?.revision_number||"new"):null},
+    {id:"compile",label:"Compile & Capabilities",description:"Revision history, vendor preview & adapter reports",icon:Cpu,badge:revisionRows.length||null},
+    {id:"ansible",label:"Ansible Automation",description:"Hash-pinned playbook review & execution",icon:Terminal,badge:ansiblePlanRows.length||null},
+   ]}
+  />
+
+  {intentMode==="authoring"?<>
   <Section title="Intent profile scope" subtitle="Every Network Intent profile inherits the Project/Lab scope of its selected canonical topology profile.">
    {topologyProfiles.loading&&!topologyProfiles.data?<LoadingState label="Loading canonical topology profiles…"/>:null}
    {topologyProfiles.error?<ErrorState error={topologyProfiles.error} onRetry={topologyProfiles.reload}/>:null}
@@ -487,7 +510,8 @@ export default function NetworkIntentPage({user}) {
     <div className="form-actions">
      <Button type="button" variant="outline" loading={busyAction==="validate"} disabled={!projectId||!topologyRevisionId} onClick={validateIntent}><ShieldCheck size={14}/>Validate intent</Button>
      {canManage?<Button type="button" loading={busyAction==="save-revision"} disabled={!profileId||!topologyRevisionId} onClick={saveDraft}><UploadCloud size={14}/>Save DRAFT revision</Button>:null}
-     {canPublish&&selectedRevision?.status==="DRAFT"?<Button type="button" loading={busyAction==="publish"} onClick={publishRevision}>Publish revision</Button>:null}\n     {canManage&&selectedRevision?.status==="PUBLISHED"?<Button type="button" variant="outline" loading={busyAction==="compile"} onClick={compileRevision}><FileCode2 size={14}/>Compile vendor preview</Button>:null}
+     {canPublish&&selectedRevision?.status==="DRAFT"?<Button type="button" loading={busyAction==="publish"} onClick={publishRevision}>Publish revision</Button>:null}
+     {canManage&&selectedRevision?.status==="PUBLISHED"?<Button type="button" variant="outline" loading={busyAction==="compile"} onClick={async()=>{await compileRevision();setIntentMode("compile");}}><FileCode2 size={14}/>Compile vendor preview</Button>:null}
      {canManage&&selectedRevision?.status==="PUBLISHED"?<Button type="button" variant="outline" loading={busyAction==="rollback"} onClick={rollbackRevision}>Create rollback draft</Button>:null}
     </div>
    </div>
@@ -502,7 +526,9 @@ export default function NetworkIntentPage({user}) {
     {diagnostics.length?<ul className="network-intent-diagnostics">{diagnostics.map((item,index)=><li key={item.code+"-"+index}><strong>{item.code}</strong> · {item.message}</li>)}</ul>:<p className="table-secondary">No blocking diagnostics.</p>}
    </div>:null}
   </Section>
+  </>:null}
 
+  {intentMode==="compile"?<>
   <Section title="Revision history" subtitle="Published intent revisions are immutable. Rollback creates a new DRAFT revision rather than rewriting history." actions={<Button size="sm" variant="outline" onClick={()=>revisions.reload()} disabled={!profileId}><RefreshCw size={14}/>Refresh</Button>}>
    {!profileId?<EmptyState title="Select or create a profile" message="Choose a Network Intent profile to inspect its revision history."/>:revisions.loading&&!revisions.data?<LoadingState label="Loading Network Intent revisions…"/>:revisions.error?<ErrorState error={revisions.error} onRetry={revisions.reload}/>:<DataTable caption="Network Intent revision history" rows={revisionRows} rowKey={item=>item.revision_id} columns={[
     {key:"revision_number",label:"Revision",render:item=><strong>#{item.revision_number}</strong>},
@@ -534,7 +560,9 @@ export default function NetworkIntentPage({user}) {
     {compilation.orphaned_baseline_files?.length?<p className="table-secondary">Baseline-only files were not deleted: {compilation.orphaned_baseline_files.join(", ")}</p>:null}
    </div>:<p className="muted">No compilation preview has been generated for this selected revision.</p>}
   </Section>
+  </>:null}
 
+  {intentMode==="ansible"?<>
   <Section title="Ansible automation" subtitle="Generate a target-scoped playbook from the published P09 compiler artifacts. Preview and approval are separate; execution may change live configuration and must be explicitly approved.">
    {!canAutomationRead?<InlineNotice tone="warning">Ansible plan history requires network_automation.read permission.</InlineNotice>:null}
    {canAutomationRead?<div className="form-grid">
@@ -614,7 +642,9 @@ export default function NetworkIntentPage({user}) {
    </div>:null}
    <p className="muted">Qualified execution transports: Linux/FRR over SSH, Cisco IOS/IOS-XE and Arista EOS over network_cli, plus Juniper Junos over network_cli with the pinned juniper.device collection. PAN-OS remains compiler-only. Configuration mode changes live Device state and requires independent approval; read-only mode is limited to three fixed operation IDs and cannot apply configuration. Linux execution requires non-interactive sudo privileges. The first run must trust the Device SSH host key in the operator's known_hosts file.</p>
   </Section>
+  </>:null}
 
+  {intentMode==="compile"?<>
   <Section title="Registered vendor compilers" subtitle="Compiler availability is advertised independently of topology emulator providers. Software versions are gated by the registered tested range; device changes are not performed here.">
    {compilerAdapters.loading&&!compilerAdapters.data?<LoadingState label="Loading registered compilers…"/>:null}
    {compilerAdapters.error?<ErrorState error={compilerAdapters.error} onRetry={compilerAdapters.reload}/>:null}
@@ -633,5 +663,6 @@ export default function NetworkIntentPage({user}) {
    {targetDeviceId&&capabilityReports.error?<ErrorState error={capabilityReports.error} onRetry={capabilityReports.reload}/>:null}
    {targetDeviceId&&!capabilityReports.loading&&!capabilityReports.error?<DataTable caption="Device capability observations" rows={latestCapabilityReports} rowKey={item=>item.report_id} columns={reportColumns} emptyTitle="No observed capability reports" emptyMessage="The selected Device has not yet been inspected by a capability-aware provider or device discovery adapter."/>:null}
   </Section>
+  </>:null}
  </div>;
 }

@@ -557,3 +557,108 @@ def test_retry_preserves_source_project_and_lab_context(tmp_path, monkeypatch):
             "NETREGRESS_PROJECT_ID": project.project_id,
         },
     }
+
+
+def test_users_cannot_modify_own_role_status_membership_or_assigned_role_permissions(tmp_path):
+    app, owner, owner_csrf = _owner_client(tmp_path)
+    owner_headers = {"X-CSRF-Token": owner_csrf}
+
+    # Create a second Global Admin to test non-last-owner self-modification guards.
+    invited = owner.post(
+        "/api/v1/identity/invitations",
+        headers=owner_headers,
+        json={
+            "username": "second-admin",
+            "email": "second-admin@example.test",
+            "display_name": "Second Admin",
+            "global_role_id": "global_admin",
+        },
+    )
+    assert invited.status_code == 201
+    token = invited.get_json()["data"]["invitation_token"]
+    assert app.test_client().post(
+        "/api/v1/auth/invitations/accept",
+        json={"token": token, "password": "admin-password-2026!"},
+    ).status_code == 200
+
+    org_id = owner.post(
+        "/api/v1/workspace/organizations",
+        headers=owner_headers,
+        json={"slug": "self-guard-org", "name": "Self Guard Org"},
+    ).get_json()["data"]["organization_id"]
+    project_id = owner.post(
+        "/api/v1/workspace/projects",
+        headers=owner_headers,
+        json={"organization_id": org_id, "slug": "self-guard-proj", "name": "Self Guard Proj"},
+    ).get_json()["data"]["project_id"]
+
+    # Create a custom Global role and assign it to second-admin so we can verify
+    # an admin cannot edit permissions of a role currently assigned to themselves.
+    custom_global = owner.post(
+        "/api/v1/identity/roles",
+        headers=owner_headers,
+        json={"name": "Custom Admin Guard", "scope_type": "GLOBAL", "description": "Custom admin"},
+    ).get_json()["data"]
+    assert owner.put(
+        f"/api/v1/identity/roles/{custom_global['role_id']}/permissions",
+        headers=owner_headers,
+        json={"permissions": [
+            "workspace.read", "projects.read", "members.manage",
+            "users.read", "users.manage", "roles.read", "roles.manage",
+        ]},
+    ).status_code == 200
+    assert owner.put(
+        "/api/v1/identity/users/second-admin/role",
+        headers=owner_headers,
+        json={"role_id": custom_global["role_id"]},
+    ).status_code == 200
+    assert owner.post(
+        f"/api/v1/workspace/projects/{project_id}/members",
+        headers=owner_headers,
+        json={"username": "second-admin", "role_id": "project_admin"},
+    ).status_code == 201
+
+    admin_client = app.test_client()
+    admin_login = admin_client.post(
+        "/api/v1/auth/login",
+        json={"username": "second-admin", "password": "admin-password-2026!"},
+    )
+    assert admin_login.status_code == 200
+    admin_headers = {"X-CSRF-Token": admin_login.get_json()["data"]["csrf_token"]}
+
+    assert admin_client.put(
+        "/api/v1/identity/users/second-admin/role",
+        headers=admin_headers,
+        json={"role_id": "global_viewer"},
+    ).status_code == 403
+    assert admin_client.patch(
+        "/api/v1/identity/users/second-admin",
+        headers=admin_headers,
+        json={"status": "SUSPENDED"},
+    ).status_code == 403
+    assert admin_client.put(
+        f"/api/v1/identity/projects/{project_id}/users/second-admin/role",
+        headers=admin_headers,
+        json={"role_id": "project_viewer"},
+    ).status_code == 403
+    assert admin_client.delete(
+        f"/api/v1/workspace/projects/{project_id}/members/second-admin",
+        headers=admin_headers,
+    ).status_code == 403
+    assert admin_client.put(
+        f"/api/v1/identity/roles/{custom_global['role_id']}/permissions",
+        headers=admin_headers,
+        json={"permissions": ["workspace.read"]},
+    ).status_code == 403
+
+    # Project-scoped custom role must not accept Global-only administrative permissions.
+    custom_project = owner.post(
+        "/api/v1/identity/roles",
+        headers=owner_headers,
+        json={"name": "Invalid Project Scope", "scope_type": "PROJECT", "description": "Test"},
+    ).get_json()["data"]
+    assert owner.put(
+        f"/api/v1/identity/roles/{custom_project['role_id']}/permissions",
+        headers=owner_headers,
+        json={"permissions": ["workspace.read", "system.manage"]},
+    ).status_code == 403

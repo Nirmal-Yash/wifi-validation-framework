@@ -98,4 +98,16 @@ describe("shared application shell",()=>{
   expect(await screen.findByRole("status",{name:"GNS3 · bound · health unknown"})).toBeTruthy();
   expect(screen.queryByText(/connected/i)).toBeNull();
  });
+
+ it("renders distinct desktop and mobile sidebar toggle triggers with full organization copy in workspace card",async()=>{
+  renderShell(<AppShell user={{username:"owner",role:"OWNER",permissions:["workspace.read"]}} routeName="topologies" onLogout={vi.fn()}>
+   <h2>Studio content</h2>
+  </AppShell>);
+  const toggles=screen.getAllByRole("button",{name:"Collapse sidebar"});
+  expect(toggles).toHaveLength(2);
+  expect(toggles.filter(btn=>btn.className.includes("sidebar-trigger--desktop"))).toHaveLength(1);
+  expect(toggles.filter(btn=>btn.className.includes("sidebar-trigger--mobile"))).toHaveLength(1);
+  await waitFor(()=>expect(document.querySelector(".workspace-card")?.textContent).toContain("Organization A"));
+  expect(document.querySelector(".content-body--studio")).toBeTruthy();
+ });
 });

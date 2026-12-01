@@ -1,5 +1,7 @@
 import React,{useState} from "react";
+import {Award,Cpu,HardDriveDownload,RefreshCw,ShieldAlert,UploadCloud} from "lucide-react";
 import {api} from "../api";
+import {OperationModeBar} from "@/components/operation-mode";
 import {useAsyncLoader,useMutation} from "../hooks";
 import {formatBytes,formatDate} from "../utils";
 import {canAdmin} from "../permissions";
@@ -58,6 +60,7 @@ export function ReadinessPage(){
 }
 export function BaselinesPage(){
  const loader=useAsyncLoader(()=>api.baselines(),[]),mutation=useMutation();
+ const[baselineMode,setBaselineMode]=useState("active");
  const[confirm,setConfirm]=useState(false);
  const[form,setForm]=useState({run_id:"",name:"Golden",device_scope:"",firmware_major_scope:"",test_suite_version:"",lab_class:""});
  const promote=event=>{event.preventDefault();setConfirm(true);};
@@ -69,17 +72,26 @@ export function BaselinesPage(){
  if(loader.error&&!loader.data)return<ErrorState error={loader.error} onRetry={loader.reload}/>;
  return<div className="page-stack"><div className="page-actions-row"><span className="context-caption">Owner/Admin permission required · API authorization remains authoritative</span></div>
   {mutation.error?<InlineNotice tone="danger">{mutation.error.message}</InlineNotice>:mutation.success?<InlineNotice tone="success">Baseline promoted successfully.</InlineNotice>:null}
-  <Section title="Promote a Run"><form className="filter-grid" onSubmit={promote}>
+  <OperationModeBar
+   label="Baseline operation mode"
+   activeMode={baselineMode}
+   onModeChange={setBaselineMode}
+   modes={[
+    {id:"active",label:"Active Baselines",description:"Current baseline references per scope",icon:Award,badge:(loader.data?.items||[]).length},
+    {id:"promote",label:"Promote Run",description:"Promote a verified Run to golden baseline",icon:UploadCloud},
+   ]}
+  />
+  {baselineMode==="promote"?<Section title="Promote a Run"><form className="filter-grid" onSubmit={promote}>
    {Object.entries({run_id:"Run ID",name:"Name",device_scope:"Device scope",firmware_major_scope:"Firmware major scope",test_suite_version:"Test suite version",lab_class:"Lab class"}).map(([key,label])=><Field label={label} key={key}><input value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})} required={key==="run_id"||key==="name"}/></Field>)}<div className="filter-actions"><Button type="submit" loading={mutation.loading}>Promote baseline</Button></div>
-  </form></Section>
-  <Section title="Active baselines"><DataTable rows={loader.data?.items||[]} rowKey={row=>row.baseline_id} columns={[
+  </form></Section>:null}
+  {baselineMode==="active"?<Section title="Active baselines"><DataTable rows={loader.data?.items||[]} rowKey={row=>row.baseline_id} columns={[
    {key:"name",label:"Name"},{key:"baseline_id",label:"Baseline ID",render:row=><span className="mono">{row.baseline_id}</span>},{key:"baseline_run_id",label:"Run"},{key:"status",label:"Status",render:row=><StatusBadge value={row.status}/>},{key:"device_scope",label:"Device scope"},{key:"firmware_major_scope",label:"Firmware scope"},{key:"test_suite_version",label:"Suite"},{key:"lab_class",label:"Lab class"}
-  ]} emptyTitle="No active baselines" emptyMessage="No baseline has been promoted yet."/></Section>
+  ]} emptyTitle="No active baselines" emptyMessage="No baseline has been promoted yet."/></Section>:null}
   <ConfirmDialog open={confirm} title="Promote this Run as a baseline?" message="Baseline promotion changes the reference used by future regression and release comparisons. Verify the Run ID, scope and test-suite context before proceeding." confirmLabel="Promote baseline" loading={mutation.loading} onCancel={()=>setConfirm(false)} onConfirm={executePromote}/>
  </div>;
 }
 export function OperationsPage({user}){
- const mutation=useMutation(),[confirm,setConfirm]=useState(null),[firmware,setFirmware]=useState({run_id:"",device_id:"",image_path:"",version:"",reason:"",compatible_models:"",expected_sha256:"",signature_path:""}),[rollback,setRollback]=useState({device_id:"",run_id:"",expected_version:"",reason:""}),[waiver,setWaiver]=useState({scope:"RELEASE",target_id:"",issue_code:"",reason:"",expires_at:""});
+ const mutation=useMutation(),[opsMode,setOpsMode]=useState("firmware"),[confirm,setConfirm]=useState(null),[firmware,setFirmware]=useState({run_id:"",device_id:"",image_path:"",version:"",reason:"",compatible_models:"",expected_sha256:"",signature_path:""}),[rollback,setRollback]=useState({device_id:"",run_id:"",expected_version:"",reason:""}),[waiver,setWaiver]=useState({scope:"RELEASE",target_id:"",issue_code:"",reason:"",expires_at:""});
  const administrator=canAdmin(user);
  const waiverLoader=useAsyncLoader(()=>administrator?api.waivers():Promise.resolve({items:[]}),[administrator],{enabled:administrator});
  const syncQueueLoader=useAsyncLoader(()=>administrator?api.syncQueue(50):Promise.resolve({summary:{},items:[]}),[administrator],{enabled:administrator,refreshMs:30000});
@@ -100,13 +112,27 @@ export function OperationsPage({user}){
  };
  return<div className="page-stack"><div className="page-actions-row"><span className="context-caption">State-changing controls · API-enforced authorization and audit</span><span className="role-chip">{user.role}</span></div>
   {mutation.error?<InlineNotice tone="danger">{mutation.error.message}</InlineNotice>:mutation.success?<InlineNotice tone="success">The requested operation was accepted by the Runner.</InlineNotice>:null}
+  <OperationModeBar
+   label="Operations control mode"
+   activeMode={opsMode}
+   onModeChange={setOpsMode}
+   modes={[
+    {id:"firmware",label:"Firmware & Rollback",description:"Validated image flash & explicit rollback",icon:Cpu},
+    {id:"waivers",label:"Release Waivers",description:"Scoped, time-limited release governance overrides",icon:ShieldAlert,badge:administrator?(waiverLoader.data?.items||[]).length:null,disabled:!administrator},
+    {id:"sync",label:"Offline Sync Queue",description:"Outbound Runner sync envelopes",icon:RefreshCw,badge:administrator?(syncQueueLoader.data?.items||[]).length:null,disabled:!administrator},
+   ]}
+  />
+  {opsMode==="firmware"?<>
   <Section title="Firmware operation" subtitle="Firmware images are confined and validated by the backend before flashing."><form className="form-grid" onSubmit={flash}>
    {Object.entries({run_id:"Run ID",device_id:"Device ID",image_path:"Image path",version:"Version",compatible_models:"Compatible models",expected_sha256:"Expected SHA-256",signature_path:"Signature path",reason:"Authorization reason"}).map(([key,label])=><Field label={label} key={key}><input value={firmware[key]} onChange={e=>update(setFirmware,firmware,key,e.target.value)} required={["run_id","device_id","image_path","version","reason"].includes(key)} /></Field>)}<div className="form-actions"><Button type="submit" loading={mutation.loading}>Start firmware operation</Button></div>
   </form></Section>
   <Section title="Firmware rollback" subtitle="Rollback is explicit. It is never automatically triggered by this UI."><form className="form-grid compact" onSubmit={rollbackRun}><Field label="Device ID"><input value={rollback.device_id} onChange={e=>update(setRollback,rollback,"device_id",e.target.value)} required/></Field><Field label="Run ID"><input value={rollback.run_id} onChange={e=>update(setRollback,rollback,"run_id",e.target.value)} required/></Field><Field label="Expected restored firmware version"><input value={rollback.expected_version} onChange={e=>update(setRollback,rollback,"expected_version",e.target.value)} required placeholder="e.g. v1.0.0"/></Field><Field label="Authorization reason" required><textarea value={rollback.reason} onChange={e=>update(setRollback,rollback,"reason",e.target.value)} required minLength={8}/></Field><div className="form-actions"><Button type="submit" variant="danger" loading={mutation.loading}>Execute rollback</Button></div></form></Section>
-  {administrator?<Section title="Release waiver" subtitle="Owner/Admin only. Waivers should be narrowly scoped, justified and time-limited."><form className="form-grid" onSubmit={createWaiver}><Field label="Scope"><select value={waiver.scope} onChange={e=>update(setWaiver,waiver,"scope",e.target.value)}><option>TEST</option><option>RUN</option><option>REGRESSION</option><option>RELEASE</option></select></Field><Field label="Target ID"><input value={waiver.target_id} onChange={e=>update(setWaiver,waiver,"target_id",e.target.value)} required/></Field><Field label="Issue code"><input value={waiver.issue_code} onChange={e=>update(setWaiver,waiver,"issue_code",e.target.value)} required/></Field><Field label="Expires at"><input type="datetime-local" value={waiver.expires_at} onChange={e=>update(setWaiver,waiver,"expires_at",e.target.value)}/></Field><Field label="Reason"><textarea value={waiver.reason} onChange={e=>update(setWaiver,waiver,"reason",e.target.value)} required/></Field><div className="form-actions"><Button type="submit" loading={mutation.loading}>Create waiver</Button></div></form></Section>:null}
-  {administrator?<Section title="Offline synchronization queue" subtitle="Read-only Runner-local queue status. Local Runs remain authoritative until an outbound HTTPS acknowledgement is persisted."><div className="metric-summary-strip">{Object.entries(syncQueueLoader.data?.summary||{}).map(([state,count])=><span key={state}>{state.replaceAll("_"," ")}: <strong>{count}</strong></span>)}</div>{syncQueueLoader.loading?<InlineNotice>Loading local queue…</InlineNotice>:null}{syncQueueLoader.error?<InlineNotice tone="danger">{syncQueueLoader.error.message}</InlineNotice>:null}<DataTable caption="Recent offline sync envelopes" rows={syncQueueLoader.data?.items||[]} rowKey={item=>item.envelope_id} columns={[{key:"state",label:"State",render:item=><StatusBadge value={item.state}/>},{key:"run_id",label:"Run"},{key:"attempt_count",label:"Attempts"},{key:"next_attempt_at",label:"Next retry",render:item=>formatDate(item.next_attempt_at)},{key:"updated_at",label:"Updated",render:item=>formatDate(item.updated_at)},{key:"last_error",label:"Last error",render:item=>item.last_error||"—"}]} emptyTitle="No offline envelopes" emptyMessage="No terminal Run snapshots are queued for synchronization."/><InlineNotice tone="warning">Synchronization is operator-triggered and outbound-only. Configure NETREGRESS_SYNC_URL and NETREGRESS_SYNC_TOKEN, then run <code>python scripts/netregress_sync.py</code>. This view does not mutate Run results or upload raw evidence.</InlineNotice></Section>:null}
-  {administrator?<Section title="Active release waivers" subtitle="Only active, non-expired waiver records are listed."><DataTable caption="Active release waivers" rows={waiverLoader.data?.items||[]} rowKey={item=>item.waiver_id} columns={[{key:"scope",label:"Scope"},{key:"target_id",label:"Target"},{key:"issue_code",label:"Issue"},{key:"reason",label:"Reason"},{key:"created_by",label:"Created by"},{key:"expires_at",label:"Expires",render:item=>formatDate(item.expires_at)}]} emptyTitle="No active waivers" emptyMessage="No active waiver records are available."/></Section>:null}
+  </>:null}
+  {administrator&&opsMode==="waivers"?<>
+  <Section title="Release waiver" subtitle="Owner/Admin only. Waivers should be narrowly scoped, justified and time-limited."><form className="form-grid" onSubmit={createWaiver}><Field label="Scope"><select value={waiver.scope} onChange={e=>update(setWaiver,waiver,"scope",e.target.value)}><option>TEST</option><option>RUN</option><option>REGRESSION</option><option>RELEASE</option></select></Field><Field label="Target ID"><input value={waiver.target_id} onChange={e=>update(setWaiver,waiver,"target_id",e.target.value)} required/></Field><Field label="Issue code"><input value={waiver.issue_code} onChange={e=>update(setWaiver,waiver,"issue_code",e.target.value)} required/></Field><Field label="Expires at"><input type="datetime-local" value={waiver.expires_at} onChange={e=>update(setWaiver,waiver,"expires_at",e.target.value)}/></Field><Field label="Reason"><textarea value={waiver.reason} onChange={e=>update(setWaiver,waiver,"reason",e.target.value)} required/></Field><div className="form-actions"><Button type="submit" loading={mutation.loading}>Create waiver</Button></div></form></Section>
+  <Section title="Active release waivers" subtitle="Only active, non-expired waiver records are listed."><DataTable caption="Active release waivers" rows={waiverLoader.data?.items||[]} rowKey={item=>item.waiver_id} columns={[{key:"scope",label:"Scope"},{key:"target_id",label:"Target"},{key:"issue_code",label:"Issue"},{key:"reason",label:"Reason"},{key:"created_by",label:"Created by"},{key:"expires_at",label:"Expires",render:item=>formatDate(item.expires_at)}]} emptyTitle="No active waivers" emptyMessage="No active waiver records are available."/></Section>
+  </>:null}
+  {administrator&&opsMode==="sync"?<Section title="Offline synchronization queue" subtitle="Read-only Runner-local queue status. Local Runs remain authoritative until an outbound HTTPS acknowledgement is persisted."><div className="metric-summary-strip">{Object.entries(syncQueueLoader.data?.summary||{}).map(([state,count])=><span key={state}>{state.replaceAll("_"," ")}: <strong>{count}</strong></span>)}</div>{syncQueueLoader.loading?<InlineNotice>Loading local queue…</InlineNotice>:null}{syncQueueLoader.error?<InlineNotice tone="danger">{syncQueueLoader.error.message}</InlineNotice>:null}<DataTable caption="Recent offline sync envelopes" rows={syncQueueLoader.data?.items||[]} rowKey={item=>item.envelope_id} columns={[{key:"state",label:"State",render:item=><StatusBadge value={item.state}/>},{key:"run_id",label:"Run"},{key:"attempt_count",label:"Attempts"},{key:"next_attempt_at",label:"Next retry",render:item=>formatDate(item.next_attempt_at)},{key:"updated_at",label:"Updated",render:item=>formatDate(item.updated_at)},{key:"last_error",label:"Last error",render:item=>item.last_error||"—"}]} emptyTitle="No offline envelopes" emptyMessage="No terminal Run snapshots are queued for synchronization."/><InlineNotice tone="warning">Synchronization is operator-triggered and outbound-only. Configure NETREGRESS_SYNC_URL and NETREGRESS_SYNC_TOKEN, then run <code>python scripts/netregress_sync.py</code>. This view does not mutate Run results or upload raw evidence.</InlineNotice></Section>:null}
   <InlineNotice tone="warning">Firmware flash, rollback and release waivers change device state or release posture. The UI requires a second confirmation; the API independently enforces role, CSRF and idempotency controls.</InlineNotice>
   <ConfirmDialog open={Boolean(confirm)} title={confirm==="flash"?"Confirm firmware operation":confirm==="rollback"?"Confirm firmware rollback":"Confirm release waiver"} message={confirm==="flash"?"The Runner will validate the image path, digest, signature policy and device compatibility before the firmware operation. Proceed only with explicit authorization.":confirm==="rollback"?"Rollback changes the target device firmware. Confirm the device, Run and authorization reason before proceeding.":"This waiver changes release-governance state. Verify scope, issue code, expiry and justification."} confirmLabel={confirm==="flash"?"Start firmware operation":confirm==="rollback"?"Execute rollback":"Create waiver"} danger={confirm!=="waiver"} loading={mutation.loading} onCancel={()=>setConfirm(null)} onConfirm={executeConfirmed}/>
  </div>;

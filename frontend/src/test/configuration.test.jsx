@@ -65,11 +65,15 @@ describe("Configuration Profiles workspace",()=>{
  it("renders Configuration Profiles and its schema/profile workflows without crashing",async()=>{
   renderPage();
   expect(await screen.findByText("Versioned, schema-validated configuration")).toBeTruthy();
-  expect(await screen.findByText("Schema registry")).toBeTruthy();
-  expect(await screen.findByText("Create a profile")).toBeTruthy();
   expect(screen.getByLabelText("Selected profile")).toBeTruthy();
   expect(screen.getByLabelText("Configuration values (JSON)")).toBeTruthy();
-  expect(screen.getByText("Assignment and effective preview")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("tab",{name:"Schemas & Profiles"}));
+  expect(await screen.findByText("Schema registry")).toBeTruthy();
+  expect(screen.getByText("Create a profile")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("tab",{name:"Assign, Preview & Deploy"}));
+  expect(await screen.findByText("Assignment and effective preview")).toBeTruthy();
  });
 
  it("keeps the page visible and shows a recoverable error when profiles cannot load",async()=>{
@@ -77,11 +81,13 @@ describe("Configuration Profiles workspace",()=>{
   renderPage();
   expect(await screen.findByText("Versioned, schema-validated configuration")).toBeTruthy();
   expect(await screen.findByText("Configuration profile service unavailable")).toBeTruthy();
-  expect(screen.getByText("Schema registry")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab",{name:"Schemas & Profiles"}));
+  expect(await screen.findByText("Schema registry")).toBeTruthy();
  });
 
  it("shows schema validation feedback instead of failing during render or submit",async()=>{
   renderPage();
+  fireEvent.click(await screen.findByRole("tab",{name:"Schemas & Profiles"}));
   const schemaEditor=await screen.findByLabelText("Schema JSON");
   fireEvent.change(schemaEditor,{target:{value:"{"}});
   fireEvent.click(screen.getByRole("button",{name:"Register schema v1"}));

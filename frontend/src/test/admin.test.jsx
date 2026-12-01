@@ -125,22 +125,44 @@ describe("Workspace, Administration and Account Access pages",()=>{
   expect(await screen.findByText("Invitation token for bob")).toBeTruthy();
   expect(screen.getByText("invite-once-token")).toBeTruthy();
 
-  fireEvent.change(screen.getByLabelText("Role"),{target:{value:"project_custom"}});
+  fireEvent.click(screen.getByRole("tab",{name:"RBAC & Permissions"}));
+  fireEvent.change(await screen.findByLabelText("Role"),{target:{value:"project_custom"}});
   fireEvent.click(await screen.findByRole("button",{name:"Save permissions"}));
   await waitFor(()=>expect(api.setRolePermissions).toHaveBeenCalledWith("project_custom",{permissions:["workspace.read"]}));
 
-  window.confirm.mockReturnValueOnce(false);
   fireEvent.click(screen.getByRole("button",{name:"Delete role"}));
+  expect(await screen.findByText(/Delete custom role Lab Reviewer/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
   expect(api.deleteIdentityRole).not.toHaveBeenCalled();
 
-  window.confirm.mockReturnValueOnce(true);
   fireEvent.click(screen.getByRole("button",{name:"Delete role"}));
+  const deleteButtons=await screen.findAllByRole("button",{name:"Delete role"});
+  fireEvent.click(deleteButtons[deleteButtons.length-1]);
   await waitFor(()=>expect(api.deleteIdentityRole).toHaveBeenCalledWith("project_custom"));
 
+  fireEvent.click(screen.getByRole("tab",{name:"Posture & Audit"}));
   expect(await screen.findByText("Security posture and audit integrity")).toBeTruthy();
   expect(await screen.findByText("audit_chain_integrity")).toBeTruthy();
   fireEvent.click(screen.getByRole("button",{name:"Seal audit checkpoint"}));
   await waitFor(()=>expect(api.createSecurityAuditCheckpoint).toHaveBeenCalledTimes(1));
+ });
+
+ it("locks self-modification on the current account and on any role assigned to self",async()=>{
+  api.identityUsers.mockResolvedValue({items:[
+   {username:"owner",display_name:"Workspace Owner",email:"owner@example.org",global_role:"OWNER",global_role_id:"global_custom_self",status:"ACTIVE",created_at:"2026-11-30T10:00:00Z"},
+   {username:"alice",display_name:"Alice",email:"alice@example.org",global_role:"OPERATOR",global_role_id:"global_operator",status:"ACTIVE",created_at:"2026-11-30T10:00:00Z"},
+  ]});
+  api.identityRoles.mockResolvedValue({items:[
+   {role_id:"global_custom_self",name:"Owner Custom",scope_type:"GLOBAL",is_system:false,permissions:["workspace.read","runs.read"]},
+  ]});
+  renderWithQuery(<AdministrationPage user={ownerUser}/>);
+  expect(await screen.findByText("Current account · self-edit locked")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("tab",{name:"RBAC & Permissions"}));
+  fireEvent.change(await screen.findByLabelText("Role"),{target:{value:"global_custom_self"}});
+  expect(await screen.findByText("Assigned to self · locked")).toBeTruthy();
+  expect(screen.getByText("You cannot modify permissions on a role assigned to your own account.")).toBeTruthy();
+  expect(screen.queryByRole("button",{name:"Save permissions"})).toBeNull();
  });
 
  it("validates password confirmation before accepting an invitation",async()=>{

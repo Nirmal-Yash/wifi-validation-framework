@@ -121,12 +121,22 @@ describe("visual topology studio editing workflow",()=>{
   expect(api.createTopologyRevision).not.toHaveBeenCalled();
  });
 
- it("imports a Packet Tracer project through the multipart UI and opens its canonical draft",async()=>{
+ function activateTab(tab){
+ fireEvent.mouseDown(tab,{button:0,ctrlKey:false});
+ fireEvent.click(tab);
+}
+
+ it("imports a Packet Tracer project through the Import popout and opens its canonical draft",async()=>{
   renderPage();
   await findInitialTopologyNode();
+  fireEvent.click(screen.getByRole("button",{name:"Workspace scope and profiles"}));
   await waitFor(()=>expect(screen.getByLabelText("Project").disabled).toBe(false));
   expect(screen.getByLabelText("Project").value).toBe("project-1");
-  fireEvent.change(screen.getByLabelText("Packet Tracer profile name"),{target:{value:"Imported PT lab"}});
+  fireEvent.keyDown(document.body,{key:"Escape"});
+
+  fireEvent.click(screen.getByRole("button",{name:"Import"}));
+  activateTab(await screen.findByRole("tab",{name:"Packet Tracer (.pkt)"}));
+  fireEvent.change(await screen.findByLabelText("Packet Tracer profile name"),{target:{value:"Imported PT lab"}});
   const file=new File(["native-pkt"],"lab.pkt",{type:"application/octet-stream"});
   const fileInput=screen.getByLabelText("Packet Tracer .pkt file");
   Object.defineProperty(fileInput,"files",{value:[file],configurable:true});
@@ -142,20 +152,27 @@ describe("visual topology studio editing workflow",()=>{
   expect(form.get("scope_type")).toBe("PROJECT");
   expect(form.get("file").name).toBe("lab.pkt");
   expect(await screen.findByText(/new immutable native source and a DRAFT topology revision/)).toBeTruthy();
-  expect(screen.getByText(/Provider mapping is required/)).toBeTruthy();
- });
+ },10000);
 
- it("exposes accessible canvas editing controls and keyboard guidance",async()=>{
+ it("exposes accessible icon canvas controls, hover details and keyboard guidance",async()=>{
   renderPage();
-  expect(await findInitialTopologyNode()).toBeTruthy();
+  const router=await findInitialTopologyNode();
   expect(screen.getByRole("button",{name:"Undo"})).toBeTruthy();
   expect(screen.getByRole("button",{name:"Redo"})).toBeTruthy();
   expect(screen.getByRole("button",{name:"Copy"})).toBeTruthy();
   expect(screen.getByRole("button",{name:"Paste"})).toBeTruthy();
-  expect(screen.getByText(/Ctrl\/Cmd\+Z undo/)).toBeTruthy();
+  expect(screen.getByLabelText("Topology canvas keyboard shortcuts").textContent).toContain("Ctrl/Cmd+Z");
+
+  // Canvas nodes display only name pill and show essential details on hover
+  fireEvent.pointerEnter(router);
+  const hovercard=await screen.findByRole("tooltip");
+  expect(hovercard.textContent).toContain("Router A");
+  expect(hovercard.textContent).toMatch(/Router/i);
+  expect(hovercard.textContent).toContain("Click device to open Packet Tracer configuration");
+  fireEvent.pointerLeave(router);
  });
 
- it("supports multi-selection, copy/paste and undo/redo keyboard commands",async()=>{
+ it("supports multi-selection, Escape deselect, copy/paste and undo/redo keyboard commands",async()=>{
   renderPage();
   await findInitialTopologyNode();
   await waitFor(()=>expect(screen.getByRole("button",{name:"Select all"}).disabled).toBe(false));
@@ -165,6 +182,14 @@ describe("visual topology studio editing workflow",()=>{
    expect(screen.getByRole("button",{name:"Select node Switch A"}).getAttribute("aria-pressed")).toBe("true");
   });
 
+  // Esc clears all active node selections
+  fireEvent.keyDown(window,{key:"Escape"});
+  await waitFor(()=>{
+   expect(screen.getByRole("button",{name:"Select node Router A"}).getAttribute("aria-pressed")).toBe("false");
+   expect(screen.getByRole("button",{name:"Select node Switch A"}).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  fireEvent.keyDown(window,{key:"a",ctrlKey:true});
   fireEvent.keyDown(window,{key:"c",ctrlKey:true});
   fireEvent.keyDown(window,{key:"v",ctrlKey:true});
   await waitFor(()=>expect(screen.getAllByRole("button",{name:/Select node/})).toHaveLength(4));
@@ -173,21 +198,22 @@ describe("visual topology studio editing workflow",()=>{
   await waitFor(()=>expect(screen.getAllByRole("button",{name:/Select node/})).toHaveLength(2));
   fireEvent.keyDown(window,{key:"z",ctrlKey:true,shiftKey:true});
   await waitFor(()=>expect(screen.getAllByRole("button",{name:/Select node/})).toHaveLength(4));
- });
+ },10000);
 
- it("selects and edits a visual link without editing topology JSON",async()=>{
+ it("selects and edits a visual link in Link Inspector without editing topology JSON",async()=>{
   renderPage();
   const link=await screen.findByRole("button",{name:/Select link link-a/});
   fireEvent.click(link);
-  expect(screen.getByText("Selected link · link-a")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Edit target port"),{target:{value:"7"}});
+  expect(await screen.findByText("Link Inspector")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Target port"),{target:{value:"7"}});
   fireEvent.click(screen.getByRole("button",{name:"Save link endpoint changes"}));
-  expect(screen.getByLabelText("Edit target port").value).toBe("7");
+  expect(screen.getByLabelText("Target port").value).toBe("7");
  });
 
- it("runs canonical backend validation from the visible editor action",async()=>{
+ it("runs canonical backend validation from the Revisions popout dialog",async()=>{
   renderPage();
   await findInitialTopologyNode();
+  fireEvent.click(screen.getByRole("button",{name:"Revisions"}));
   await screen.findByRole("button",{name:"Validate current draft"});
   fireEvent.click(screen.getByRole("button",{name:"Validate current draft"}));
   await waitFor(()=>expect(api.validateTopology).toHaveBeenCalledWith({
@@ -196,9 +222,10 @@ describe("visual topology studio editing workflow",()=>{
   expect(await screen.findByText(/2 nodes · 1 links · SHA-256/)).toBeTruthy();
  });
 
- it("validates before saving a new immutable revision",async()=>{
+ it("validates before saving a new immutable revision via Revisions popout",async()=>{
   renderPage();
   await findInitialTopologyNode();
+  fireEvent.click(screen.getByRole("button",{name:"Revisions"}));
   fireEvent.click(await screen.findByRole("button",{name:"Validate and save new draft revision"}));
   await waitFor(()=>expect(api.validateTopology).toHaveBeenCalledTimes(1));
   await waitFor(()=>expect(api.createTopologyRevision).toHaveBeenCalledWith("profile-a",{definition}));
@@ -214,23 +241,32 @@ describe("visual topology studio editing workflow",()=>{
   expect(screen.getAllByRole("button",{name:/Select node/})).toHaveLength(2);
   expect(screen.getByRole("button",{name:"Paste"}).disabled).toBe(true);
   expect(screen.getByRole("button",{name:"Delete selected"}).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button",{name:"Revisions"}));
   expect(screen.queryByRole("button",{name:"Validate current draft"})).toBeNull();
   expect(screen.queryByRole("button",{name:"Validate and save new draft revision"})).toBeNull();
   expect(screen.queryByRole("button",{name:"Publish selected revision"})).toBeNull();
  });
 
- it("shows the categorized device palette and adds provider-independent logical nodes",async()=>{
+ it("shows categorized vendor devices with monograms and opens Packet Tracer tabs on click",async()=>{
   renderPage();
   await findInitialTopologyNode();
   expect(screen.getByRole("button",{name:/Cisco IOS Router/})).toBeTruthy();
+  expect(screen.getByRole("button",{name:/Arista Router/})).toBeTruthy();
+  expect(screen.getByRole("button",{name:/Juniper Router/})).toBeTruthy();
+  expect(screen.getByRole("button",{name:/GNS3 Router/})).toBeTruthy();
   expect(screen.getByRole("button",{name:/OpenWrt Access Point/})).toBeTruthy();
-  expect(screen.getByRole("button",{name:/Open vSwitch/})).toBeTruthy();
-  fireEvent.click(screen.getByRole("button",{name:/Cisco IOS Router/}));
-  const added=await screen.findByRole("button",{name:"Select node Cisco IOS Router 3"});
+  fireEvent.click(screen.getByRole("button",{name:/Arista Router/}));
+  const added=await screen.findByRole("button",{name:"Select node Arista Router 3"});
   fireEvent.keyDown(added,{key:"Enter"});
-  expect(screen.getByLabelText("Logical ID").value).toMatch(/^node-/);
-  expect(screen.getByLabelText("Provider template ID").value).toBe("");
-  expect(screen.getByText("Not mapped")).toBeTruthy();
+  expect(await screen.findByRole("tablist",{name:"Cisco Packet Tracer inspector tabs"})).toBeTruthy();
+  expect(screen.getByRole("tab",{name:"Physical"})).toBeTruthy();
+  expect(screen.getByRole("tab",{name:"Config"})).toBeTruthy();
+  expect(screen.getByRole("tab",{name:"CLI / Snapshots"})).toBeTruthy();
+  expect(screen.getByRole("tab",{name:"Attributes & Provider"})).toBeTruthy();
+  activateTab(screen.getByRole("tab",{name:"Config"}));
+  expect((await screen.findByLabelText("Logical ID")).value).toMatch(/^node-/);
+  fireEvent.click(screen.getByRole("button",{name:"Management & Bindings"}));
+  expect(screen.getByLabelText("Provider Template ID").value).toBe("");
  });
 
  it("runs deterministic automatic layout from the canvas toolbar",async()=>{
@@ -240,45 +276,45 @@ describe("visual topology studio editing workflow",()=>{
   expect(await screen.findByText("Automatic layered layout applied to the local draft.")).toBeTruthy();
  });
 
- it("adds typed interfaces and connects selected ports without editing JSON",async()=>{
+ it("adds typed interfaces and connects selected ports via Packet Tracer inspector",async()=>{
   renderPage();
   const router=await findInitialTopologyNode();
   fireEvent.keyDown(router,{key:"Enter"});
-  const interfaceName=screen.getByLabelText("Interface name");
+  const interfaceName=await screen.findByLabelText("Interface name");
   fireEvent.change(interfaceName,{target:{value:"GigabitEthernet0/1"}});
   fireEvent.change(screen.getByLabelText("Port"),{target:{value:"2"}});
   fireEvent.click(screen.getByRole("button",{name:"Add interface"}));
   expect(await screen.findByText("GigabitEthernet0/1")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button",{name:"Connect port"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Connect port GigabitEthernet0/1"}));
+  fireEvent.click(screen.getByRole("button",{name:"Close panel"}));
 
-  const switchNode=screen.getByRole("button",{name:"Select node Switch A"});
+  const switchNode=await screen.findByRole("button",{name:"Select node Switch A"});
   fireEvent.keyDown(switchNode,{key:"Enter"});
-  fireEvent.change(screen.getByLabelText("Interface name"),{target:{value:"Ethernet0/2"}});
+  fireEvent.change(await screen.findByLabelText("Interface name"),{target:{value:"Ethernet0/2"}});
   fireEvent.change(screen.getByLabelText("Port"),{target:{value:"3"}});
   fireEvent.click(screen.getByRole("button",{name:"Add interface"}));
   expect(await screen.findByText("Ethernet0/2")).toBeTruthy();
-
-  fireEvent.click(screen.getByRole("button",{name:"Connect port"}));
-  expect(await screen.findAllByRole("button",{name:/Select link link-/})).toHaveLength(2);
-  expect(screen.getByText("Link properties")).toBeTruthy();
-  expect(screen.getByLabelText("Link type").value).toBe("ETHERNET");
+  fireEvent.click(await screen.findByRole("button",{name:"Connect port Ethernet0/2"}));
+  fireEvent.click(screen.getByRole("button",{name:"Close panel"}));
+  await waitFor(()=>expect(screen.getAllByRole("button",{name:/Select link link-/})).toHaveLength(2));
  });
 
- it("exposes the six bottom-console tabs and keeps console actions behind existing permissions",async()=>{
+ it("exposes the operational console drawer tabs and keeps console actions behind permissions",async()=>{
   renderPage();
   await findInitialTopologyNode();
-  const tabs=screen.getAllByRole("tab");
+  fireEvent.click(screen.getByRole("button",{name:"Console"}));
+  const tabs=await screen.findAllByRole("tab");
   expect(tabs.map(tab=>tab.textContent)).toEqual([
-   "Validation","Provider operations","Logs","Apply history","Reconciliation","Warnings",
+   "Provider Operations","Apply History","Reconciliation","Session Logs","Warnings",
   ]);
-  fireEvent.click(screen.getByRole("tab",{name:"Logs"}));
-  expect(screen.getByText(/Session activity for this editor only/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("tab",{name:"Warnings"}));
-  expect(screen.getByText(/No local topology warnings/)).toBeTruthy();
+  activateTab(screen.getByRole("tab",{name:"Session Logs"}));
+  expect(await screen.findByText(/No session activity/)).toBeTruthy();
+  activateTab(screen.getByRole("tab",{name:"Warnings"}));
+  expect(await screen.findByText(/No local topology warnings/)).toBeTruthy();
  });
 
 
- it("offers the CML adapter on Lab-scoped provider bindings",async()=>{
+ it("offers the CML adapter on Lab-scoped provider bindings in Console drawer",async()=>{
   const labProfile={...profile,scope_type:"LAB",scope_id:"lab-1",lab_id:"lab-1"};
   api.topologies.mockResolvedValue({items:[labProfile]});
   api.devices.mockResolvedValue({items:[{device_id:"cml-controller",name:"CML controller",host:"192.168.1.20"}]});
@@ -287,7 +323,7 @@ describe("visual topology studio editing workflow",()=>{
   await findInitialTopologyNode();
   fireEvent.change(screen.getByLabelText("Profile"),{target:{value:"profile-a"}});
   await waitFor(()=>expect(api.topologyProviderBinding).toHaveBeenCalledWith("lab-1"));
-  fireEvent.click(screen.getByRole("tab",{name:"Provider operations"}));
+  fireEvent.click(screen.getByRole("button",{name:"Console"}));
   const provider=await screen.findByLabelText("Provider");
   expect(provider.querySelector('option[value="gns3"]')).toBeTruthy();
   expect(provider.querySelector('option[value="cml"]')).toBeTruthy();

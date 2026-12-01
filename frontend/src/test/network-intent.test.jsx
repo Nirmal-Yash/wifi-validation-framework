@@ -227,17 +227,18 @@ describe("Network Intent v1.0 page",()=>{
   await waitFor(()=>expect(api.createNetworkIntentRevision).toHaveBeenCalledTimes(1));
   fireEvent.click(screen.getByRole("button",{name:"Publish revision"}));
   await waitFor(()=>expect(api.publishNetworkIntentRevision).toHaveBeenCalledTimes(1));
-  expect(await screen.findByText("Linux + FRRouting")).toBeTruthy();
-  expect(screen.getAllByText("Arista EOS").length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole("button",{name:"Compile vendor preview"}));
   await waitFor(()=>expect(api.compileNetworkIntentRevision).toHaveBeenCalledWith("intent-profile-1","intent-revision-1"));
   expect(await screen.findByText(/Device application: not performed/)).toBeTruthy();
   expect(screen.getByText(/targets\/router-a-device-1\/running-config.txt/)).toBeTruthy();
+  expect(await screen.findByText("Linux + FRRouting")).toBeTruthy();
+  expect(screen.getAllByText("Arista EOS").length).toBeGreaterThan(0);
  });
 
  it("lists the selected Device's adapter-observed capability provenance",async()=>{
   await createProfile();
   fireEvent.change(screen.getByLabelText("Intent target Device"),{target:{value:"device-1"}});
+  fireEvent.click(screen.getByRole("tab",{name:"Compile & Capabilities"}));
   expect(await screen.findByText("Cisco IOS XE")).toBeTruthy();
   expect(screen.getByText(/gns3-capability-probe/)).toBeTruthy();
   expect(screen.getByText(/dddddddddddd/)).toBeTruthy();
@@ -258,7 +259,8 @@ describe("Network Intent v1.0 page",()=>{
   await waitFor(()=>expect(api.createNetworkIntentRevision).toHaveBeenCalledTimes(1));
   fireEvent.click(screen.getByRole("button",{name:"Publish revision"}));
   await waitFor(()=>expect(api.publishNetworkIntentRevision).toHaveBeenCalledTimes(1));
-  fireEvent.change(screen.getByLabelText("Ansible credential bindings JSON"),{
+  fireEvent.click(screen.getByRole("tab",{name:"Ansible Automation"}));
+  fireEvent.change(await screen.findByLabelText("Ansible credential bindings JSON"),{
    target:{value:JSON.stringify({"device-1":"credential-1"})},
   });
   fireEvent.click(screen.getByRole("button",{name:"Create Ansible plan preview"}));

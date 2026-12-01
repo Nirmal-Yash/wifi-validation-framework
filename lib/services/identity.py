@@ -42,6 +42,22 @@ class IdentityStore:
         "owner": "system.manage",
     }
     USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$")
+    _SYSTEM_ACTORS = frozenset({"bootstrap", "desktop-first-run", "legacy-import", "cli-owner-reset"})
+    _GLOBAL_ONLY_PERMISSIONS = frozenset({
+        "system.manage",
+        "users.manage",
+        "roles.manage",
+        "permissions.manage",
+        "organizations.manage",
+    })
+
+    @staticmethod
+    def _is_self_action(actor: str, username: str) -> bool:
+        clean_actor = str(actor or "").strip().lower()
+        clean_target = str(username or "").strip().lower()
+        if not clean_actor or clean_actor in IdentityStore._SYSTEM_ACTORS:
+            return False
+        return clean_actor == clean_target
 
     def __init__(self, database: SQLiteDatabase) -> None:
         self.database = database
@@ -576,6 +592,8 @@ class IdentityStore:
                 raise IdentityPolicyError("deactivated accounts cannot be reactivated")
             if status in {"SUSPENDED","DEACTIVATED"} and self._is_last_active_owner(connection,username):
                 raise IdentityPolicyError("the last active Global Owner cannot be suspended or deactivated")
+            if self._is_self_action(actor, username) and status != "ACTIVE":
+                raise IdentityPolicyError("users cannot suspend or deactivate their own account")
             connection.execute(
                 "UPDATE users SET status=?,updated_at=? WHERE username=?",
                 (status,now,username),
@@ -642,6 +660,12 @@ class IdentityStore:
                 if current and current["name"] == "OWNER" and role["name"] != "OWNER":
                     if self._is_last_active_owner(connection,username):
                         raise IdentityPolicyError("the last active Global Owner cannot be demoted")
+            if self._is_self_action(actor, username):
+                raise IdentityPolicyError(
+                    "users cannot modify their own Global role"
+                    if scope_type == "GLOBAL"
+                    else "users cannot modify their own Project role"
+                )
             connection.execute(
                 """INSERT INTO role_assignments(username,role_id,scope_type,scope_id,created_at,created_by)
                    VALUES(?,?,?,?,?,?)
@@ -737,6 +761,15 @@ class IdentityStore:
                 raise IdentityPolicyError("built-in roles are immutable; create a custom role instead")
             if role["scope_type"] == "GLOBAL" and "system.manage" in codes:
                 raise IdentityPolicyError("custom Global roles cannot grant protected system ownership")
+            if role["scope_type"] == "PROJECT" and any(code in self._GLOBAL_ONLY_PERMISSIONS for code in codes):
+                raise IdentityPolicyError("Project roles cannot grant Global-only administrative permissions")
+            if actor and actor not in self._SYSTEM_ACTORS:
+                self_assigned = connection.execute(
+                    "SELECT 1 FROM role_assignments WHERE username=? COLLATE NOCASE AND role_id=? LIMIT 1",
+                    (actor, role_id),
+                ).fetchone()
+                if self_assigned is not None:
+                    raise IdentityPolicyError("users cannot modify permissions of a role assigned to themselves")
             unknown = [
                 code for code in codes
                 if connection.execute("SELECT 1 FROM permissions WHERE code=?", (code,)).fetchone() is None
@@ -864,6 +897,8 @@ class IdentityStore:
                 ).fetchone()[0]
                 if int(owners) <= 1:
                     raise IdentityPolicyError("the last Project Owner cannot be demoted")
+            if self._is_self_action(actor, username):
+                raise IdentityPolicyError("users cannot modify their own Project role")
             connection.execute(
                 """UPDATE project_memberships SET role=?,created_at=?,created_by=?
                    WHERE username=? AND project_id=?""",

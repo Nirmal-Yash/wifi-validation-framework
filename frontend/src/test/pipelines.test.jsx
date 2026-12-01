@@ -110,6 +110,7 @@ describe("Pipelines orchestration workspace",()=>{
   expect(await screen.findByText("Durable workflow orchestration")).toBeTruthy();
   expect(await screen.findByText("End-to-end Wi-Fi validation ·")).toBeTruthy();
   expect(await screen.findByText("r1")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab",{name:"Executions & Recovery"}));
   expect(await screen.findByText("WIFI_LAB_PROVISION")).toBeTruthy();
   expect(screen.getByText(/scripts\/netregress_pipeline_worker\.py/)).toBeTruthy();
  });
@@ -121,6 +122,7 @@ describe("Pipelines orchestration workspace",()=>{
   expect(await screen.findByText("r1")).toBeTruthy();
   expect(screen.queryByRole("button",{name:"Edit / new revision"})).toBeNull();
   expect(screen.queryByRole("button",{name:"Create pipeline"})).toBeNull();
+  fireEvent.click(screen.getByRole("tab",{name:"Executions & Recovery"}));
   expect(screen.queryByRole("button",{name:"Queue published revision"})).toBeNull();
   expect(screen.queryByRole("button",{name:"Request cancel"})).toBeNull();
   expect(screen.queryByRole("button",{name:"Approve recovery"})).toBeNull();
@@ -139,7 +141,8 @@ describe("Pipelines orchestration workspace",()=>{
   window.confirm.mockReturnValueOnce(false);
   renderPage();
   expect(await screen.findByText("r1")).toBeTruthy();
-  const queueButton=screen.getByRole("button",{name:"Queue published revision"});
+  fireEvent.click(screen.getByRole("tab",{name:"Executions & Recovery"}));
+  const queueButton=await screen.findByRole("button",{name:"Queue published revision"});
   expect(queueButton.disabled).toBe(false);
   fireEvent.click(queueButton);
   expect(window.confirm).toHaveBeenCalledTimes(1);
@@ -158,6 +161,8 @@ describe("Pipelines orchestration workspace",()=>{
   api.pipelineExecutions.mockResolvedValue({items:[interrupted]});
   api.pipelineExecution.mockResolvedValue(interrupted);
   renderPage();
+  await screen.findByText("r1");
+  fireEvent.click(screen.getByRole("tab",{name:"Executions & Recovery"}));
   expect(await screen.findByText(/Inspect the actual provider\/device state before approving recovery/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button",{name:"Approve recovery"}));
   await waitFor(()=>expect(api.recoverPipelineExecution).toHaveBeenCalledWith("exec-01"));
@@ -166,11 +171,14 @@ describe("Pipelines orchestration workspace",()=>{
 
  it("supports visual workflow edge connections, cycle blocking, zoom and execution DAG overlay",async()=>{
   renderPage();
+  await screen.findByText("r1");
+  fireEvent.click(screen.getByRole("tab",{name:"Executions & Recovery"}));
   expect(await screen.findByText("Workflow execution graph")).toBeTruthy();
   expect(screen.getByRole("region",{name:"Pipeline execution graph"})).toBeTruthy();
   expect(screen.getByText("attempts 0/1")).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button",{name:"Edit / new revision"}));
+  fireEvent.click(screen.getByRole("tab",{name:"Workflow Designer"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Edit / new revision"}));
   const authorRegion=await screen.findByRole("region",{name:"Pipeline dependency graph"});
   expect(authorRegion).toBeTruthy();
 

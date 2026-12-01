@@ -1,5 +1,7 @@
 import React,{useEffect,useState} from "react";
+import {GitBranch,PlayCircle} from "lucide-react";
 import {api} from "@/api";
+import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
 import PipelineGraphEditor from "@/components/pipeline-graph-editor";
 import {validatePipelineGraph} from "@/pipeline-graph";
 import {useWorkspace} from "@/components/workspace-context";
@@ -36,6 +38,7 @@ export default function PipelinesPage({user}){
  const [pipelineId,setPipelineId]=useState("");const [executionId,setExecutionId]=useState("");
  const [name,setName]=useState("Reference Wi-Fi pipeline");const [description,setDescription]=useState("");
  const [definition,setDefinition]=useState(STARTER);const [showEditor,setShowEditor]=useState(false);
+ const [pipelineMode,setPipelineMode]=useState("designer");
  const [notice,setNotice]=useState("");const [error,setError]=useState("");
  const canManage=canPerform(user,"pipelines.manage");const canExecute=canPerform(user,"pipelines.execute");
  const projects=useAsyncLoader(()=>workspace.activeOrganizationId?api.workspaceProjects({organization_id:workspace.activeOrganizationId}):Promise.resolve({items:[]}),[workspace.activeOrganizationId],{enabled:Boolean(workspace.activeOrganizationId),queryKey:"pipeline-projects"});
@@ -142,6 +145,24 @@ export default function PipelinesPage({user}){
    </div>
    {labs.error?<InlineNotice tone="danger">{labs.error.message}</InlineNotice>:null}{pipelines.error?<InlineNotice tone="danger">{pipelines.error.message}</InlineNotice>:null}
   </Section>
+  <HierarchicalSteps
+   activeStep={pipelineMode==="executions"?(execution?3:2):1}
+   steps={[
+    {id:"design",label:"Author & publish DAG",detail:selectedPipeline?selectedPipeline.name:"Choose pipeline",complete:Boolean(publishedRevision),onClick:()=>setPipelineMode("designer")},
+    {id:"queue",label:"Queue published revision",detail:executionRows.length+" execution(s)",complete:executionRows.length>0,onClick:()=>setPipelineMode("executions")},
+    {id:"inspect",label:"Inspect steps & recovery",detail:execution?.status||"Idle",complete:execution?.status==="SUCCEEDED",onClick:()=>setPipelineMode("executions")},
+   ]}
+  />
+  <OperationModeBar
+   label="Pipeline operation mode"
+   activeMode={pipelineMode}
+   onModeChange={setPipelineMode}
+   modes={[
+    {id:"designer",label:"Workflow Designer",description:"DAG graph authoring & immutable revisions",icon:GitBranch,badge:revisions.length||null},
+    {id:"executions",label:"Executions & Recovery",description:"Queued runs, step attempts & recovery approvals",icon:PlayCircle,badge:executionRows.length||null},
+   ]}
+  />
+  {pipelineMode==="designer"?<>
   <Section title="Definitions and revisions" subtitle="Create or publish an immutable revision. The backend validates the step allow-list and resource scope." actions={canManage?<Button size="sm" onClick={()=>{if(pipelineId)editSelected();else{setName("Reference Wi-Fi pipeline");setDescription("");setDefinition(STARTER);setShowEditor(true);}}}>{pipelineId?"Edit / new revision":"Create pipeline"}</Button>:null}>
    {detail.loading&&!detail.data?<LoadingState label="Loading pipeline revisions…"/>:null}
    {selectedPipeline?<div className="module-intro"><div><strong>{selectedPipeline.name}</strong><p>{selectedPipeline.description||"No description"} · <code>{selectedPipeline.pipeline_id}</code></p></div><div className="content-intro-meta"><StatusBadge value={selectedPipeline.status}/></div></div>:<EmptyState emptyTitle="No pipeline selected" emptyMessage="Create a Project/Lab-scoped pipeline to define an approved sequence of operations."/>}
@@ -160,6 +181,8 @@ export default function PipelinesPage({user}){
     <div className="form-actions"><Button type="submit" loading={mutation.loading} disabled={!projectId||!labId}>Save and publish revision</Button><Button type="button" variant="outline" onClick={()=>setShowEditor(false)}>Close</Button></div>
    </form>:null}
   </Section>
+  </>:null}
+  {pipelineMode==="executions"?<>
   <Section title="Execution history" subtitle={executionRows.length+" persisted execution(s) for this pipeline."} actions={pipelineId&&canExecute?<Button size="sm" onClick={enqueue} disabled={!publishedRevision||mutation.loading}>Queue published revision</Button>:null}>
    {executions.loading&&!executions.data?<LoadingState label="Loading executions…"/>:executions.error?<ErrorState error={executions.error} onRetry={executions.reload}/>:null}
    <DataTable caption="Pipeline execution history" rows={executionRows} rowKey={item=>item.execution_id} columns={[
@@ -205,5 +228,6 @@ export default function PipelinesPage({user}){
    {execution.status==="QUEUED"?<InlineNotice tone="info">Queued. Start the local worker with <code>python scripts/netregress_pipeline_worker.py --poll-interval 5</code>.</InlineNotice>:null}
    {execution.status==="RECOVERY_REQUIRED"?<InlineNotice tone="warning">Inspect the actual provider/device state before approving recovery. The dashboard does not assume an interrupted operation failed or automatically repeat it.</InlineNotice>:null}
   </Section>:null}
+  </>:null}
  </div>;
 }

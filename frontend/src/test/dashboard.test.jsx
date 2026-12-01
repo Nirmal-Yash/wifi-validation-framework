@@ -76,8 +76,10 @@ describe("Project/Lab operations overview",()=>{
 
  it("renders persisted Project/Lab metrics, freshness, outcomes and honest unknown states",async()=>{
   renderDashboard(queryClient);
-  expect(await screen.findByText("Project Alpha")).toBeTruthy();
+  expect(await screen.findByText("Validation you can trust.")).toBeTruthy();
   await waitFor(()=>expect(api.operationsOverview).toHaveBeenCalledWith("project-a","lab-a"));
+  fireEvent.click(screen.getByRole("tab",{name:"Scoped Operations"}));
+  expect(await screen.findByText("Project Alpha")).toBeTruthy();
   expect(screen.getByText("Project and Lab scope")).toBeTruthy();
   expect(screen.getByText("Device inventory")).toBeTruthy();
   expect(screen.getByText("Topology inventory")).toBeTruthy();
@@ -103,7 +105,7 @@ describe("Project/Lab operations overview",()=>{
   expect(screen.getByText("Lab health snapshots")).toBeTruthy();
   expect(screen.getByText("Device reachability")).toBeTruthy();
   expect(screen.getByText("Regressions")).toBeTruthy();
-  expect(screen.getByText("REJECTED")).toBeTruthy();
+  expect(screen.getByText("Rejected")).toBeTruthy();
   expect(screen.getByText(/Connection health remains unknown/i)).toBeTruthy();
   expect(screen.getAllByText(/Unavailable/i).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/Source updated/i).length).toBeGreaterThan(0);
@@ -128,6 +130,7 @@ describe("Project/Lab operations overview",()=>{
     </WorkspaceProvider>
    </QueryClientProvider>
   );
+  fireEvent.click(screen.getByRole("tab",{name:"Scoped Operations"}));
   expect(await screen.findByText("Project Alpha")).toBeTruthy();
   fireEvent.click(screen.getByRole("button",{name:"Switch to Lab B"}));
   await waitFor(()=>expect(api.operationsOverview).toHaveBeenLastCalledWith("project-a","lab-b"));
@@ -153,6 +156,7 @@ describe("Project/Lab operations overview",()=>{
    action_items:{access:"AVAILABLE",topology_apply_failures:null,configuration_deployment_failures:null,pipeline_recovery_required:null,regressions:{status:"UNAVAILABLE"},configuration_drift:{status:"RESTRICTED"},provider_sync_errors:{status:"UNAVAILABLE"},observed_at:timestamp},
   });
   renderDashboard(queryClient);
+  fireEvent.click(screen.getByRole("tab",{name:"Scoped Operations"}));
   expect(await screen.findByText("Project and Lab scope")).toBeTruthy();
   expect(screen.getByText("Device inventory counts are restricted by Project permissions.")).toBeTruthy();
   expect(screen.getByText("Topology and provider metadata require topology read permission.")).toBeTruthy();
@@ -165,10 +169,12 @@ describe("Project/Lab operations overview",()=>{
  it("keeps operations visible when the separate Run list request fails",async()=>{
   api.runs.mockRejectedValue(new Error("Run list unavailable"));
   renderDashboard(queryClient);
+  fireEvent.click(screen.getByRole("tab",{name:"Scoped Operations"}));
   expect(await screen.findByText("Project Alpha")).toBeTruthy();
-  expect(await screen.findByText("Run list unavailable")).toBeTruthy();
   expect(screen.getByText("Project and Lab scope")).toBeTruthy();
   expect(screen.getByText("Network operations")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab",{name:"Latest Runs"}));
+  expect(await screen.findByText("Run list unavailable")).toBeTruthy();
   expect(api.operationsOverview).toHaveBeenCalledWith("project-a","lab-a");
  });
 
@@ -176,7 +182,10 @@ describe("Project/Lab operations overview",()=>{
   globalThis.sessionStorage.setItem("netregress.workspace.ops-admin",JSON.stringify({organizationId:"",projectId:"",labId:""}));
   api.workspaceOrganizations.mockResolvedValue({items:[]});
   renderDashboard(queryClient);
-  expect(await screen.findAllByText("No Project selected")).toHaveLength(2);
+  fireEvent.click(screen.getByRole("tab",{name:"Scoped Operations"}));
+  expect(await screen.findByText("No Project selected")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab",{name:"Latest Runs"}));
+  expect(await screen.findByText("No Project selected")).toBeTruthy();
   expect(api.runs).not.toHaveBeenCalled();
   expect(api.operationsOverview).not.toHaveBeenCalled();
  });
@@ -191,6 +200,7 @@ describe("Project/Lab operations overview",()=>{
    return overviewData();
   });
   renderDashboard(queryClient);
+  fireEvent.click(screen.getByRole("tab",{name:"Scoped Operations"}));
   expect(await screen.findByText("operations endpoint temporarily unavailable")).toBeTruthy();
   fireEvent.click(screen.getByRole("button",{name:/try again/i}));
   expect(await screen.findByText("Project and Lab scope")).toBeTruthy();

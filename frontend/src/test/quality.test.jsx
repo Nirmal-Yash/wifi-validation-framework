@@ -102,7 +102,8 @@ describe("Regression, Performance and Telemetry quality pages",()=>{
   fireEvent.click(screen.getByRole("button",{name:"Compare Runs"}));
 
   expect(await screen.findByText("Same Lab, firmware family and profile.")).toBeTruthy();
-  expect(screen.getByText("wifi.latency.threshold")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab",{name:"Assessment Matrix"}));
+  expect(await screen.findByText("wifi.latency.threshold")).toBeTruthy();
   expect(screen.getByText("wifi.ping.success")).toBeTruthy();
 
   fireEvent.change(screen.getByLabelText("Classification"),{target:{value:"REGRESSION"}});
@@ -132,12 +133,14 @@ describe("Regression, Performance and Telemetry quality pages",()=>{
 
  it("captures read-only provider observations and displays unified Run observability",async()=>{
   renderWithQuery(<TelemetryPage user={fullUser}/>);
+  fireEvent.click(screen.getByRole("tab",{name:"Lab Provider Observations"}));
   expect(await screen.findByText("Lab provider observations")).toBeTruthy();
   fireEvent.click(screen.getByRole("button",{name:"Capture provider observation"}));
   await waitFor(()=>expect(api.captureProviderObservation).toHaveBeenCalledWith("lab-demo"));
   expect(await screen.findByText("Provider observation recorded: HEALTHY.")).toBeTruthy();
 
-  fireEvent.change(screen.getByLabelText("Run ID"),{target:{value:"run-obs-1"}});
+  fireEvent.click(screen.getByRole("tab",{name:"Run Evidence & Telemetry"}));
+  fireEvent.change(await screen.findByLabelText("Run ID"),{target:{value:"run-obs-1"}});
   fireEvent.click(screen.getByRole("button",{name:"Load network evidence"}));
   await waitFor(()=>expect(api.runNetworkObservability).toHaveBeenCalledWith("run-obs-1"));
   expect(await screen.findByText("wlan0.pcap")).toBeTruthy();

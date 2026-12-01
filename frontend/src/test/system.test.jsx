@@ -72,7 +72,8 @@ describe("System, Artifacts, Health, Baselines and Operations pages",()=>{
  it("requires explicit confirmation before promoting a baseline",async()=>{
   renderWithQuery(<BaselinesPage/>);
   expect(await screen.findByText("Active baselines")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Run ID"),{target:{value:"run-9"}});
+  fireEvent.click(screen.getByRole("tab",{name:"Promote Run"}));
+  fireEvent.change(await screen.findByLabelText("Run ID"),{target:{value:"run-9"}});
   fireEvent.click(screen.getByRole("button",{name:"Promote baseline"}));
   expect(await screen.findByText("Promote this Run as a baseline?")).toBeTruthy();
   expect(api.promoteBaseline).not.toHaveBeenCalled();
@@ -85,15 +86,20 @@ describe("System, Artifacts, Health, Baselines and Operations pages",()=>{
  it("restricts waivers and sync queue to admins and confirms waiver creation",async()=>{
   const {unmount}=renderWithQuery(<OperationsPage user={operatorUser}/>);
   expect(await screen.findByText("Firmware operation")).toBeTruthy();
+  expect(screen.getByRole("tab",{name:"Release Waivers"}).disabled).toBe(true);
+  expect(screen.getByRole("tab",{name:"Offline Sync Queue"}).disabled).toBe(true);
   expect(screen.queryByText("Release waiver")).toBeNull();
   expect(api.waivers).not.toHaveBeenCalled();
   expect(api.syncQueue).not.toHaveBeenCalled();
   unmount();
 
   renderWithQuery(<OperationsPage user={adminUser}/>);
+  fireEvent.click(await screen.findByRole("tab",{name:"Offline Sync Queue"}));
   expect(await screen.findByText("Offline synchronization queue")).toBeTruthy();
   expect(await screen.findByText("run-1")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Target ID"),{target:{value:"run-1"}});
+
+  fireEvent.click(screen.getByRole("tab",{name:"Release Waivers"}));
+  fireEvent.change(await screen.findByLabelText("Target ID"),{target:{value:"run-1"}});
   fireEvent.change(screen.getByLabelText("Issue code"),{target:{value:"WARN_ONLY"}});
   fireEvent.change(screen.getByLabelText("Reason"),{target:{value:"Temporary lab waiver"}});
   fireEvent.click(screen.getByRole("button",{name:"Create waiver"}));

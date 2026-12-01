@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from "react";
-import {Activity,ArrowUpRight,GitCompare,TrendingDown,TrendingUp,Wifi} from "lucide-react";
+import {Activity,ArrowUpRight,ClipboardCheck,GitCompare,Radio,Sliders,TrendingDown,TrendingUp,Wifi} from "lucide-react";
 import {api} from "../api";
+import {OperationModeBar} from "@/components/operation-mode";
 import {useWorkspace} from "@/components/workspace-context";
 import {navigate} from "../router";
 import {useAsyncLoader,useMutation} from "../hooks";
@@ -12,6 +13,7 @@ const defaultTests=["wifi.latency.threshold","wifi.packet_loss.threshold","wifi.
 
 export function RegressionPage(){
  const[baseline,setBaseline]=useState(""),[current,setCurrent]=useState(""),[search,setSearch]=useState(""),[classification,setClassification]=useState(""),[submitted,setSubmitted]=useState(null);
+ const[regressionMode,setRegressionMode]=useState("summary");
  const loader=useAsyncLoader(()=>submitted?api.regressions(submitted.baseline,submitted.current):Promise.resolve(null),[submitted?.baseline,submitted?.current],{enabled:Boolean(submitted)});
  const assessments=(loader.data?.assessments||[]).filter(item=>{const term=search.trim().toLowerCase();return(!term||(item.test_id||"").toLowerCase().includes(term)||(item.reason||"").toLowerCase().includes(term))&&(!classification||item.classification===classification);});
  const comparisons=loader.data?.assessments||[];
@@ -28,20 +30,29 @@ export function RegressionPage(){
    {loader.error?<InlineNotice tone="danger">{loader.error.message}</InlineNotice>:null}
   </Section>
   {loader.loading?<LoadingState label="Comparing persisted Run evidence…"/>:null}
-  {loader.data?<><div className="stat-grid">
+  {loader.data?<><OperationModeBar
+    label="Regression inspection mode"
+    activeMode={regressionMode}
+    onModeChange={setRegressionMode}
+    modes={[
+     {id:"summary",label:"Comparability & Environment",description:"Comparability verdict, counters & radio context",icon:GitCompare},
+     {id:"assessments",label:"Assessment Matrix",description:"Per-test classifications & dimension details",icon:ClipboardCheck,badge:comparisons.length},
+    ]}
+   />
+   {regressionMode==="summary"?<><div className="stat-grid">
     <StatCard label="Comparability" value={<StatusBadge value={loader.data.comparability}/>} hint="Required before interpretation" icon={<GitCompare size={17}/>}/>
     <StatCard label="Regressions" value={regressionCount} hint="Hard + soft classifications" icon={<TrendingDown size={17}/>} tone={regressionCount?"warning":"default"}/>
     <StatCard label="Fixed / improved" value={fixedCount} hint="Changes classified by the engine" icon={<TrendingUp size={17}/>} tone="success"/>
     <StatCard label="Assessments" value={comparisons.length} hint="Persisted test comparisons" icon={<Activity size={17}/>}/>
    </div><InlineNotice tone={loader.data.comparability==="COMPARABLE"?"success":"warning"}>{loader.data.reason||"The comparison engine returned no comparability explanation."}</InlineNotice>
-   {loader.data.environment?<div className="two-column"><Section title="Baseline environment"><div className="environment-summary"><Wifi size={16}/><span>{loader.data.environment.baseline||"Not recorded"}</span></div></Section><Section title="Current environment"><div className="environment-summary"><Wifi size={16}/><span>{loader.data.environment.current||"Not recorded"}</span></div></Section></div>:null}
-   <Section title="Assessment results" subtitle={assessments.length+" of "+comparisons.length+" assessments visible"}>
+   {loader.data.environment?<div className="two-column"><Section title="Baseline environment"><div className="environment-summary"><Wifi size={16}/><span>{loader.data.environment.baseline||"Not recorded"}</span></div></Section><Section title="Current environment"><div className="environment-summary"><Wifi size={16}/><span>{loader.data.environment.current||"Not recorded"}</span></div></Section></div>:null}</>:null}
+   {regressionMode==="assessments"?<Section title="Assessment results" subtitle={assessments.length+" of "+comparisons.length+" assessments visible"}>
     <div className="filter-grid compact-filter-grid"><Field label="Search test or reason"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search assessments…"/></Field><Field label="Classification"><select value={classification} onChange={e=>setClassification(e.target.value)}><option value="">All classifications</option><option>REGRESSION</option><option>SOFT_REGRESSION</option><option>FIXED</option><option>IMPROVED</option><option>NO_BASELINE</option><option>UNVALIDATED</option></select></Field><div className="filter-actions"><Button variant="outline" onClick={()=>{setSearch("");setClassification("");}}>Clear filters</Button></div></div>
     <DataTable caption="Regression assessment results" rows={assessments} rowKey={row=>row.test_id} columns={[
      {key:"test_id",label:"Test"},{key:"baseline_status",label:"Baseline",render:row=><StatusBadge value={row.baseline_status}/>},{key:"current_status",label:"Current",render:row=><StatusBadge value={row.current_status}/>},{key:"classification",label:"Classification",render:row=><StatusBadge value={row.classification}/>},{key:"dimensions",label:"Dimensions",render:row=><div className="pill-list compact-pills">{(row.dimensions||[]).map(item=><span className="pill" key={item}>{item}</span>)}</div>},{key:"reason",label:"Reason"},
      {key:"current_test_result_id",label:"Detail",render:row=>row.current_test_result_id?<a className="text-link inline-action" href={"/runs/"+encodeURIComponent(loader.data.current_run_id)+"/tests/"+encodeURIComponent(row.current_test_result_id)} onClick={e=>{e.preventDefault();navigate("/runs/"+encodeURIComponent(loader.data.current_run_id)+"/tests/"+encodeURIComponent(row.current_test_result_id));}}>Open <ArrowUpRight size={13}/></a>:"—"}
     ]} emptyTitle="No matching assessments" emptyMessage="Adjust the classification or search filters."/>
-   </Section>
+   </Section>:null}
   </>:submitted&&!loader.loading?<EmptyState title="No comparison data" message="The API returned no assessment result for the selected Run pair."/>:null}
  </div>;
 }
@@ -113,6 +124,7 @@ function PerformancePolicyWorkspace({user}){
  const [profileForm,setProfileForm]=useState({name:"Wireless performance",description:"",scope_type:"LAB",scope_id:""});
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
+ const [policyMode,setPolicyMode]=useState("policies");
  const labs=useAsyncLoader(()=>projectId?api.workspaceLabs(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId&&canRead),queryKey:"performance-policy-labs"});
  const profiles=useAsyncLoader(()=>projectId?api.performancePolicies(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId&&canRead),queryKey:"performance-policy-profiles"});
  const assignments=useAsyncLoader(()=>projectId?api.performanceAssignments(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId&&canRead),queryKey:"performance-policy-assignments"});
@@ -206,6 +218,16 @@ function PerformancePolicyWorkspace({user}){
   </Section>
   {notice?<InlineNotice tone="success">{notice}</InlineNotice>:null}
   {error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
+  <OperationModeBar
+   label="Performance policy mode"
+   activeMode={policyMode}
+   onModeChange={setPolicyMode}
+   modes={[
+    {id:"policies",label:"Profiles & Revisions",description:"Create threshold profiles, draft JSON & publish",icon:Sliders,badge:revisionRows.length||null},
+    {id:"effective",label:"Effective Lab Thresholds",description:"Assigned published revision & Lab matrix",icon:ClipboardCheck,badge:(assignments.data?.items||[]).length||null},
+   ]}
+  />
+  {policyMode==="policies"?<>
   {canManage?<Section title="Create policy profile" subtitle="Choose Project defaults or bind a profile to one Lab. The service verifies Lab ownership.">
    <form className="form-grid" onSubmit={createProfile}>
     <Field label="Profile name" required><input value={profileForm.name} onChange={event=>setProfileForm({...profileForm,name:event.target.value})} maxLength={120} required/></Field>
@@ -238,7 +260,8 @@ function PerformancePolicyWorkspace({user}){
     {canPublish?<Button variant="outline" disabled={!selectedRevision||selectedRevision.status!=="PUBLISHED"||!labId||mutation.loading} onClick={assignRevision}>Assign published revision to Lab</Button>:null}
    </div>
   </Section>
-  <Section title="Effective thresholds" subtitle="The selected Lab's assigned published revision is the threshold set eligible for Run selection.">
+  </>:null}
+  {policyMode==="effective"?<Section title="Effective thresholds" subtitle="The selected Lab's assigned published revision is the threshold set eligible for Run selection.">
    {assignments.loading?<LoadingState label="Loading Lab policy assignments…"/>:assignments.error?<ErrorState error={assignments.error} onRetry={assignments.reload}/>:null}
    {!selectedAssignment?<EmptyState title="No policy assigned to this Lab" message="Publish a revision and assign it to this Lab to make its thresholds available in the Run launch workflow."/>:null}
    {selectedAssignment&&effectiveRevisions.loading?<LoadingState label="Loading assigned policy revision…"/>:null}
@@ -255,17 +278,22 @@ function PerformancePolicyWorkspace({user}){
     {key:"lab_id",label:"Lab"},{key:"policy_profile_id",label:"Profile"},{key:"revision_id",label:"Published revision"},
     {key:"assigned_at",label:"Assigned",render:item=>formatDate(item.assigned_at)},{key:"assigned_by",label:"By"}
    ]} emptyTitle="No assignments" emptyMessage="No performance policy is assigned in this Project."/>
-  </Section>
+  </Section>:null}
  </div>;
 }
 
 export function PerformancePage({user}){
  const [view,setView]=useState("policies");
  return <div className="page-stack">
-  <div className="button-row" role="tablist" aria-label="Performance views">
-   <Button variant={view==="policies"?"default":"outline"} onClick={()=>setView("policies")} role="tab" aria-selected={view==="policies"}>Policy management</Button>
-   <Button variant={view==="history"?"default":"outline"} onClick={()=>setView("history")} role="tab" aria-selected={view==="history"}>Metric history</Button>
-  </div>
+  <OperationModeBar
+   label="Performance views"
+   activeMode={view}
+   onModeChange={setView}
+   modes={[
+    {id:"policies",label:"Policy management",description:"Versioned metric thresholds & Lab assignments",icon:Sliders},
+    {id:"history",label:"Metric history",description:"Cross-Run valid sample averages & trends",icon:Activity},
+   ]}
+  />
   {view==="policies"?<PerformancePolicyWorkspace user={user}/>:<PerformanceHistoryPage/>}
  </div>;
 }
@@ -273,6 +301,7 @@ export function PerformancePage({user}){
 function CheckMetricIcon(){return <Activity size={17}/>;}
 
 export function TelemetryPage({user}){
+ const[telemetryMode,setTelemetryMode]=useState("observability");
  const[runId,setRunId]=useState(""),[submitted,setSubmitted]=useState(""),[metricSelection,setMetricSelection]=useState("");
  const[providerNotice,setProviderNotice]=useState(""),[providerError,setProviderError]=useState("");
  const workspace=useWorkspace();
@@ -321,7 +350,16 @@ export function TelemetryPage({user}){
   }catch(exc){setProviderError(exc.message||"Provider observation could not be recorded.");}
  }
  return <div className="page-stack">
-  {canReadProvider?<Section title="Lab provider observations" subtitle="Read-only controller, compute and packet-capture capability observations collected through the registered provider adapter and OS Credential Vault." actions={workspace.activeLabId?<Button size="sm" onClick={captureProviderObservation} disabled={providerMutation.loading}><Activity size={14}/>Capture provider observation</Button>:null}>
+  <OperationModeBar
+   label="Telemetry & observability mode"
+   activeMode={telemetryMode}
+   onModeChange={setTelemetryMode}
+   modes={[
+    {id:"observability",label:"Run Evidence & Telemetry",description:"Measured metrics, PCAP metadata, protocol & Wi-Fi charts",icon:Wifi},
+    {id:"provider",label:"Lab Provider Observations",description:"Controller, compute & capture capability snapshots",icon:Radio,badge:canReadProvider?providerItems.length:null,disabled:!canReadProvider},
+   ]}
+  />
+  {telemetryMode==="provider"&&canReadProvider?<Section title="Lab provider observations" subtitle="Read-only controller, compute and packet-capture capability observations collected through the registered provider adapter and OS Credential Vault." actions={workspace.activeLabId?<Button size="sm" onClick={captureProviderObservation} disabled={providerMutation.loading}><Activity size={14}/>Capture provider observation</Button>:null}>
    {!workspace.activeLabId?<EmptyState title="Select a Lab" message="Choose an active Project and Lab in the workspace selector to view provider observations."/>:null}
    {providerLoader.loading?<LoadingState label="Loading persisted provider observations…"/>:null}
    {providerLoader.error?<InlineNotice tone="danger">{providerLoader.error.message}</InlineNotice>:null}
@@ -361,6 +399,7 @@ export function TelemetryPage({user}){
     </Section>
    </>:workspace.activeLabId&&!providerLoader.loading?<EmptyState title="No provider observations yet" message="Capture a read-only observation to record the controller and compute capabilities returned by the registered provider."/>:null}
   </Section>:null}
+  {telemetryMode==="observability"?<>
   <div className="page-actions-row"><span className="context-caption">Run evidence · source timestamps, units and integrity status are preserved</span></div>
   <Section title="Select Run" subtitle="Load integrity-verified telemetry, raw performance samples, packet-capture metadata and protocol evidence attached to a Run.">
    <form className="filter-grid compact-filter-grid" onSubmit={event=>{event.preventDefault();setSubmitted(runId.trim());setMetricSelection("");}}>
@@ -420,6 +459,7 @@ export function TelemetryPage({user}){
    {key:"metric",label:"Metric"},{key:"value",label:"Value",align:"right",render:row=>toFiniteNumber(row.value)===null?"—":formatNumber(row.value)+" "+(row.unit||"")},{key:"source",label:"Source"},{key:"captured_at",label:"Captured",render:row=>formatDate(row.captured_at)},{key:"environment_class",label:"Environment"}
   ]} emptyTitle="No points" emptyMessage="No telemetry points were captured."/></Section>)}
   </>:submitted&&loader.data&&!items.length?<EmptyState title="No Wi-Fi telemetry artifacts" message="The Run evidence bundle may contain measured metrics, PCAP or protocol evidence even when no Wi-Fi telemetry snapshot is attached."/>:null}
+  </>:null}
  </div>;
 }
 

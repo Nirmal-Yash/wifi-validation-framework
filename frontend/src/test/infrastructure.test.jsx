@@ -109,11 +109,13 @@ describe("Infrastructure OpenTofu automation workspace",()=>{
  it("renders approved modules, reconciliation summary and inspects state without exposing raw values",async()=>{
   render(<InfrastructurePage user={operatorUser}/>);
   expect((await screen.findAllByText("Bench Lab OpenTofu")).length).toBeGreaterThanOrEqual(1);
-  expect(await screen.findByText(/1 drifted/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button",{name:"Inspect state"}));
   await waitFor(()=>expect(api.infrastructureState).toHaveBeenCalledWith("ws-01"));
   expect(await screen.findByText(/Raw state values exposed: No/)).toBeTruthy();
   expect(screen.getAllByText("gns3_node.ap").length).toBeGreaterThanOrEqual(1);
+
+  fireEvent.click(screen.getByRole("tab",{name:"Bindings & Drift"}));
+  expect(await screen.findByText(/1 drifted/)).toBeTruthy();
  });
 
  it("validates variables JSON before creating an isolated OpenTofu workspace",async()=>{
@@ -138,6 +140,8 @@ describe("Infrastructure OpenTofu automation workspace",()=>{
 
  it("enforces creator-cannot-self-approve and confirms exact plan hash for independent reviewer",async()=>{
   const {rerender}=render(<InfrastructurePage user={operatorUser}/>);
+  await screen.findAllByText("Bench Lab OpenTofu");
+  fireEvent.click(screen.getByRole("tab",{name:"Plans & Apply"}));
   fireEvent.click(await screen.findByRole("button",{name:"Review"}));
   expect(await screen.findByText(/The plan creator cannot approve their own change/)).toBeTruthy();
   expect(screen.queryByRole("button",{name:"Approve exact plan hash"})).toBeNull();
@@ -158,13 +162,16 @@ describe("Infrastructure OpenTofu automation workspace",()=>{
 
   const {rerender}=render(<InfrastructurePage user={reviewerUser}/>);
   expect(await screen.findByText(/A previous apply may have partially changed infrastructure/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button",{name:"Review"}));
+  fireEvent.click(screen.getByRole("tab",{name:"Plans & Apply"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Review"}));
   expect(screen.queryByRole("button",{name:"Apply approved plan"})).toBeNull();
 
   rerender(<InfrastructurePage user={operatorUser}/>);
-  expect(screen.getByRole("button",{name:"Validate and create plan"}).disabled).toBe(true);
   expect(screen.getByRole("button",{name:"Apply approved plan"})).toBeTruthy();
-  fireEvent.click(screen.getByRole("button",{name:"Reconcile and prepare recovery plan"}));
+  fireEvent.click(screen.getByRole("tab",{name:"Workspaces & Modules"}));
+  expect(screen.getByRole("button",{name:"Validate and create plan"}).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("tab",{name:"Bindings & Drift"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Reconcile and prepare recovery plan"}));
   await waitFor(()=>expect(api.recoverInfrastructure).toHaveBeenCalledWith("ws-01"));
  });
 });

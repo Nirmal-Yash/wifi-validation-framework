@@ -4,6 +4,8 @@ import {api} from "@/api";
 import {useWorkspace} from "@/components/workspace-context";
 import {useAsyncLoader,useMutation} from "@/hooks";
 import {canPerform} from "@/permissions";
+import {restrictedClipboardProps} from "@/lib/clipboard-guard";
+import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
 import {Button,DataTable,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
 
 function useProjectSelection(){
@@ -46,6 +48,7 @@ export function CredentialsPage({user}){
  const canVerify=canPerform(user,"credentials.verify");
  const [form,setForm]=useState({device_id:"",label:"Primary SSH",credential_type:"SSH_PASSWORD",username:"",secret:""});
  const [rotation,setRotation]=useState({});
+ const [mode,setMode]=useState("directory");
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
  const update=(key,value)=>setForm(current=>({...current,[key]:value}));
@@ -73,30 +76,34 @@ export function CredentialsPage({user}){
   {key:"actions",label:"Actions",render:item=><div className="credential-actions">
    {canVerify?<Button size="sm" variant="outline" disabled={mutation.loading||item.status!=="ACTIVE"} onClick={()=>perform(()=>api.verifyCredential(item.credential_id),"Verification status updated.")}>Verify</Button>:null}
    {canManage&&item.status==="ACTIVE"?<>
-    <div className="credential-rotate"><input aria-label={"Replacement secret for "+item.label} type="password" autoComplete="new-password" value={rotation[item.credential_id]||""} onChange={event=>setRotation(current=>({...current,[item.credential_id]:event.target.value}))} placeholder="New secret"/><Button size="sm" variant="outline" disabled={mutation.loading} onClick={()=>rotate(item)}>Rotate</Button></div>
+    <div className="credential-rotate"><input aria-label={"Replacement secret for "+item.label} type="password" autoComplete="new-password" value={rotation[item.credential_id]||""} onChange={event=>setRotation(current=>({...current,[item.credential_id]:event.target.value}))} placeholder="New secret" {...restrictedClipboardProps()}/><Button size="sm" variant="outline" disabled={mutation.loading} onClick={()=>rotate(item)}>Rotate</Button></div>
     <Button size="sm" variant="destructive" disabled={mutation.loading} onClick={()=>perform(()=>api.revokeCredential(item.credential_id),"Credential revoked.")}>Revoke</Button>
    </>:null}
   </div>},
  ];
  return <div className="page-stack">
   <div className="module-intro"><div className="module-intro-icon"><LockKeyhole size={19}/></div><div><strong>Secrets stay outside SQLite</strong><p>The database stores credential metadata and an opaque provider reference only. Secret values are never shown again after save.</p></div></div>
+  <OperationModeBar activeMode={mode} onModeChange={setMode} label="Credential vault modes" modes={[
+   {id:"directory",label:"Vault Directory",description:"Verify, rotate & revoke",icon:ShieldCheck,badge:(records.data?.items||[]).length},
+   ...(canManage?[{id:"enroll",label:"Enroll Credential",description:"Store new OS-vault secret",icon:KeyRound}]:[]),
+  ]}/>
   <Section title="Credential scope" subtitle="Choose the Project whose device credentials you are administering.">
    <div className="config-toolbar"><ProjectPicker projects={projects} projectId={projectId} onChange={setProjectId}/><span className="context-caption">Project membership is enforced by the API.</span></div>
   </Section>
   <PageNotice notice={notice}/>{error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
-  {canManage?<Section title="Attach a credential" subtitle="Create a named credential for a configured device. The secret is transmitted once and stored by the host operating system.">
+  {mode==="enroll"&&canManage?<Section title="Attach a credential" subtitle="Create a named credential for a configured device. The secret is transmitted once and stored by the host operating system.">
    <form className="form-grid credential-form" onSubmit={create}>
     <Field label="Device ID" required><input value={form.device_id} onChange={event=>update("device_id",event.target.value)} placeholder="e.g. ap-01" required/></Field>
     <Field label="Credential label" required><input value={form.label} onChange={event=>update("label",event.target.value)} maxLength={120} required/></Field>
     <Field label="Credential type" required><select value={form.credential_type} onChange={event=>update("credential_type",event.target.value)}><option value="SSH_PASSWORD">SSH password</option><option value="SSH_PRIVATE_KEY">SSH private key</option><option value="WIFI_PSK">Wi-Fi PSK</option><option value="API_TOKEN">API token</option></select></Field>
     <Field label="Username"><input value={form.username} onChange={event=>update("username",event.target.value)} autoComplete="off" placeholder="Device login"/></Field>
-    <Field label="Secret" required hint="Not stored in the application database. Never logged or returned by the API."><input type="password" autoComplete="new-password" value={form.secret} onChange={event=>update("secret",event.target.value)} required/></Field>
+    <Field label="Secret" required hint="Not stored in the application database. Never logged or returned by the API."><input type="password" autoComplete="new-password" value={form.secret} onChange={event=>update("secret",event.target.value)} required {...restrictedClipboardProps()}/></Field>
     <div className="form-actions"><Button type="submit" disabled={mutation.loading||!projectId}><KeyRound size={14}/>Save credential</Button></div>
    </form>
   </Section>:null}
-  <Section title="Managed credentials" subtitle="Verification uses configured device connection details and rejects untrusted SSH host keys." actions={<Button size="sm" variant="outline" onClick={()=>records.reload()}><RefreshCw size={14}/>Refresh</Button>}>
+  {mode==="directory"?<Section title="Managed credentials" subtitle="Verification uses configured device connection details and rejects untrusted SSH host keys." actions={<Button size="sm" variant="outline" onClick={()=>records.reload()}><RefreshCw size={14}/>Refresh</Button>}>
    {!projectId?<EmptyState title="Select a Project" message="A Project is required to view credentials."/>:records.loading?<LoadingState label="Loading credential metadata…"/>:records.error?<ErrorState error={records.error} onRetry={records.reload}/>:<DataTable caption="Managed credentials" columns={columns} rows={records.data?.items||[]} rowKey={row=>row.credential_id} emptyTitle="No credentials yet" emptyMessage="Attach a credential to a configured device to get started."/>}
-  </Section>
+  </Section>:null}
  </div>;
 }
 
@@ -141,6 +148,7 @@ export function ConfigurationPage({user}){
  const [deploymentConfirmed,setDeploymentConfirmed]=useState(false);
  const [deploymentBusy,setDeploymentBusy]=useState(false);
  const [deploymentError,setDeploymentError]=useState("");
+ const [configMode,setConfigMode]=useState("revisions");
  const selectedSchema=(schemas.data?.items||[]).find(item=>item.schema_record_id===profileForm.schema_record_id);
  const selectedProfileRecord=(profiles.data?.items||[]).find(item=>item.profile_id===selectedProfile);
  const revisions=useAsyncLoader(()=>api.configurationRevisions(selectedProfile),[selectedProfile],{enabled:Boolean(selectedProfile),queryKey:"configuration-revisions"});
@@ -275,12 +283,26 @@ export function ConfigurationPage({user}){
  ];
  return <div className="page-stack">
   <div className="module-intro"><div className="module-intro-icon"><Settings2 size={19}/></div><div><strong>Versioned, schema-validated configuration</strong><p>Published revisions are immutable. Assignment updates the configuration resolver; physical device deployment is a separate, explicitly confirmed operation supported only by a validated device adapter.</p></div></div>
+  <HierarchicalSteps
+   activeStep={configMode}
+   onSelect={setConfigMode}
+   steps={[
+    {id:"schemas",label:"Schemas & Profiles",detail:(schemas.data?.items||[]).length+" schemas · "+(profiles.data?.items||[]).length+" profiles",complete:Boolean((profiles.data?.items||[]).length)},
+    {id:"revisions",label:"Revisions & Publish",detail:selectedProfileRecord?selectedProfileRecord.name:"Select profile",complete:Boolean(selectedRevision?.status==="PUBLISHED")},
+    {id:"deploy",label:"Assign & Deploy",detail:(assignments.data?.items||[]).length+" assignments",complete:Boolean((assignments.data?.items||[]).length)},
+   ]}
+  />
+  <OperationModeBar activeMode={configMode} onModeChange={setConfigMode} label="Configuration profile modes" modes={[
+   {id:"revisions",label:"Revisions & YAML",description:"Author, import & publish",icon:Settings2,badge:(revisions.data?.items||[]).length},
+   {id:"schemas",label:"Schemas & Profiles",description:"Typed schema definitions",icon:ShieldCheck,badge:(schemas.data?.items||[]).length},
+   {id:"deploy",label:"Assign, Preview & Deploy",description:"Resolver & OpenWrt deploy",icon:UploadCloud,badge:(assignments.data?.items||[]).length},
+  ]}/>
   <Section title="Project and scope" subtitle="Schemas and profiles are isolated by Project.">
    <div className="config-toolbar"><ProjectPicker projects={projects} projectId={projectId} onChange={value=>{setProjectId(value);setSelectedProfile("");setRevisionId("");setPreview(null);}}/><span className="context-caption">{(schemas.data?.items||[]).length} schemas · {(profiles.data?.items||[]).length} profiles</span></div>
    {projects.loading?<LoadingState label="Loading Projects…"/>:projects.error?<ErrorState error={projects.error} onRetry={projects.reload}/>:null}
   </Section>
   <PageNotice notice={notice}/>{error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
-  {canPerform(user,"configurations.manage")?<Section title="Schema registry" subtitle="Register a typed object schema. Sensitive secret-like fields and open-ended properties are rejected.">
+  {configMode==="schemas"&&canPerform(user,"configurations.manage")?<Section title="Schema registry" subtitle="Register a typed object schema. Sensitive secret-like fields and open-ended properties are rejected.">
    <div className="button-row"><Button type="button" variant="outline" onClick={()=>setSchemaForm({schema_id:"openwrt.wifi.v1",name:"OpenWrt Wi-Fi v1",definition:OPENWRT_WIFI_SCHEMA})}>Load supported OpenWrt Wi-Fi schema</Button></div>
    <form className="form-grid" onSubmit={registerSchema}>
     <Field label="Schema ID"><input value={schemaForm.schema_id} onChange={event=>setSchemaForm({...schemaForm,schema_id:event.target.value})} required/></Field>
@@ -290,7 +312,7 @@ export function ConfigurationPage({user}){
    </form>
    {schemas.loading?<LoadingState label="Loading configuration schemas…"/>:schemas.error?<ErrorState error={schemas.error} onRetry={schemas.reload}/>:schemas.data?.items?.length?<DataTable caption="Registered configuration schemas" columns={[{key:"schema_id",label:"Schema"},{key:"version",label:"Version"},{key:"name",label:"Name"},{key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>}]} rows={schemas.data.items} rowKey={item=>item.schema_record_id}/>:<EmptyState title="No registered schemas" message="Register a configuration schema to define which values a profile can contain."/>}
   </Section>:null}
-  {canPerform(user,"configurations.manage")?<Section title="Create a profile" subtitle="Project, Lab and configured Device scopes feed the existing deterministic resolver.">
+  {configMode==="schemas"&&canPerform(user,"configurations.manage")?<Section title="Create a profile" subtitle="Project, Lab and configured Device scopes feed the existing deterministic resolver.">
    <form className="form-grid" onSubmit={createProfile}>
     <Field label="Profile name"><input value={profileForm.name} onChange={event=>setProfileForm({...profileForm,name:event.target.value})} required/></Field>
     <Field label="Scope"><select value={profileForm.scope_type} onChange={event=>setProfileForm({...profileForm,scope_type:event.target.value,scope_id:""})}><option value="PROJECT">Project defaults</option><option value="LAB">Lab</option><option value="DEVICE">Device</option></select></Field>
@@ -300,6 +322,7 @@ export function ConfigurationPage({user}){
     <div className="form-actions"><Button type="submit" disabled={mutation.loading||!projectId||!profileForm.schema_record_id}>Create profile</Button></div>
    </form>
   </Section>:null}
+  {configMode==="revisions"?<>
   <Section title="Profile revisions" subtitle="Edit a draft, inspect immutable history, publish, roll back or assign a known revision.">
    {profiles.loading?<LoadingState label="Loading configuration profiles…"/>:profiles.error?<ErrorState error={profiles.error} onRetry={profiles.reload}/>:null}
    <div className="form-grid">
@@ -317,6 +340,14 @@ export function ConfigurationPage({user}){
     {canPerform(user,"configurations.publish")?<Button variant="outline" disabled={!selectedProfile||!revisionId||mutation.loading} onClick={applyRevision}><UploadCloud size={14}/>Assign selected revision</Button>:null}
    </div>
   </Section>
+  {canPerform(user,"configurations.manage")?<Section title="Import legacy YAML" subtitle="Imports are parsed with safe_load and rejected when they contain inline secret fields.">
+   <form className="form-grid" onSubmit={importYaml}>
+    <Field label="YAML source" className="full-width"><textarea rows={7} value={yamlText} onChange={event=>setYamlText(event.target.value)} placeholder={"ssid: LabNet\nchannel: 36"}/></Field>
+    <div className="form-actions"><Button type="submit" variant="outline" disabled={!selectedProfile||!yamlText.trim()||mutation.loading}>Import as draft</Button></div>
+   </form>
+  </Section>:null}
+  </>:null}
+  {configMode==="deploy"?<>
   <Section title="Supported Device deployment" subtitle="Push only a validated published revision through a fixed adapter. Assignment alone never sends commands.">
    {selectedProfileRecord?.scope_type!=="DEVICE"?<InlineNotice tone="info">Select a Device-scoped profile whose target is a registered OpenWrt Router to use the OpenWrt Wi-Fi deployment adapter.</InlineNotice>:<>
     <div className="context-caption">{selectedDevice?.name||selectedDeviceId} · {selectedDevice?.vendor||"Unknown vendor"} · {selectedDevice?.host||"Device unavailable"} · {selectedDevice?.status||"Not active"}</div>
@@ -373,13 +404,6 @@ export function ConfigurationPage({user}){
     ]} rows={deploymentHistory.data?.items||[]} rowKey={item=>item.deployment_id} emptyTitle="No device deployments" emptyMessage="A successful or attempted deployment will be retained here."/>}
    </>}
   </Section>
-
-  {canPerform(user,"configurations.manage")?<Section title="Import legacy YAML" subtitle="Imports are parsed with safe_load and rejected when they contain inline secret fields.">
-   <form className="form-grid" onSubmit={importYaml}>
-    <Field label="YAML source" className="full-width"><textarea rows={7} value={yamlText} onChange={event=>setYamlText(event.target.value)} placeholder={"ssid: LabNet\nchannel: 36"}/></Field>
-    <div className="form-actions"><Button type="submit" variant="outline" disabled={!selectedProfile||!yamlText.trim()||mutation.loading}>Import as draft</Button></div>
-   </form>
-  </Section>:null}
   <Section title="Assignment and effective preview" subtitle="Inspect the exact merged values and source provenance before a validation run.">
    <div className="form-grid">
     <Field label="Target type"><select value={target.target_type} onChange={event=>setTarget({...target,target_type:event.target.value,target_id:event.target.value==="PROJECT"?projectId:""})}><option value="PROJECT">Project</option><option value="LAB">Lab</option><option value="DEVICE">Device</option></select></Field>
@@ -389,5 +413,6 @@ export function ConfigurationPage({user}){
    {preview?<div className="config-preview"><div className="config-preview-meta"><strong>Resolved configuration</strong><span>SHA-256 · {preview.configuration_hash}</span></div><pre>{JSON.stringify({values:preview.values,provenance:preview.provenance,assignments:preview.assignments},null,2)}</pre></div>:null}
    {assignments.loading?<LoadingState label="Loading configuration assignments…"/>:assignments.error?<ErrorState error={assignments.error} onRetry={assignments.reload}/>:<DataTable caption="Configuration assignments" columns={[{key:"target_type",label:"Target"},{key:"target_id",label:"Target ID"},{key:"profile_id",label:"Profile"},{key:"revision_id",label:"Revision"},{key:"assigned_at",label:"Assigned",render:item=>new Date(item.assigned_at).toLocaleString()}]} rows={assignments.data?.items||[]} rowKey={item=>item.assignment_id} emptyTitle="No assignments" emptyMessage="Assign a published revision to a Project, Lab or Device."/>}
   </Section>
+  </>:null}
  </div>;
 }
