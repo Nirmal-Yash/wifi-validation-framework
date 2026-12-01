@@ -3,8 +3,9 @@ import {Boxes,GitCompareArrows,Layers} from "lucide-react";
 import {api} from "@/api";
 import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
 import {useWorkspace} from "@/components/workspace-context";
+import {useNotifications} from "@/components/notifications";
 import {canPerform} from "@/permissions";
-import {Button,DataTable,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
+import {Button,ConfirmDialog,DataTable,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
 
 const EMPTY_VARIABLES = "{\n  \"region\": \"\"\n}";
 const stamp=value=>value?new Date(value).toLocaleString():"—";
@@ -41,8 +42,10 @@ export default function InfrastructurePage({user}) {
  const [loading,setLoading]=useState(false);
  const [busy,setBusy]=useState("");
  const [infraMode,setInfraMode]=useState("workspaces");
+ const [confirmOp,setConfirmOp]=useState(null);
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
+ const {notify}=useNotifications();
 
  const selectedWorkspace=workspaces.find(item=>item.workspace_id===workspaceId)||null;
  const selectedPlan=plans.find(item=>item.plan_id===planId)||null;
@@ -103,9 +106,10 @@ export default function InfrastructurePage({user}) {
    const result=await callback();
    setLifecycleVersion(value=>value+1);
    setNotice(success);
+   notify({title:"Infrastructure updated",description:success,tone:"success",category:"INFRASTRUCTURE",route:"/infrastructure"});
    await refresh();
    return result;
-  }catch(exc){setError(exc.message||"Infrastructure operation failed.");return null;}
+  }catch(exc){const msg=exc.message||"Infrastructure operation failed.";setError(msg);notify({title:"Infrastructure action failed",description:msg,tone:"error",category:"INFRASTRUCTURE"});return null;}
   finally{setBusy("");}
  }
  async function createWorkspace(event) {
@@ -118,27 +122,42 @@ export default function InfrastructurePage({user}) {
   }));
   if(item?.workspace_id)setWorkspaceId(item.workspace_id);
  }
+ async function executeDestroyPlan(){
+  if(!selectedWorkspace)return;
+  setConfirmOp(null);
+  const item=await act("plan-create","OpenTofu plan created for review.",()=>api.createInfrastructurePlan(selectedWorkspace.workspace_id,"DESTROY"));
+  if(item?.plan_id)setPlanId(item.plan_id);
+ }
  async function createPlan(kind="APPLY") {
   if(!selectedWorkspace)return;
-  if(kind==="DESTROY"&&!window.confirm("Create a destroy plan for this Lab infrastructure? Review the exact resource actions before approval."))return;
+  if(kind==="DESTROY"){setConfirmOp("destroy-plan");return;}
   const item=await act("plan-create","OpenTofu plan created for review.",()=>api.createInfrastructurePlan(selectedWorkspace.workspace_id,kind));
   if(item?.plan_id)setPlanId(item.plan_id);
  }
- async function approvePlan() {
-  if(!selectedPlan||!window.confirm("Approve this exact plan SHA-256 independently? This does not apply infrastructure."))return;
+ async function executeApprovePlan(){
+  if(!selectedPlan)return;
+  setConfirmOp(null);
   const item=await act("plan-approve","Plan approval recorded.",()=>api.approveInfrastructurePlan(selectedPlan.plan_id,{
    plan_sha256:selectedPlan.plan_sha256,confirmed:true,
   }));
   if(item?.plan_id)setPlanId(item.plan_id);
  }
- async function applyPlan() {
+ function approvePlan() {
   if(!selectedPlan)return;
-  if(selectedPlan.kind==="DESTROY"&&!canDestroy)return;
-  if(!window.confirm("Apply the approved OpenTofu binary plan with SHA-256 "+selectedPlan.plan_sha256+"?"))return;
+  setConfirmOp("approve");
+ }
+ async function executeApplyPlan(){
+  if(!selectedPlan)return;
+  setConfirmOp(null);
   const item=await act("plan-apply","OpenTofu apply finished and evidence was persisted.",()=>api.applyInfrastructurePlan(selectedPlan.plan_id,{
    plan_sha256:selectedPlan.plan_sha256,confirmed:true,
   }));
   if(item?.plan_id)setPlanId(item.plan_id);
+ }
+ function applyPlan() {
+  if(!selectedPlan)return;
+  if(selectedPlan.kind==="DESTROY"&&!canDestroy)return;
+  setConfirmOp("apply");
  }
  async function createBinding(event) {
   event.preventDefault();
@@ -155,10 +174,15 @@ export default function InfrastructurePage({user}) {
   if(!selectedWorkspace)return;
   await act("reconcile","OpenTofu state reconciliation snapshot recorded.",()=>api.reconcileInfrastructure(selectedWorkspace.workspace_id));
  }
- async function recoverWorkspace() {
-  if(!selectedWorkspace||!window.confirm("Reconcile current provider state and create a new recovery plan? This does not apply changes. The new plan requires independent approval and explicit apply."))return;
+ async function executeRecoverWorkspace(){
+  if(!selectedWorkspace)return;
+  setConfirmOp(null);
   const result=await act("recover","A recovery plan has been created for independent review.",()=>api.recoverInfrastructure(selectedWorkspace.workspace_id));
   if(result?.plan?.plan_id)setPlanId(result.plan.plan_id);
+ }
+ function recoverWorkspace() {
+  if(!selectedWorkspace)return;
+  setConfirmOp("recover");
  }
  async function inspectState() {
   if(!selectedWorkspace)return;
@@ -301,5 +325,35 @@ export default function InfrastructurePage({user}) {
   </Section>
   </>:null}
   <p className="muted">P11 uses an operator-managed local module catalogue and local backend. Remote state, live cloud qualification, automatic rollback and provider-side recovery are not claimed. A failed apply blocks subsequent normal plans until explicit P12 recovery.</p>
+  <ConfirmDialog
+   open={Boolean(confirmOp)}
+   title={
+    confirmOp==="destroy-plan"?"Create OpenTofu destroy plan?"
+    :confirmOp==="approve"?"Approve exact OpenTofu plan SHA-256?"
+    :confirmOp==="apply"?"Apply approved OpenTofu plan?"
+    :"Reconcile and generate recovery plan?"
+   }
+   message={
+    confirmOp==="destroy-plan"?"Create a destroy plan for this Lab infrastructure? Review the exact resource actions before approval."
+    :confirmOp==="approve"?`Independently approve plan SHA-256 ${selectedPlan?.plan_sha256||""}? This records approval only and does not mutate resources.`
+    :confirmOp==="apply"?`Apply the approved OpenTofu binary plan with SHA-256 ${selectedPlan?.plan_sha256||""} to this isolated Lab workspace?`
+    :"Reconcile current provider state and create a new recovery plan? This does not apply changes until approved and executed."
+   }
+   confirmLabel={
+    confirmOp==="destroy-plan"?"Create Destroy Plan"
+    :confirmOp==="approve"?"Approve Exact Hash"
+    :confirmOp==="apply"?"Confirm & Apply"
+    :"Generate Recovery Plan"
+   }
+   danger={confirmOp==="destroy-plan"||(confirmOp==="apply"&&selectedPlan?.kind==="DESTROY")}
+   loading={busy!==""}
+   onCancel={()=>setConfirmOp(null)}
+   onConfirm={()=>{
+    if(confirmOp==="destroy-plan")executeDestroyPlan();
+    else if(confirmOp==="approve")executeApprovePlan();
+    else if(confirmOp==="apply")executeApplyPlan();
+    else if(confirmOp==="recover")executeRecoverWorkspace();
+   }}
+  />
  </div>;
 }

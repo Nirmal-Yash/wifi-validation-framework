@@ -2,6 +2,7 @@ import React,{useState} from "react";
 import {Award,Cpu,HardDriveDownload,RefreshCw,ShieldAlert,UploadCloud} from "lucide-react";
 import {api} from "../api";
 import {OperationModeBar} from "@/components/operation-mode";
+import {useNotifications} from "@/components/notifications";
 import {useAsyncLoader,useMutation} from "../hooks";
 import {formatBytes,formatDate} from "../utils";
 import {canAdmin} from "../permissions";
@@ -91,6 +92,7 @@ export function BaselinesPage(){
  </div>;
 }
 export function OperationsPage({user}){
+ const {notify}=useNotifications();
  const mutation=useMutation(),[opsMode,setOpsMode]=useState("firmware"),[confirm,setConfirm]=useState(null),[firmware,setFirmware]=useState({run_id:"",device_id:"",image_path:"",version:"",reason:"",compatible_models:"",expected_sha256:"",signature_path:""}),[rollback,setRollback]=useState({device_id:"",run_id:"",expected_version:"",reason:""}),[waiver,setWaiver]=useState({scope:"RELEASE",target_id:"",issue_code:"",reason:"",expires_at:""});
  const administrator=canAdmin(user);
  const waiverLoader=useAsyncLoader(()=>administrator?api.waivers():Promise.resolve({items:[]}),[administrator],{enabled:administrator});
@@ -101,11 +103,18 @@ export function OperationsPage({user}){
  const createWaiver=event=>{event.preventDefault();setConfirm("waiver");};
  const executeConfirmed=async()=>{
   try{
-   if(confirm==="flash")await mutation.run(()=>api.firmwareOperation({...firmware,compatible_models:firmware.compatible_models.split(",").map(value=>value.trim()).filter(Boolean)}));
-   if(confirm==="rollback")await mutation.run(()=>api.firmwareRollback(rollback.device_id,{run_id:rollback.run_id,expected_version:rollback.expected_version,reason:rollback.reason}));
+   if(confirm==="flash"){
+    await mutation.run(()=>api.firmwareOperation({...firmware,compatible_models:firmware.compatible_models.split(",").map(value=>value.trim()).filter(Boolean)}));
+    notify({title:"Firmware operation queued",description:`Image ${firmware.version} dispatched to ${firmware.device_id}.`,tone:"success",category:"SYSTEM"});
+   }
+   if(confirm==="rollback"){
+    await mutation.run(()=>api.firmwareRollback(rollback.device_id,{run_id:rollback.run_id,expected_version:rollback.expected_version,reason:rollback.reason}));
+    notify({title:"Firmware rollback initiated",description:`Target version ${rollback.expected_version} on ${rollback.device_id}.`,tone:"warning",category:"SYSTEM"});
+   }
    if(confirm==="waiver"){
     await mutation.run(()=>api.createWaiver({...waiver,expires_at:waiver.expires_at?new Date(waiver.expires_at).toISOString():null}));
     await waiverLoader.reload();
+    notify({title:"Release waiver recorded",description:`${waiver.issue_code} waived for ${waiver.target_id}.`,tone:"info",category:"SECURITY"});
    }
    setConfirm(null);
   }catch{setConfirm(null);}

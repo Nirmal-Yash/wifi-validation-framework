@@ -124,6 +124,31 @@ describe("Runs, Run Detail and Test Detail pages",()=>{
   }));
  });
 
+ it("opens PreflightConfirmDialog before launching when api.preflightRun is enabled",async()=>{
+  api.preflightRun=vi.fn().mockResolvedValue({
+   status:"WARNING",ready:true,
+   checks:[{code:"CONCURRENT_LAB_RUN",category:"LOCK",status:"WARN",title:"Active validation Run",detail:"1 run already running"}],
+   impact:{affected_labs:[{lab_id:"lab-demo"}],affected_devices:[],affected_pipelines:[],affected_ansible_plans:[],active_locks:[],summary:"Targets lab-demo"},
+   advisories:{flaky_tests:[{test_id:"wifi.latency",pass_count:3,fail_count:1,sample_size:4}],expiring_waivers:[]},
+  });
+  try{
+   renderWithQuery(<RunsPage user={runOperator}/>);
+   expect(await screen.findByText("RUN-2026-01")).toBeTruthy();
+   fireEvent.click(screen.getByRole("button",{name:"Start Run"}));
+   fireEvent.change(screen.getByLabelText("Firmware version"),{target:{value:"v1.4.0"}});
+   const submitButtons=screen.getAllByRole("button",{name:"Start Run"});
+   fireEvent.click(submitButtons[submitButtons.length-1]);
+   expect(await screen.findByText("Pre-flight Run Readiness")).toBeTruthy();
+   expect(screen.getByText("Active validation Run")).toBeTruthy();
+   fireEvent.click(screen.getByRole("button",{name:"Confirm & Start Run"}));
+   await waitFor(()=>expect(api.launch).toHaveBeenCalledWith(expect.objectContaining({
+    firmware_version:"v1.4.0",strict_preflight:true,
+   })));
+  }finally{
+   delete api.preflightRun;
+  }
+ });
+
  it("evaluates Release Gate and requires confirmation before retrying a failed Run",async()=>{
   renderWithQuery(<RunDetailPage runId="run-01" user={runOperator}/>);
   expect(await screen.findByText("RUN-2026-01")).toBeTruthy();

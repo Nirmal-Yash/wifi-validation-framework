@@ -138,21 +138,22 @@ describe("Pipelines orchestration workspace",()=>{
  });
 
  it("respects confirmation prompts before queueing or cancelling an execution",async()=>{
-  window.confirm.mockReturnValueOnce(false);
   renderPage();
   expect(await screen.findByText("r1")).toBeTruthy();
   fireEvent.click(screen.getByRole("tab",{name:"Executions & Recovery"}));
   const queueButton=await screen.findByRole("button",{name:"Queue published revision"});
   expect(queueButton.disabled).toBe(false);
   fireEvent.click(queueButton);
-  expect(window.confirm).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText("Queue Pipeline Execution?")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
   expect(api.enqueuePipelineExecution).not.toHaveBeenCalled();
 
-  window.confirm.mockReturnValueOnce(true);
   fireEvent.click(queueButton);
+  fireEvent.click(await screen.findByRole("button",{name:"Confirm & Queue Pipeline"}));
   await waitFor(()=>expect(api.enqueuePipelineExecution).toHaveBeenCalledWith("pipe-01",{revision_id:"rev-1"}));
 
   fireEvent.click(await screen.findByRole("button",{name:"Request cancel"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Confirm Cancel"}));
   await waitFor(()=>expect(api.cancelPipelineExecution).toHaveBeenCalledWith("exec-01"));
  });
 
@@ -165,6 +166,7 @@ describe("Pipelines orchestration workspace",()=>{
   fireEvent.click(screen.getByRole("tab",{name:"Executions & Recovery"}));
   expect(await screen.findByText(/Inspect the actual provider\/device state before approving recovery/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button",{name:"Approve recovery"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Confirm Recovery"}));
   await waitFor(()=>expect(api.recoverPipelineExecution).toHaveBeenCalledWith("exec-01"));
   expect(await screen.findByText("Recovery approved. The local worker may now resume execution.")).toBeTruthy();
  });

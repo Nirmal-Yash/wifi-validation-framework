@@ -2593,6 +2593,82 @@ paths:
         "201": {description: Immutable audit checkpoint recorded}
         "403": {description: Caller lacks global `audit.read` or `users.manage`}
         "409": {description: Audit chain verification conflict}
+  /preflight/run:
+    post:
+      operationId: preflightRunReadiness
+      summary: Evaluate cross-domain readiness, active locks, credential health, flakiness, and expiring waivers before launching a validation Run (`execute`)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                project_id: {type: string}
+                lab_id: {type: string}
+                firmware_version: {type: string}
+                performance_policy_revision_id: {type: string}
+                tests: {type: array, items: {type: string}}
+      responses:
+        "200": {description: Run preflight readiness and advisory report}
+        "400": {description: Missing required Project/Lab scope}
+        "403": {description: Caller lacks `execute` permission}
+  /preflight/configuration/{profile_id}/impact:
+    post:
+      operationId: preflightConfigurationImpact
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+      summary: Evaluate redacted diff and downstream Lab/Device/Pipeline blast radius for a configuration revision (`configurations.read`)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                revision_id: {type: string}
+                action: {type: string, enum: [publish, deploy]}
+      responses:
+        "200": {description: Configuration diff and blast-radius report}
+        "400": {description: Invalid action or request body}
+        "403": {description: Caller lacks `configurations.read`}
+        "404": {description: Configuration profile or revision not found}
+  /preflight/network-intent/{profile_id}/impact:
+    post:
+      operationId: preflightNetworkIntentImpact
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+      summary: Evaluate topology revision drift, redacted diff, and impacted Ansible plans before publishing a Network Intent revision (`network_intent.read`)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                revision_id: {type: string}
+      responses:
+        "200": {description: Network intent blast-radius report}
+        "403": {description: Caller lacks `network_intent.read`}
+        "404": {description: Network intent profile or revision not found}
+  /preflight/pipelines/{pipeline_id}:
+    post:
+      operationId: preflightPipelineReadiness
+      parameters:
+        - {name: pipeline_id, in: path, required: true, schema: {type: string}}
+      summary: Evaluate published revision, step config dependencies, device credentials, and active lock contention before executing a Pipeline (`pipelines.read`)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                revision_id: {type: string}
+      responses:
+        "200": {description: Pipeline readiness report}
+        "403": {description: Caller lacks `pipelines.read`}
+        "404": {description: Pipeline or revision not found}
 
 components:
   parameters:

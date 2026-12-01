@@ -6,6 +6,8 @@ import {useAsyncLoader,useMutation} from "@/hooks";
 import {canPerform} from "@/permissions";
 import {restrictedClipboardProps} from "@/lib/clipboard-guard";
 import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
+import {useNotifications} from "@/components/notifications";
+import {PreflightConfirmDialog} from "@/components/preflight-dialog";
 import {Button,DataTable,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
 
 function useProjectSelection(){
@@ -149,6 +151,8 @@ export function ConfigurationPage({user}){
  const [deploymentBusy,setDeploymentBusy]=useState(false);
  const [deploymentError,setDeploymentError]=useState("");
  const [configMode,setConfigMode]=useState("revisions");
+ const [impactModal,setImpactModal]=useState({open:false,loading:false,report:null,error:null,action:null,title:""});
+ const {notify}=useNotifications();
  const selectedSchema=(schemas.data?.items||[]).find(item=>item.schema_record_id===profileForm.schema_record_id);
  const selectedProfileRecord=(profiles.data?.items||[]).find(item=>item.profile_id===selectedProfile);
  const revisions=useAsyncLoader(()=>api.configurationRevisions(selectedProfile),[selectedProfile],{enabled:Boolean(selectedProfile),queryKey:"configuration-revisions"});
@@ -185,9 +189,10 @@ export function ConfigurationPage({user}){
   try{
    const result=await mutation.run(action);
    setNotice(success);
+   notify({title:"Configuration updated",description:success,tone:"success",category:"CONFIG",route:"/configuration"});
    if(refresh){await Promise.all([schemas.reload(),profiles.reload(),assignments.reload(),revisions.reload().catch(()=>null)]);}
    return result;
-  }catch(exc){setError(exc.message||"Configuration operation failed.");return null;}
+  }catch(exc){const msg=exc.message||"Configuration operation failed.";setError(msg);notify({title:"Configuration operation failed",description:msg,tone:"error",category:"CONFIG"});return null;}
  }
  async function registerSchema(event){
   event.preventDefault();
@@ -207,9 +212,24 @@ export function ConfigurationPage({user}){
   const result=await perform(()=>api.createConfigurationRevision(selectedProfile,{values,provenance:{source:"dashboard"}}),"Draft revision created.");
   if(result?.revision_id)setRevisionId(result.revision_id);
  }
+ async function executePublish(){
+  setImpactModal(s=>({...s,open:false}));
+  await perform(()=>api.publishConfigurationRevision(selectedProfile,{revision_id:revisionId}),"Configuration revision published.");
+ }
  async function publish(){
   if(!selectedProfile||!revisionId){setError("Create or select a draft revision first.");return;}
-  await perform(()=>api.publishConfigurationRevision(selectedProfile,{revision_id:revisionId}),"Configuration revision published.");
+  if(typeof api.preflightConfigurationImpact==="function"){
+   setImpactModal({open:true,loading:true,report:null,error:null,action:"publish",title:"Configuration Publication Impact"});
+   try{
+    const report=await api.preflightConfigurationImpact(selectedProfile,{revision_id:revisionId,action:"publish"});
+    setImpactModal({open:true,loading:false,report,error:null,action:"publish",title:"Configuration Publication Impact"});
+    return;
+   }catch(exc){
+    setImpactModal({open:true,loading:false,report:null,error:exc,action:"publish",title:"Configuration Publication Impact"});
+    return;
+   }
+  }
+  await executePublish();
  }
  async function rollback(source){
   const result=await perform(()=>api.rollbackConfigurationRevision(selectedProfile,{source_revision_id:source}),"Rollback draft created from the selected historical revision.");
@@ -235,10 +255,8 @@ export function ConfigurationPage({user}){
   }catch(exc){setDeploymentError(exc.message||"Configuration deployment plan failed.");}
   finally{setDeploymentBusy(false);}
  }
- async function deploySelectedConfiguration(){
-  if(!deploymentPlan||!deploymentConfirmed||!canDeployDevice){
-   setDeploymentError("Review the deployment plan and explicitly confirm the device change.");return;
-  }
+ async function executeDeployConfiguration(){
+  setImpactModal(s=>({...s,open:false}));
   setDeploymentBusy(true);setDeploymentError("");setDeploymentRecord(null);
   try{
    const result=await api.deployConfiguration(selectedProfile,{
@@ -251,8 +269,26 @@ export function ConfigurationPage({user}){
    setDeploymentConfirmed(false);
    await Promise.all([assignments.reload(),deploymentHistory.reload()]);
    setNotice("Device configuration was deployed and verified.");
-  }catch(exc){setDeploymentError(exc.message||"Device configuration deployment failed.");await deploymentHistory.reload().catch(()=>null);}
+   notify({title:"Device configuration deployed",description:`Verified ${result?.result?.verified_fields?.length||0} setting(s) on device ${selectedDevice?.name||selectedDeviceId}.`,tone:"success",category:"CONFIG"});
+  }catch(exc){const msg=exc.message||"Device configuration deployment failed.";setDeploymentError(msg);notify({title:"Deployment failed",description:msg,tone:"error",category:"CONFIG"});await deploymentHistory.reload().catch(()=>null);}
   finally{setDeploymentBusy(false);}
+ }
+ async function deploySelectedConfiguration(){
+  if(!deploymentPlan||!deploymentConfirmed||!canDeployDevice){
+   setDeploymentError("Review the deployment plan and explicitly confirm the device change.");return;
+  }
+  if(typeof api.preflightConfigurationImpact==="function"){
+   setImpactModal({open:true,loading:true,report:null,error:null,action:"deploy",title:"Device Deployment Blast-Radius & Credential Check"});
+   try{
+    const report=await api.preflightConfigurationImpact(selectedProfile,{revision_id:revisionId,action:"deploy"});
+    setImpactModal({open:true,loading:false,report,error:null,action:"deploy",title:"Device Deployment Blast-Radius & Credential Check"});
+    return;
+   }catch(exc){
+    setImpactModal({open:true,loading:false,report:null,error:exc,action:"deploy",title:"Device Deployment Blast-Radius & Credential Check"});
+    return;
+   }
+  }
+  await executeDeployConfiguration();
  }
 
  async function applyRevision(){
@@ -414,5 +450,21 @@ export function ConfigurationPage({user}){
    {assignments.loading?<LoadingState label="Loading configuration assignments…"/>:assignments.error?<ErrorState error={assignments.error} onRetry={assignments.reload}/>:<DataTable caption="Configuration assignments" columns={[{key:"target_type",label:"Target"},{key:"target_id",label:"Target ID"},{key:"profile_id",label:"Profile"},{key:"revision_id",label:"Revision"},{key:"assigned_at",label:"Assigned",render:item=>new Date(item.assigned_at).toLocaleString()}]} rows={assignments.data?.items||[]} rowKey={item=>item.assignment_id} emptyTitle="No assignments" emptyMessage="Assign a published revision to a Project, Lab or Device."/>}
   </Section>
   </>:null}
+  <PreflightConfirmDialog
+   open={impactModal.open}
+   onOpenChange={open=>setImpactModal(s=>({...s,open}))}
+   title={impactModal.title||"Configuration Impact Review"}
+   subtitle="Inspect the redacted configuration diff, assigned Labs/Devices, and credential health before committing."
+   confirmLabel={impactModal.action==="deploy"?"Confirm & Deploy":"Confirm & Publish"}
+   danger={impactModal.action==="deploy"}
+   report={impactModal.report}
+   loading={impactModal.loading}
+   submitting={mutation.loading||deploymentBusy}
+   error={impactModal.error}
+   onConfirm={()=>{
+    if(impactModal.action==="deploy")executeDeployConfiguration();
+    else executePublish();
+   }}
+  />
  </div>;
 }

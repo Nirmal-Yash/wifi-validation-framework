@@ -5,6 +5,7 @@ import {useWorkspace} from "@/components/workspace-context";
 import {useAsyncLoader,useMutation} from "@/hooks";
 import {canPerform} from "@/permissions";
 import {OperationModeBar} from "@/components/operation-mode";
+import {useNotifications} from "@/components/notifications";
 import {Button,DataTable,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
 
 const DEVICE_TYPES=["ROUTER","ACCESS_POINT","CLIENT","MONITOR","SWITCH","SERVER","OTHER"];
@@ -45,6 +46,7 @@ export default function DevicesPage({user}){
  const devices=useAsyncLoader(()=>projectId?api.devices(projectId,labId||undefined,"ACTIVE"):Promise.resolve({items:[]}),
   [projectId,labId],{enabled:Boolean(projectId),queryKey:"device-inventory-list"});
  const mutation=useMutation();
+ const {notify}=useNotifications();
  const projectItems=projects.data?.items||[];
  const labItems=(labs.data?.items||[]).filter(item=>item.status==="ACTIVE");
 
@@ -82,6 +84,7 @@ export default function DevicesPage({user}){
     capabilities,metadata
    }));
    setNotice("Device inventory record created. No connection or network operation was started.");
+   notify({title:"Device registered",description:`${form.name} (${form.device_type}) added to Lab inventory.`,tone:"success",category:"CONFIG",route:"/devices"});
    setForm(emptyForm());setShowCreate(false);await devices.reload();
   }catch(exc){setError(exc.message||"Device could not be created.");}
  }
@@ -91,6 +94,7 @@ export default function DevicesPage({user}){
   try{
    await mutation.run(()=>api.updateDevice(selectedDeviceId,{credential_id:credentialReference.trim()}));
    setNotice("Opaque vault credential reference linked. No secret value was read or returned.");
+   notify({title:"Device credential linked",description:"Linked opaque Credential Vault ID to device.",tone:"success",category:"SECURITY",route:"/devices"});
    setCredentialReference("");await devices.reload();
   }catch(exc){setError(exc.message||"Credential reference could not be linked.");}
  }

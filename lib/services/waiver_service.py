@@ -1,5 +1,5 @@
 from __future__ import annotations
-from datetime import datetime,timezone
+from datetime import datetime,timedelta,timezone
 from lib.domain import ReleaseWaiver,WaiverScope
 from lib.repositories import SQLiteDatabase,SQLiteWaiverRepository,SQLiteEventRepository,SQLiteRunRepository
 from .run_service import generate_ulid
@@ -20,3 +20,28 @@ class WaiverService:
         return waiver
     def active_for(self,target_id:str):
         return [w for w in self.repository.list_active(target_id) if w.is_active()]
+    def list_expiring_soon(self,*,within_hours:float=48.0,now:datetime|None=None)->list[dict[str,object]]:
+        current=now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            current=current.replace(tzinfo=timezone.utc)
+        current_utc=current.astimezone(timezone.utc)
+        horizon=current_utc+timedelta(hours=max(0.0,float(within_hours)))
+        expiring:list[dict[str,object]]=[]
+        for w in self.repository.list_active():
+            if not w.is_active(current_utc) or w.expires_at is None:
+                continue
+            expires=w.expires_at if w.expires_at.tzinfo is not None else w.expires_at.replace(tzinfo=timezone.utc)
+            expires_utc=expires.astimezone(timezone.utc)
+            if current_utc < expires_utc <= horizon:
+                hours_left=round((expires_utc-current_utc).total_seconds()/3600.0,1)
+                expiring.append({
+                    "waiver_id":w.waiver_id,
+                    "scope":w.scope.value,
+                    "target_id":w.target_id,
+                    "issue_code":w.issue_code,
+                    "expires_at":expires_utc.isoformat(),
+                    "hours_remaining":hours_left,
+                    "audit_reference":w.audit_reference,
+                })
+        expiring.sort(key=lambda item: float(item["hours_remaining"]))
+        return expiring

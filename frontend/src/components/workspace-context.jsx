@@ -1,5 +1,6 @@
 import React,{createContext,useCallback,useContext,useEffect,useMemo,useRef,useState} from "react";
 import {api} from "@/api";
+import {useNotifications} from "@/components/notifications";
 
 const WorkspaceContext=createContext(null);
 
@@ -106,19 +107,29 @@ export function WorkspaceProvider({user,children}){
   }catch{/* Selection remains usable when storage is unavailable. */}
  },[username,activeOrganizationId,activeProjectId,activeLabId,contextResolved,error]);
 
+ const {notify}=useNotifications();
  const selectOrganization=useCallback(id=>{
-  savedSelection.current={organizationId:String(id||""),projectId:"",labId:""};
+  const nextId=String(id||"");
+  savedSelection.current={organizationId:nextId,projectId:"",labId:""};
   setContextResolved(false);
-  setActiveOrganizationId(String(id||""));setActiveProjectId("");setActiveLabId("");setError("");
- },[]);
+  setActiveOrganizationId(nextId);setActiveProjectId("");setActiveLabId("");setError("");
+  const matched=organizations.find(o=>o.organization_id===nextId);
+  if(nextId)notify({title:"Organization context updated",description:`Active organization set to ${matched?.name||nextId}.`,tone:"info",category:"WORKSPACE",durationMs:2800});
+ },[organizations,notify]);
  const selectProject=useCallback(id=>{
-  savedSelection.current={...savedSelection.current,organizationId:activeOrganizationId,projectId:String(id||""),labId:""};
-  setActiveProjectId(String(id||""));setActiveLabId("");setError("");
- },[activeOrganizationId]);
+  const nextId=String(id||"");
+  savedSelection.current={...savedSelection.current,organizationId:activeOrganizationId,projectId:nextId,labId:""};
+  setActiveProjectId(nextId);setActiveLabId("");setError("");
+  const matched=projects.find(p=>p.project_id===nextId);
+  if(nextId)notify({title:"Project scope switched",description:`Workspace scoped to ${matched?.name||nextId}.`,tone:"info",category:"WORKSPACE",durationMs:2800});
+ },[activeOrganizationId,projects,notify]);
  const selectLab=useCallback(id=>{
-  savedSelection.current={...savedSelection.current,organizationId:activeOrganizationId,projectId:activeProjectId,labId:String(id||"")};
-  setActiveLabId(String(id||""));setError("");
- },[activeOrganizationId,activeProjectId]);
+  const nextId=String(id||"");
+  savedSelection.current={...savedSelection.current,organizationId:activeOrganizationId,projectId:activeProjectId,labId:nextId};
+  setActiveLabId(nextId);setError("");
+  const matched=labs.find(l=>l.lab_id===nextId);
+  if(nextId)notify({title:"Lab target selected",description:`Active validation lab: ${matched?.name||nextId}.`,tone:"info",category:"WORKSPACE",durationMs:2600});
+ },[activeOrganizationId,activeProjectId,labs,notify]);
 
  const retry=useCallback(()=>{setContextResolved(false);setRetryKey(value=>value+1);},[]);
  const selectedOrganization=organizations.find(item=>item.organization_id===activeOrganizationId)||null;

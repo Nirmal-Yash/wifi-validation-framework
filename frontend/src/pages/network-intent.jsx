@@ -2,6 +2,8 @@ import React,{useEffect,useMemo,useState} from "react";
 import {Cpu,FileCode2,Network,RefreshCw,ShieldCheck,Terminal,UploadCloud} from "lucide-react";
 import {api} from "@/api";
 import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
+import {useNotifications} from "@/components/notifications";
+import {PreflightConfirmDialog} from "@/components/preflight-dialog";
 import {useWorkspace} from "@/components/workspace-context";
 import {useAsyncLoader} from "@/hooks";
 import {canPerform} from "@/permissions";
@@ -180,6 +182,8 @@ export default function NetworkIntentPage({user}) {
   const rows=capabilityReports.data?.items||[];
   return rows;
  },[capabilityReports.data]);
+ const {notify}=useNotifications();
+ const [publishImpactModal,setPublishImpactModal]=useState({open:false,loading:false,report:null,error:null});
 
  function parseDefinition() {
   let parsed;
@@ -196,12 +200,15 @@ export default function NetworkIntentPage({user}) {
   try{
    const result=await after();
    setNotice(success);
+   notify({title:"Network Intent updated",description:success,tone:"success",category:"INTENT",route:"/network-intent"});
    setValidation(null);
    await profiles.reload().catch(()=>null);
    await revisions.reload().catch(()=>null);
    return result;
   }catch(exc){
-   setError(exc.message||"Network intent operation failed.");
+   const msg=exc.message||"Network intent operation failed.";
+   setError(msg);
+   notify({title:"Network Intent error",description:msg,tone:"error",category:"INTENT"});
    return null;
   }finally{
    setBusyAction("");
@@ -261,14 +268,30 @@ export default function NetworkIntentPage({user}) {
   if(item){setRevisionId(item.revision_id);setDefinitionText(formatJson(item.definition));}
  }
 
- async function publishRevision() {
-  if(!profileId||!revisionId)return;
+ async function executePublishRevision() {
+  setPublishImpactModal(s=>({...s,open:false}));
   const item=await runAction(
    "publish",
    "Network Intent revision published. Publication required a published topology revision and complete observed capability support.",
    ()=>api.publishNetworkIntentRevision(profileId,{revision_id:revisionId}),
   );
   if(item)setRevisionId(item.revision_id);
+ }
+
+ async function publishRevision() {
+  if(!profileId||!revisionId)return;
+  if(typeof api.preflightNetworkIntentImpact==="function"){
+   setPublishImpactModal({open:true,loading:true,report:null,error:null});
+   try{
+    const report=await api.preflightNetworkIntentImpact(profileId,{revision_id:revisionId});
+    setPublishImpactModal({open:true,loading:false,report,error:null});
+    return;
+   }catch(exc){
+    setPublishImpactModal({open:true,loading:false,report:null,error:exc});
+    return;
+   }
+  }
+  await executePublishRevision();
  }
 
  async function rollbackRevision() {
@@ -664,5 +687,17 @@ export default function NetworkIntentPage({user}) {
    {targetDeviceId&&!capabilityReports.loading&&!capabilityReports.error?<DataTable caption="Device capability observations" rows={latestCapabilityReports} rowKey={item=>item.report_id} columns={reportColumns} emptyTitle="No observed capability reports" emptyMessage="The selected Device has not yet been inspected by a capability-aware provider or device discovery adapter."/>:null}
   </Section>
   </>:null}
+  <PreflightConfirmDialog
+   open={publishImpactModal.open}
+   onOpenChange={open=>setPublishImpactModal(s=>({...s,open}))}
+   title="Network Intent Publish Impact"
+   subtitle="Verify bound topology revision alignment, intent diff, and downstream Ansible automation plans before publishing."
+   confirmLabel="Confirm & Publish Intent"
+   report={publishImpactModal.report}
+   loading={publishImpactModal.loading}
+   submitting={busyAction==="publish"}
+   error={publishImpactModal.error}
+   onConfirm={executePublishRevision}
+  />
  </div>;
 }

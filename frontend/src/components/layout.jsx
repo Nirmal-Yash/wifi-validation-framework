@@ -3,9 +3,12 @@ import {useAsyncLoader} from "@/hooks";
 import {api} from "@/api";
 import {GlobalSearch} from "@/components/global-search";
 import {
- Activity,BarChart3,ChevronDown,ChevronRight,ClipboardList,FileArchive,Workflow,RefreshCw,
+ Activity,BarChart3,BookOpen,ChevronDown,ChevronRight,ClipboardList,Compass,FileArchive,Workflow,RefreshCw,
  FileCheck2,GitCompare,LayoutDashboard,LogOut,SlidersHorizontal,Wifi,ShieldCheck,Users,KeyRound,Settings2,Router,
 } from "lucide-react";
+import {NetRegressLogo} from "@/components/brand-logo";
+import {NotificationBellDrawer} from "@/components/notifications";
+import {FirstRunTourDialog,HelpDrawerButton} from "@/components/help-drawer";
 import {navigate} from "@/router";
 import {canAccessRoute,canExecute,canPerform} from "@/permissions";
 import {DropdownMenu,DropdownMenuContent,DropdownMenuItem,DropdownMenuLabel,DropdownMenuSeparator,DropdownMenuTrigger} from "@/components/ui/dropdown-menu";
@@ -48,6 +51,10 @@ const navGroups=[
   ["baselines","/baselines","Baselines",FileCheck2],
   ["operations","/operations","Operations",SlidersHorizontal],
  ]},
+ {title:"Manual & Onboarding",items:[
+  ["getting-started","/getting-started","Getting started",Compass],
+  ["docs","/docs","Engineering docs",BookOpen],
+ ]},
 ];
 const pageMeta={
  dashboard:{section:"Workspace",title:"Workspace overview",description:"Inspect lab readiness, validation activity and evidence from one local workspace."},
@@ -70,10 +77,12 @@ const pageMeta={
  infrastructure:{section:"Operations",title:"Infrastructure",description:"Provision approved Lab-scoped infrastructure with isolated OpenTofu state, reviewed plans and reconciliation."},
  baselines:{section:"Governance",title:"Baselines",description:"Promote trusted Run evidence into reusable validation baselines."},
  operations:{section:"Governance",title:"Operations",description:"Perform explicitly authorized firmware and release-governance actions."},
+ "getting-started":{section:"Onboarding",title:"Getting started",description:"Interactive onboarding checklist, live workspace verification, and role playbooks."},
+ docs:{section:"Documentation",title:"Engineering manual",description:"Production architecture specifications, deployment runbooks, native codecs, and troubleshooting."},
 };
 function Brand(){
  return <a href="/" className="brand" onClick={event=>{event.preventDefault();navigate("/");}}>
-  <span className="brand-mark">NR</span>
+  <NetRegressLogo size={32}/>
   <span className="brand-wordmark"><strong>NetRegress</strong><small>NETWORK LAB PLATFORM</small></span>
  </a>;
 }
@@ -125,6 +134,7 @@ function ProviderConnectivityIndicator({workspace,user}){
 }
 
 function AppShellContent({user,routeName,onLogout,children}){
+ const [tourOpen,setTourOpen]=React.useState(false);
  const meta=pageMeta[routeName]||{section:"Workspace",title:"Runner",description:"NetRegress standalone validation operations."};
  const workspace=useWorkspace();
  const visibleGroups=navGroups.map(group=>({
@@ -186,7 +196,7 @@ function AppShellContent({user,routeName,onLogout,children}){
      <GlobalSearch navigationItems={searchItems} workspace={workspace}/>
      <ProviderConnectivityIndicator workspace={workspace} user={user}/>
      {workspace.error?<span className="workspace-context-error" role="status"><span>{workspace.error}</span><button type="button" onClick={workspace.retry} aria-label="Retry loading workspace context" title="Retry workspace context"><RefreshCw size={13}/>Retry</button></span>:null}
-     <span className="local-pill" title="Standalone local application runtime">Local runtime</span><span className="topbar-divider"/><ThemeToggle/><UserMenu user={user} onLogout={onLogout}/>
+     <span className="local-pill" title="Standalone local application runtime">Local runtime</span><span className="topbar-divider"/><NotificationBellDrawer/><HelpDrawerButton routeName={routeName} onOpenTour={()=>setTourOpen(true)}/><ThemeToggle/><UserMenu user={user} onLogout={onLogout}/>
     </div>
    </header>
    <main id="main-content" className={"content-body"+(routeName==="topologies"?" content-body--studio":"")} tabIndex="-1">
@@ -194,6 +204,7 @@ function AppShellContent({user,routeName,onLogout,children}){
     <div className="page-content" key={routeName+window.location.pathname+window.location.search}>{children}</div>
    </main>
    <footer className="app-footer"><span>NetRegress · Network validation platform</span><span>Local-first · Evidence-led validation</span></footer>
+   <FirstRunTourDialog open={tourOpen} onOpenChange={setTourOpen}/>
   </SidebarInset>
  </SidebarProvider></TooltipProvider>;
 }

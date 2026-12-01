@@ -78,6 +78,9 @@ from lib.services.configuration_deployer import (
     ConfigurationDeploymentConflict, ConfigurationDeploymentError,
     ConfigurationDeploymentNotFound, ConfigurationDeploymentService,
 )
+from lib.services.preflight_service import (
+    PreflightConflictError, PreflightError, PreflightNotFoundError, PreflightReadinessService,
+)
 from lib.services.credential_vault import (
     CredentialVaultError, CredentialVaultNotFound, CredentialVaultPolicyError,
     CredentialVaultService,
@@ -159,6 +162,7 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         provider_session_service=topology_apply.provider_session_service,
     )
     pipeline_service=PipelineService(query.database)
+    preflight=PreflightReadinessService(query.database)
     organization_repository=SQLiteOrganizationRepository(query.database)
     project_repository=SQLiteProjectRepository(query.database)
     lab_repository=SQLiteLabRepository(query.database)
@@ -620,6 +624,18 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             performance_policy_hash=policy_revision["policy_hash"]
         firmware=str(payload.get("firmware_version","v1.0"))
         tests=tuple(str(x) for x in (payload.get("tests") or ()))
+        strict_preflight=bool(payload.get("strict_preflight",False))
+        if strict_preflight:
+            preflight_report=preflight.evaluate_run_preflight(
+                project_id=project_id,
+                lab_id=lab_id,
+                tests=tests,
+                firmware_version=firmware,
+                performance_policy_revision_id=performance_policy_revision_id,
+            )
+            if not preflight_report["ready"]:
+                blockers="; ".join(c["detail"] for c in preflight_report["checks"] if c["status"]=="BLOCK")
+                return error("PREFLIGHT_BLOCKED",blockers or "Run failed strict preflight validation",409)
         try:key=IdempotencyStore.validate_key(request.headers.get("Idempotency-Key",""))
         except RequestSecurityError as exc:return error("INVALID_IDEMPOTENCY_KEY",str(exc),400)
         request_hash=hashlib.sha256(json.dumps({"firmware_version":firmware,"tests":list(tests),"project_id":project_id,"lab_id":lab_id,"performance_policy_revision_id":performance_policy_revision_id},sort_keys=True,separators=(",",":")).encode()).hexdigest()
@@ -4044,6 +4060,85 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         idempotency_store_response(scope,key,request_hash,result,200)
         return ok(result)
 
+    @api.post("/preflight/run")
+    def preflight_run():
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return error("INVALID_REQUEST", "preflight payload must be a JSON object", 400)
+        raw = session.get("netregress_user") or {}
+        wildcard = session.get("netregress_user") is None or tuple(raw.get("projects", ())) == ("*",)
+        project_id = str(payload.get("project_id", "")).strip() or None
+        lab_id = str(payload.get("lab_id", "")).strip() or None
+        if not wildcard and (not project_id or not lab_id):
+            return error("PROJECT_AND_LAB_REQUIRED", "Select a Project and one of its Labs before checking run preflight", 400)
+        denied = require("execute", project_id=project_id, global_scope=project_id is None)
+        if denied is not None:
+            return denied
+        tests = tuple(str(x) for x in (payload.get("tests") or ()))
+        firmware = str(payload.get("firmware_version", "v1.0"))
+        perf_rev = str(payload.get("performance_policy_revision_id") or "").strip() or None
+        report = preflight.evaluate_run_preflight(
+            project_id=project_id,
+            lab_id=lab_id,
+            tests=tests,
+            firmware_version=firmware,
+            performance_policy_revision_id=perf_rev,
+        )
+        return ok(report)
+
+    @api.post("/preflight/configuration/<profile_id>/impact")
+    def preflight_configuration_impact(profile_id):
+        _item, denied = _configuration_profile_permission(profile_id, "configurations.read")
+        if denied is not None:
+            return denied
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return error("INVALID_REQUEST", "preflight payload must be a JSON object", 400)
+        revision_id = str(payload.get("revision_id") or "").strip() or None
+        action = str(payload.get("action") or "publish").strip().lower()
+        if action not in {"publish", "deploy"}:
+            return error("INVALID_REQUEST", "action must be 'publish' or 'deploy'", 400)
+        try:
+            report = preflight.evaluate_config_impact(profile_id, revision_id=revision_id, action=action)
+        except PreflightNotFoundError as exc:
+            return error("NOT_FOUND", str(exc), 404)
+        return ok(report)
+
+    @api.post("/preflight/network-intent/<profile_id>/impact")
+    def preflight_network_intent_impact(profile_id):
+        profile = network_intent.get_profile(profile_id)
+        if profile is None:
+            return error("NOT_FOUND", "Network intent profile not found", 404)
+        denied = require_permission("network_intent.read", project_id=profile["project_id"])
+        if denied is not None:
+            return denied
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return error("INVALID_REQUEST", "preflight payload must be a JSON object", 400)
+        revision_id = str(payload.get("revision_id") or "").strip() or None
+        try:
+            report = preflight.evaluate_intent_impact(profile_id, revision_id=revision_id)
+        except PreflightNotFoundError as exc:
+            return error("NOT_FOUND", str(exc), 404)
+        return ok(report)
+
+    @api.post("/preflight/pipelines/<pipeline_id>")
+    def preflight_pipeline(pipeline_id):
+        pipe = pipeline_service.get_pipeline(pipeline_id)
+        if pipe is None:
+            return error("NOT_FOUND", "Pipeline not found", 404)
+        denied = require_permission("pipelines.read", project_id=pipe["project_id"])
+        if denied is not None:
+            return denied
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return error("INVALID_REQUEST", "preflight payload must be a JSON object", 400)
+        revision_id = str(payload.get("revision_id") or "").strip() or None
+        try:
+            report = preflight.evaluate_pipeline_preflight(pipeline_id, revision_id=revision_id)
+        except PreflightNotFoundError as exc:
+            return error("NOT_FOUND", str(exc), 404)
+        return ok(report)
 
     ctx = ApiContext(
         auth=auth,

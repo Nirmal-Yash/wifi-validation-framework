@@ -361,5 +361,9 @@ export const api={
  workspaceLabs:id=>request("/workspace/projects/"+encode(id)+"/labs"),
  createWorkspaceLab:(id,payload)=>request("/workspace/projects/"+encode(id)+"/labs",{method:"POST",body:JSON.stringify(payload)}),
  updateWorkspaceLab:(id,payload)=>request("/workspace/labs/"+encode(id),{method:"PATCH",body:JSON.stringify(payload)}),
+ preflightRun:payload=>request("/preflight/run",{method:"POST",body:JSON.stringify(payload)}),
+ preflightConfigurationImpact:(profileId,payload={})=>request("/preflight/configuration/"+encode(profileId)+"/impact",{method:"POST",body:JSON.stringify(payload)}),
+ preflightNetworkIntentImpact:(profileId,payload={})=>request("/preflight/network-intent/"+encode(profileId)+"/impact",{method:"POST",body:JSON.stringify(payload)}),
+ preflightPipeline:(pipelineId,payload={})=>request("/preflight/pipelines/"+encode(pipelineId),{method:"POST",body:JSON.stringify(payload)}),
 
 };

@@ -6,7 +6,9 @@ import {formatDate} from "@/utils";
 import {canPerform} from "@/permissions";
 import {nonSelectableChromeProps,restrictedClipboardProps} from "@/lib/clipboard-guard";
 import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
+import {useNotifications} from "@/components/notifications";
 import {Button,ConfirmDialog,DataTable,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
+import { NetRegressLogo } from "@/components/brand-logo";
 import {DropdownMenu,DropdownMenuContent,DropdownMenuItem,DropdownMenuLabel,DropdownMenuSeparator,DropdownMenuTrigger} from "@/components/ui/dropdown-menu";
 
 function TokenNotice({title,token,onDismiss}){
@@ -37,6 +39,7 @@ export function WorkspacePage({user}){
  const [labForm,setLabForm]=useState({name:"",provider_id:"gns3"});
  const [memberForm,setMemberForm]=useState({username:"",role_id:"project_viewer"});
  const mutation=useMutation();
+ const {notify}=useNotifications();
  const users=useAsyncLoader(()=>api.identityUsers(),[],{queryKey:"identity-users",enabled:canManageMembers});
  const projectRoles=useAsyncLoader(()=>api.identityRoles("PROJECT"),[],{queryKey:"project-roles",enabled:canManageMembers||canPerform(user,"roles.read")});
  const selectedOrg=(organizations.data?.items||[]).find(item=>item.organization_id===organizationId)||null;
@@ -46,23 +49,23 @@ export function WorkspacePage({user}){
 
  const createOrganization=async event=>{
   event.preventDefault();
-  try{const item=await mutation.run(()=>api.createOrganization(organizationForm));setOrganizationId(item.organization_id);setOrganizationForm({slug:"",name:""});setShowOrgForm(false);await organizations.reload();}
+  try{const item=await mutation.run(()=>api.createOrganization(organizationForm));setOrganizationId(item.organization_id);setOrganizationForm({slug:"",name:""});setShowOrgForm(false);await organizations.reload();notify({title:"Organization created",description:`Created organization ${item.name||item.slug}.`,tone:"success",category:"WORKSPACE"});}
   catch{}
  };
  const createProject=async event=>{
   event.preventDefault();
   if(!organizationId)return;
-  try{const item=await mutation.run(()=>api.createProject({...projectForm,organization_id:organizationId}));setProjectId(item.project_id);setProjectForm({slug:"",name:""});setShowProjectForm(false);await projects.reload();}
+  try{const item=await mutation.run(()=>api.createProject({...projectForm,organization_id:organizationId}));setProjectId(item.project_id);setProjectForm({slug:"",name:""});setShowProjectForm(false);await projects.reload();notify({title:"Project created",description:`Created project ${item.name||item.slug}.`,tone:"success",category:"WORKSPACE"});}
   catch{}
  };
  const createLab=async event=>{
   event.preventDefault();
-  try{await mutation.run(()=>api.createWorkspaceLab(projectId,labForm));setLabForm({name:"",provider_id:"gns3"});await labs.reload();}
+  try{await mutation.run(()=>api.createWorkspaceLab(projectId,labForm));setLabForm({name:"",provider_id:"gns3"});await labs.reload();notify({title:"Lab provisioned in workspace",description:`Added Lab (${labForm.provider_id}).`,tone:"success",category:"WORKSPACE"});}
   catch{}
  };
  const addMember=async event=>{
   event.preventDefault();
-  try{await mutation.run(()=>api.addWorkspaceMember(projectId,{username:memberForm.username,role_id:memberForm.role_id}));setMemberForm({username:"",role_id:"project_viewer"});await members.reload();}
+  try{await mutation.run(()=>api.addWorkspaceMember(projectId,{username:memberForm.username,role_id:memberForm.role_id}));setMemberForm({username:"",role_id:"project_viewer"});await members.reload();notify({title:"Member role assigned",description:"Updated project membership.",tone:"success",category:"SECURITY"});}
   catch{}
  };
  const setMemberRole=async(item,roleId)=>{
@@ -353,7 +356,7 @@ export function AccountAccessPage({mode="activate"}){
   }catch{}
  };
  return <div className="connection-shell"><section className="connection-panel" aria-labelledby="account-access-heading">
-  <div className="brand"><span className="brand-mark">NR</span><span className="brand-wordmark"><strong>NetRegress</strong><small>LOCAL ACCOUNT SECURITY</small></span></div>
+  <div className="brand"><NetRegressLogo size={34}/><span className="brand-wordmark"><strong>NetRegress</strong><small>LOCAL ACCOUNT SECURITY</small></span></div>
   <h1 id="account-access-heading">{isReset?"Set a new password":"Activate your account"}</h1>
   <p>{isReset?"Use the one-time password-reset token supplied by your workspace Owner.":"Use the invitation token supplied by your workspace Owner to activate this local account."}</p>
   {mutation.error?<InlineNotice tone="danger">{mutation.error.message}</InlineNotice>:null}

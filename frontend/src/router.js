@@ -21,6 +21,8 @@ export function routeFor(pathname=window.location.pathname){
   if(path==="/pipelines")return{name:"pipelines"};
   if(path==="/infrastructure")return{name:"infrastructure"};
   if(path==="/administration")return{name:"administration"};
+  if(path==="/getting-started")return{name:"getting-started"};
+  if(path==="/docs")return{name:"docs"};
   if(path==="/activate")return{name:"account-access",mode:"activate"};
   if(path==="/reset-password")return{name:"account-access",mode:"reset"};
   return{name:"not-found"};

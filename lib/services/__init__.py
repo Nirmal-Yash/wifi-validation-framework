@@ -165,6 +165,10 @@ _EXPORTS = {
     "ConfigurationDeploymentError": (".configuration_deployer", "ConfigurationDeploymentError"),
     "ConfigurationDeploymentNotFound": (".configuration_deployer", "ConfigurationDeploymentNotFound"),
     "ConfigurationDeploymentConflict": (".configuration_deployer", "ConfigurationDeploymentConflict"),
+    "PreflightReadinessService": (".preflight_service", "PreflightReadinessService"),
+    "PreflightError": (".preflight_service", "PreflightError"),
+    "PreflightNotFoundError": (".preflight_service", "PreflightNotFoundError"),
+    "PreflightConflictError": (".preflight_service", "PreflightConflictError"),
 }
 
 __all__ = tuple(_EXPORTS)

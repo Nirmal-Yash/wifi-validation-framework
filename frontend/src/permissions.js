@@ -12,6 +12,7 @@ export const ROUTE_PERMISSIONS=Object.freeze({
  workspace:["workspace.read"],devices:["devices.read"],topologies:["topology.read"],"network-intent":["network_intent.read"],
  credentials:["credentials.read"],configuration:["configurations.read"],pipelines:["pipelines.read"],infrastructure:["infrastructure.read"],
  administration:["users.read","roles.read","permissions.read","audit.read"],
+ "getting-started":[],docs:[],
 });
 const LEGACY_PERMISSION_ALIAS=Object.freeze({
  "workspace.read":"view","projects.read":"view","labs.read":"view","runs.read":"view",
@@ -47,5 +48,7 @@ export const canAdmin=subject=>canPerform(subject,"workspace.manage");
 export const canOwner=subject=>canPerform(subject,"system.manage");
 export const canAccessRoute=(subject,routeName)=>{
  const required=ROUTE_PERMISSIONS[routeName];
- return Boolean(required&&required.some(permission=>canPerform(subject,permission)));
+ if(!required)return false;
+ if(required.length===0)return true;
+ return required.some(permission=>canPerform(subject,permission));
 };

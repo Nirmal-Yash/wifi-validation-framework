@@ -5,9 +5,11 @@ import {HierarchicalSteps,OperationModeBar} from "@/components/operation-mode";
 import PipelineGraphEditor from "@/components/pipeline-graph-editor";
 import {validatePipelineGraph} from "@/pipeline-graph";
 import {useWorkspace} from "@/components/workspace-context";
+import {useNotifications} from "@/components/notifications";
+import {PreflightConfirmDialog} from "@/components/preflight-dialog";
 import {useAsyncLoader,useMutation} from "@/hooks";
 import {canPerform} from "@/permissions";
-import {Button,DataTable,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
+import {Button,ConfirmDialog,DataTable,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
 
 const STARTER={steps:[{
  key:"provision",type:"WIFI_LAB_PROVISION",name:"Provision the reference Wi-Fi Lab",
@@ -40,6 +42,9 @@ export default function PipelinesPage({user}){
  const [definition,setDefinition]=useState(STARTER);const [showEditor,setShowEditor]=useState(false);
  const [pipelineMode,setPipelineMode]=useState("designer");
  const [notice,setNotice]=useState("");const [error,setError]=useState("");
+ const [queuePreflight,setQueuePreflight]=useState({open:false,loading:false,report:null,error:null});
+ const [confirmOp,setConfirmOp]=useState(null);
+ const {notify}=useNotifications();
  const canManage=canPerform(user,"pipelines.manage");const canExecute=canPerform(user,"pipelines.execute");
  const projects=useAsyncLoader(()=>workspace.activeOrganizationId?api.workspaceProjects({organization_id:workspace.activeOrganizationId}):Promise.resolve({items:[]}),[workspace.activeOrganizationId],{enabled:Boolean(workspace.activeOrganizationId),queryKey:"pipeline-projects"});
  const projectRows=projects.data?.items||[];
@@ -80,8 +85,17 @@ export default function PipelinesPage({user}){
 
  async function act(operation,success){
   setError("");setNotice("");
-  try{const result=await mutation.run(operation);setNotice(success);return result;}
-  catch(exc){setError(exc.message||"Pipeline operation failed.");return null;}
+  try{
+   const result=await mutation.run(operation);
+   setNotice(success);
+   notify({title:"Pipeline updated",description:success,tone:"success",category:"PIPELINE",route:"/pipelines"});
+   return result;
+  }catch(exc){
+   const msg=exc.message||"Pipeline operation failed.";
+   setError(msg);
+   notify({title:"Pipeline action failed",description:msg,tone:"error",category:"PIPELINE"});
+   return null;
+  }
  }
  async function saveDefinition(event){
   event.preventDefault();
@@ -100,21 +114,51 @@ export default function PipelinesPage({user}){
   },pipelineId?"New immutable pipeline revision published.":"Pipeline created and its first revision published.");
   if(result){setShowEditor(false);await Promise.all([pipelines.reload().catch(()=>null),detail.reload().catch(()=>null)]);}
  }
- async function enqueue(){
-  if(!publishedRevision){setError("Publish a pipeline revision before execution.");return;}
-  if(!window.confirm("Queue this immutable pipeline revision for execution in the selected Lab?"))return;
+ async function executeEnqueue(){
+  if(!publishedRevision)return;
+  setQueuePreflight(s=>({...s,open:false}));
   const result=await act(()=>api.enqueuePipelineExecution(pipelineId,{revision_id:publishedRevision.revision_id}),"Pipeline execution queued. A local worker must be running to process it.");
   if(result?.execution_id){setExecutionId(result.execution_id);await Promise.all([executions.reload().catch(()=>null),executionDetail.reload().catch(()=>null)]);}
  }
- async function cancel(){
-  if(!selectedExecution||!window.confirm("Request cancellation? An in-flight provider operation will not be forcibly interrupted."))return;
-  await act(()=>api.cancelPipelineExecution(selectedExecution.execution_id),"Pipeline cancellation requested.");
-  await Promise.all([executions.reload().catch(()=>null),executionDetail.reload().catch(()=>null)]);
+ async function enqueue(){
+  if(!publishedRevision){setError("Publish a pipeline revision before execution.");return;}
+  if(typeof api.preflightPipeline==="function"){
+   setQueuePreflight({open:true,loading:true,report:null,error:null});
+   try{
+    const report=await api.preflightPipeline(pipelineId,{revision_id:publishedRevision.revision_id});
+    setQueuePreflight({open:true,loading:false,report,error:null});
+   }catch(exc){
+    setQueuePreflight({open:true,loading:false,report:null,error:exc});
+   }
+   return;
+  }
+  setQueuePreflight({
+   open:true,loading:false,error:null,
+   report:{
+    status:"READY",ready:true,
+    checks:[{code:"PIPELINE_REVISION_READY",category:"PIPELINE",status:"PASS",title:"Published revision ready",detail:"Queue this immutable pipeline revision for execution in the selected Lab."}],
+    impact:{affected_labs:[{lab_id:labId}],affected_devices:[],affected_pipelines:[{pipeline_id:pipelineId}],affected_ansible_plans:[],active_locks:[],summary:"Ready to queue immutable pipeline revision."},
+   },
+  });
  }
- async function recover(){
-  if(!selectedExecution||!window.confirm("Have you inspected the actual GNS3/device state and confirmed it is safe to resume?"))return;
-  await act(()=>api.recoverPipelineExecution(selectedExecution.execution_id),"Recovery approved. The local worker may now resume execution.");
-  await Promise.all([executions.reload().catch(()=>null),executionDetail.reload().catch(()=>null)]);
+ async function executeConfirmOp(){
+  const kind=confirmOp;
+  setConfirmOp(null);
+  if(kind==="cancel"&&selectedExecution){
+   await act(()=>api.cancelPipelineExecution(selectedExecution.execution_id),"Pipeline cancellation requested.");
+   await Promise.all([executions.reload().catch(()=>null),executionDetail.reload().catch(()=>null)]);
+  }else if(kind==="recover"&&selectedExecution){
+   await act(()=>api.recoverPipelineExecution(selectedExecution.execution_id),"Recovery approved. The local worker may now resume execution.");
+   await Promise.all([executions.reload().catch(()=>null),executionDetail.reload().catch(()=>null)]);
+  }
+ }
+ function cancel(){
+  if(!selectedExecution)return;
+  setConfirmOp("cancel");
+ }
+ function recover(){
+  if(!selectedExecution)return;
+  setConfirmOp("recover");
  }
  function editSelected(){
   if(!selectedPipeline)return;
@@ -229,5 +273,27 @@ export default function PipelinesPage({user}){
    {execution.status==="RECOVERY_REQUIRED"?<InlineNotice tone="warning">Inspect the actual provider/device state before approving recovery. The dashboard does not assume an interrupted operation failed or automatically repeat it.</InlineNotice>:null}
   </Section>:null}
   </>:null}
+  <PreflightConfirmDialog
+   open={queuePreflight.open}
+   onOpenChange={open=>setQueuePreflight(s=>({...s,open}))}
+   title="Queue Pipeline Execution?"
+   subtitle="Verify published pipeline revision, step configuration references, device credentials, and Lab resource locks before enqueueing."
+   confirmLabel="Confirm & Queue Pipeline"
+   report={queuePreflight.report}
+   loading={queuePreflight.loading}
+   submitting={mutation.loading}
+   error={queuePreflight.error}
+   onConfirm={executeEnqueue}
+  />
+  <ConfirmDialog
+   open={Boolean(confirmOp)}
+   title={confirmOp==="cancel"?"Request pipeline cancellation?":"Approve pipeline recovery?"}
+   message={confirmOp==="cancel"?"An in-flight provider operation will not be forcibly interrupted, and step states remain audited.":"Have you inspected the actual GNS3/device state and confirmed it is safe for the local worker to resume?"}
+   confirmLabel={confirmOp==="cancel"?"Confirm Cancel":"Confirm Recovery"}
+   danger={confirmOp==="cancel"}
+   loading={mutation.loading}
+   onCancel={()=>setConfirmOp(null)}
+   onConfirm={executeConfirmOp}
+  />
  </div>;
 }

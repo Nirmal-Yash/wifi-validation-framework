@@ -148,6 +148,7 @@ describe("Infrastructure OpenTofu automation workspace",()=>{
 
   rerender(<InfrastructurePage user={reviewerUser}/>);
   fireEvent.click(await screen.findByRole("button",{name:"Approve exact plan hash"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Approve Exact Hash"}));
   await waitFor(()=>expect(api.approveInfrastructurePlan).toHaveBeenCalledWith("plan-01",{
    plan_sha256:"deadbeef0123456789abcdef",
    confirmed:true,
@@ -172,6 +173,7 @@ describe("Infrastructure OpenTofu automation workspace",()=>{
   expect(screen.getByRole("button",{name:"Validate and create plan"}).disabled).toBe(true);
   fireEvent.click(screen.getByRole("tab",{name:"Bindings & Drift"}));
   fireEvent.click(await screen.findByRole("button",{name:"Reconcile and prepare recovery plan"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Generate Recovery Plan"}));
   await waitFor(()=>expect(api.recoverInfrastructure).toHaveBeenCalledWith("ws-01"));
  });
 });

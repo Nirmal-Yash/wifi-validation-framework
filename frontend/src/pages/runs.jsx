@@ -8,6 +8,8 @@ import {Button,DataTable,ErrorState,Field,InlineNotice,LoadingState,Pagination,S
 import {OperationModeBar} from "../components/operation-mode";
 import {canPerform} from "../permissions";
 import {useWorkspace} from "@/components/workspace-context";
+import {useNotifications} from "@/components/notifications";
+import {PreflightConfirmDialog} from "@/components/preflight-dialog";
 import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from "@/components/ui/dialog";
 
 export default function RunsPage({user}){
@@ -32,21 +34,43 @@ export default function RunsPage({user}){
  },[workspace.activeOrganizationId,workspace.activeProjectId,workspace.activeLabId]);
  const loader=useAsyncLoader(()=>api.runs({project_id:filters.project_id,firmware:filters.firmware,lab:filters.lab,profile:filters.profile,status:filters.status,outcome:filters.outcome,page:filters.page,limit:25}),[filters.project_id,filters.firmware,filters.lab,filters.profile,filters.status,filters.outcome,filters.page],{refreshMs:10000});
  const mutation=useMutation(),canLaunch=canPerform(user,"runs.execute");
+ const {notify}=useNotifications();
+ const [preflightState,setPreflightState]=useState({open:false,loading:false,report:null,error:null,payload:null});
  const statusOptions=useMemo(()=>["","QUEUED","PREPARING","LAB_HEALTH_CHECK","RUNNING","FINALIZING","COMPLETED","FAILED","LAB_FAILED","CANCELLED","ABORTED"],[]);
  const apply=event=>{event.preventDefault();setFilters(current=>({...current,page:1}));setRunMode("history");};
  const clearFilters=()=>setFilters({project_id:workspace.activeProjectId||"",firmware:"",lab:workspace.activeLabId||"",profile:"",status:"",outcome:"",page:1});
  const activeFilterCount=[filters.project_id,filters.firmware,filters.lab,filters.profile,filters.status,filters.outcome].filter(Boolean).length;
- const startRun=async event=>{event.preventDefault();try{
-  await mutation.run(()=>api.launch({
+ const executeLaunch=async(launchPayload)=>{
+  try{
+   const res=await mutation.run(()=>api.launch(launchPayload));
+   setPreflightState({open:false,loading:false,report:null,error:null,payload:null});
+   setShowLaunch(false);
+   notify({title:"Validation Run started",description:`Firmware ${launchPayload.firmware_version} dispatched (${res?.run_id||"accepted"}).`,tone:"success",category:"RUN",route:res?.run_id?"/runs/"+encodeURIComponent(res.run_id):"/runs",actionLabel:"View Run"});
+   await loader.reload();
+  }catch{}
+ };
+ const startRun=async event=>{
+  event.preventDefault();
+  const launchPayload={
    firmware_version:form.firmware_version.trim()||"v1.0",
    tests:form.tests.split(",").map(item=>item.trim()).filter(Boolean),
    project_id:form.project_id,
    lab_id:form.lab_id,
    performance_policy_revision_id:form.performance_policy_revision_id||null,
-  }));
-  setShowLaunch(false);
-  await loader.reload();
- }catch{}};
+  };
+  if(typeof api.preflightRun==="function"){
+   setPreflightState({open:true,loading:true,report:null,error:null,payload:launchPayload});
+   try{
+    const report=await api.preflightRun(launchPayload);
+    setPreflightState({open:true,loading:false,report,error:null,payload:{...launchPayload,strict_preflight:true}});
+    return;
+   }catch(err){
+    setPreflightState({open:true,loading:false,report:null,error:err,payload:launchPayload});
+    return;
+   }
+  }
+  await executeLaunch(launchPayload);
+ };
  if(loader.loading&&!loader.data)return <LoadingState label="Loading Run history…"/>;
  if(loader.error&&!loader.data)return <ErrorState error={loader.error} onRetry={loader.reload}/>;
  const data=loader.data;
@@ -122,5 +146,17 @@ export default function RunsPage({user}){
     </form>
    </DialogContent>
   </Dialog>
+  <PreflightConfirmDialog
+   open={preflightState.open}
+   onOpenChange={open=>setPreflightState(s=>({...s,open}))}
+   title="Pre-flight Run Readiness"
+   subtitle="Cross-domain verification across Lab inventory, Credential Vault, active locks, and flaky test history."
+   confirmLabel="Confirm & Start Run"
+   report={preflightState.report}
+   loading={preflightState.loading}
+   submitting={mutation.loading}
+   error={preflightState.error}
+   onConfirm={()=>{if(preflightState.payload)executeLaunch(preflightState.payload);}}
+  />
  </div>;
 }

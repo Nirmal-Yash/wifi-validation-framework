@@ -3,6 +3,7 @@ import {ArrowLeft,ShieldAlert} from "lucide-react";
 import {navigate,routeFor} from "@/router";
 import {useRoute} from "@/hooks";
 import AppShell from "@/components/layout";
+import { NetRegressLogo } from "@/components/brand-logo";
 import LoginPage from "@/pages/auth";
 import {Button,LoadingState,Section} from "@/components/ui";
 import {useSession} from "@/auth/session-provider";
@@ -32,6 +33,8 @@ const TopologyStudioPage=lazy(()=>import("@/pages/topologies"));
 const NetworkIntentPage=lazy(()=>import("@/pages/network-intent"));
 const PipelinesPage=lazy(()=>import("@/pages/pipelines"));
 const InfrastructurePage=lazy(()=>import("@/pages/infrastructure"));
+const GettingStartedPage=lazy(()=>import("@/pages/getting-started"));
+const DocsPage=lazy(()=>import("@/pages/docs"));
 
 function NotFound(){
  return <Section title="Page not found" subtitle="This route is not part of the NetRegress Runner UI.">
@@ -46,7 +49,7 @@ function Forbidden(){
 }
 function RunnerUnavailable({message}){
  return <div className="connection-shell"><section className="connection-panel" role="alert" aria-labelledby="connection-heading">
-  <div className="brand"><span className="brand-mark">NR</span><span className="brand-wordmark"><strong>NetRegress</strong><small>VALIDATION RUNNER</small></span></div>
+  <div className="brand"><NetRegressLogo size={34}/><span className="brand-wordmark"><strong>NetRegress</strong><small>VALIDATION RUNNER</small></span></div>
   <h1 id="connection-heading">Runner connection unavailable</h1>
   <p>{message||"The UI cannot reach the Runner API."}</p>
   <p>Start the backend and frontend together from the repository root:</p>
@@ -112,6 +115,8 @@ export default function App(){
   case"pipelines":page=<PipelinesPage user={user}/>;break;
   case"infrastructure":page=<InfrastructurePage user={user}/>;break;
   case"administration":page=<AdministrationPage user={user}/>;break;
+  case"getting-started":page=<GettingStartedPage user={user}/>;break;
+  case"docs":page=<DocsPage user={user}/>;break;
   default:page=<NotFound/>;break;
  }
  return <AppShell user={user} routeName={route.name} onLogout={logout}><Suspense fallback={<LoadingState label="Loading module…"/>}>{page}</Suspense></AppShell>;

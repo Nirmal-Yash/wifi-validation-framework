@@ -1,6 +1,7 @@
 import React,{useState} from "react";
 import {Activity,Eye,EyeOff,LockKeyhole,ShieldCheck,Wifi} from "lucide-react";
 import {Button,Field,InlineNotice} from "@/components/ui";
+import { NetRegressLogo } from "@/components/brand-logo";
 import {restrictedClipboardProps} from "@/lib/clipboard-guard";
 
 export default function LoginPage({onLogin,onBootstrap,setupRequired=false,notice,onDismissNotice}){
@@ -26,7 +27,7 @@ export default function LoginPage({onLogin,onBootstrap,setupRequired=false,notic
  };
  return <div className="login-shell">
   <section className="login-brand-panel">
-   <div className="login-brand"><span className="brand-mark">NR</span><div><strong>NetRegress</strong><small>VALIDATION RUNNER</small></div></div>
+   <div className="login-brand"><NetRegressLogo size={38}/><div><strong>NetRegress</strong><small>VALIDATION RUNNER</small></div></div>
    <div className="login-brand-copy"><div className="eyebrow"><span className="hero-live-dot"/>LOCAL-FIRST VALIDATION PLATFORM</div><h1>Engineering confidence, backed by evidence.</h1><p>Operate WiFi validation with traceable Runs, trustworthy environment checks, regression intelligence and integrity-verified evidence.</p></div>
    <div className="login-feature-grid">
     <div className="login-feature"><span><Activity size={17}/></span><div><strong>Execution visibility</strong><small>Understand lifecycle and test outcomes.</small></div></div>
@@ -37,7 +38,7 @@ export default function LoginPage({onLogin,onBootstrap,setupRequired=false,notic
   </section>
   <section className="login-form-panel">
    <div className="login-form-wrap">
-    <div className="mobile-login-brand"><span className="brand-mark">NR</span><strong>NetRegress</strong></div>
+    <div className="mobile-login-brand"><NetRegressLogo size={32}/><strong>NetRegress</strong></div>
     <div className="login-heading"><div className="eyebrow">{setupRequired?"FIRST-TIME SETUP":"SECURE ACCESS"}</div><h2>{setupRequired?"Create your Owner account":"Welcome back"}</h2><p>{setupRequired?"Set the local Global Owner credentials for this Runner. This setup can only be completed once.":"Sign in to your local validation workspace."}</p></div>
     {notice?<div className="login-notice"><InlineNotice tone="warning">{notice}</InlineNotice>{onDismissNotice?<button type="button" onClick={onDismissNotice} aria-label="Dismiss message">×</button>:null}</div>:null}
     <form className="login-form" onSubmit={submit}>

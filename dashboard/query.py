@@ -1186,6 +1186,58 @@ class DashboardQueryService:
             "assessments": assessments,
         }
 
+    def _recent_flaky_history(
+        self,
+        *,
+        lab_id: str | None = None,
+        project_id: str | None = None,
+        limit_runs: int = 8,
+    ) -> tuple[dict[str, tuple[str, ...]], list[dict[str, Any]]]:
+        with self.database.connection() as connection:
+            runs = connection.execute(
+                "SELECT run_id FROM runs "
+                "WHERE lifecycle = 'COMPLETED' "
+                "AND (? IS NULL OR lab_id = ?) "
+                "AND (? IS NULL OR project_id = ?) "
+                "ORDER BY created_at DESC LIMIT ?",
+                (lab_id, lab_id, project_id, project_id, limit_runs),
+            ).fetchall()
+            if len(runs) < 2:
+                return {}, []
+            per_test: dict[str, list[str]] = {}
+            for row in runs:
+                attempt_row = connection.execute(
+                    "SELECT attempt_id FROM attempts WHERE run_id = ? ORDER BY number DESC LIMIT 1",
+                    (row["run_id"],),
+                ).fetchone()
+                if attempt_row is None:
+                    continue
+                results = connection.execute(
+                    "SELECT test_id, status FROM test_results WHERE attempt_id = ?",
+                    (attempt_row["attempt_id"],),
+                ).fetchall()
+                for res in results:
+                    per_test.setdefault(str(res["test_id"]), []).append(str(res["status"]))
+
+        flaky_map: dict[str, tuple[str, ...]] = {}
+        flaky_summary: list[dict[str, Any]] = []
+        for test_id in sorted(per_test):
+            obs = tuple(per_test[test_id])
+            pass_count = sum(1 for item in obs if item == "PASS")
+            fail_count = sum(1 for item in obs if item == "FAIL")
+            if pass_count > 0 and fail_count > 0:
+                flaky_map[test_id] = obs
+                transitions = sum(1 for prev, curr in zip(obs, obs[1:]) if prev != curr)
+                flaky_summary.append({
+                    "test_id": test_id,
+                    "pass_count": pass_count,
+                    "fail_count": fail_count,
+                    "transitions": transitions,
+                    "sample_size": len(obs),
+                    "history": list(obs),
+                })
+        return flaky_map, flaky_summary
+
     def release_gate(self, current_run_id: str, baseline_run_id: str) -> dict[str, Any]:
         current = self.run_repository.get(current_run_id)
         if current is None:
@@ -1196,11 +1248,13 @@ class DashboardQueryService:
 
         baseline_env = self.environment_class(baseline_run_id)
         current_env = self.environment_class(current_run_id)
+        flaky_map, flaky_tests = self._recent_flaky_history(lab_id=current.lab_id)
         report = self.regression_service.compare_runs(
             baseline_run_id=baseline_run_id,
             current_run_id=current_run_id,
             baseline_environment_class=baseline_env,
             current_environment_class=current_env,
+            flaky_history=flaky_map or None,
         )
         current_results = self._latest_results(current_run_id)
         required_list = []
@@ -1210,7 +1264,8 @@ class DashboardQueryService:
             except KeyError:
                 required_list.append(self.test_registry.resolve_or_fallback(selected).test_id)
         required = tuple(dict.fromkeys(required_list))
-        waivers = tuple(WaiverService.from_sqlite(self.database).repository.list_active())
+        waiver_service = WaiverService.from_sqlite(self.database)
+        waivers = tuple(waiver_service.repository.list_active())
         decision = ReleaseGateEvaluator().evaluate(
             ReleaseGateInput(
                 run_lifecycle=current.lifecycle.value,
@@ -1227,6 +1282,38 @@ class DashboardQueryService:
                 waivers=waivers,
             )
         )
+        relevant_targets = {current_run_id, "*"} | set(required)
+        expiring_waivers = [
+            item for item in waiver_service.list_expiring_soon(within_hours=48.0)
+            if item["target_id"] in relevant_targets
+        ]
+        baseline_age_days = None
+        if current.created_at and baseline.created_at:
+            curr_dt = current.created_at
+            base_dt = baseline.created_at
+            if curr_dt.tzinfo is None:
+                from datetime import timezone as _tz
+                curr_dt = curr_dt.replace(tzinfo=_tz.utc)
+            if base_dt.tzinfo is None:
+                from datetime import timezone as _tz
+                base_dt = base_dt.replace(tzinfo=_tz.utc)
+            baseline_age_days = round(max(0.0, (curr_dt - base_dt).total_seconds() / 86400.0), 1)
+        preflight_warnings = []
+        if baseline_age_days is not None and baseline_age_days >= 14.0:
+            preflight_warnings.append({
+                "code": "STALE_BASELINE",
+                "message": f"Baseline run is {baseline_age_days} days older than the current run.",
+            })
+        if flaky_tests:
+            preflight_warnings.append({
+                "code": "FLAKY_TESTS_DETECTED",
+                "message": f"{len(flaky_tests)} test(s) exhibited mixed PASS/FAIL history in recent lab runs.",
+            })
+        if expiring_waivers:
+            preflight_warnings.append({
+                "code": "WAIVER_EXPIRING_SOON",
+                "message": f"{len(expiring_waivers)} active waiver(s) expire within 48 hours.",
+            })
         return {
             "status": decision.status.value,
             "accepted": decision.accepted,
@@ -1247,6 +1334,10 @@ class DashboardQueryService:
             "baseline_run_id": baseline_run_id,
             "comparability": report.comparability.value,
             "comparability_reason": report.reason,
+            "flaky_tests": flaky_tests,
+            "expiring_waivers": expiring_waivers,
+            "baseline_age_days": baseline_age_days,
+            "preflight_warnings": preflight_warnings,
         }
 
     def sync_queue(self, limit: int = 50) -> dict[str, Any]:
