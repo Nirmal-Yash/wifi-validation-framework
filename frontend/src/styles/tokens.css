@@ -1,17 +1,17 @@
 /* NetRegress shared design tokens — semantic values map to the active theme. */
 :root {
-  --nr-sidebar-expanded: 270px;
-  --nr-sidebar-collapsed: 76px;
+  --nr-sidebar-expanded: 256px;
+  --nr-sidebar-collapsed: 74px;
   --nr-content-max: 1720px;
-  --nr-page-gutter: clamp(18px, 2.25vw, 34px);
+  --nr-page-gutter: clamp(16px, 1.75vw, 24px);
 
   --nr-font-sans: Roboto, "Roboto Flex", "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --nr-font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  --nr-type-caption: 0.6875rem;
-  --nr-type-label: 0.75rem;
+  --nr-type-caption: 0.75rem;
+  --nr-type-label: 0.8125rem;
   --nr-type-body: 0.875rem;
   --nr-type-section: 1rem;
-  --nr-type-title: clamp(1.55rem, 2.15vw, 2.05rem);
+  --nr-type-title: clamp(1.375rem, 1.85vw, 1.75rem);
   --nr-line-tight: 1.2;
   --nr-line-body: 1.5;
 

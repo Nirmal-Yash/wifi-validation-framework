@@ -241,6 +241,7 @@ export default function TopologyStudioPage({user}){
  const nativeOperationRows=nativeOperations.data?.items||[];
  const nodes=definition.nodes||[];
  const links=definition.links||[];
+ const selectedProfile=profileRows.find(item=>item.profile_id===profileId)||null;
  const selectedRevision=revisionRows.find(item=>item.revision_id===revisionId)||null;
  const activePresentationRevision=presentationRevisionRows.filter(item=>item.topology_revision_id===revisionId&&item.presentation).sort((a,b)=>(b.revision_number||0)-(a.revision_number||0))[0]||null;
  const activePresentation=presentationDraft||activePresentationRevision?.presentation||createDefaultPresentation(definition);
@@ -354,13 +355,19 @@ export default function TopologyStudioPage({user}){
    payload.set("file",packetTracerFile);
    const result=await api.importPacketTracerTopology(payload);
    setPacketTracerResult(result);
+   loadedRevisionProfileRef.current=result.profile.profile_id;
    setProfileId(result.profile.profile_id);
    setRevisionId(result.revision.revision_id);
-   resetEditorDefinition(result.revision.definition||emptyDefinition());
+   const importedDef=result.revision.definition||emptyDefinition();
+   resetEditorDefinition(importedDef);
+   const defaultPres=createDefaultPresentation(importedDef);
+   setPresentationDraft(defaultPres);
+   setPresentationDirty(false);
+   setViewport(fitPresentationViewport(resolveTopologyPresentation(importedDef,defaultPres).nodes));
    setNotice("Packet Tracer project imported as a new immutable native source and a DRAFT topology revision. Provider templates remain unmapped until explicitly selected.");
    setPacketTracerFile(null);
    setActivePopout("");
-   await profiles.reload().catch(()=>null);
+   await Promise.allSettled([profiles.reload(),revisions.reload(),nativeSources.reload()]);
   }catch(exc){
    setError(exc.message||"Packet Tracer import failed.");
   }finally{
@@ -401,13 +408,23 @@ export default function TopologyStudioPage({user}){
    payload.set("file",nativeFile);
    const result=await api.importNativeTopology(payload);
    setNativeImportResult(result);
+   loadedRevisionProfileRef.current=result.profile.profile_id;
    setProfileId(result.profile.profile_id);
    setRevisionId(result.revision.revision_id);
-   resetEditorDefinition(result.revision.definition||emptyDefinition());
+   const importedDef=result.revision.definition||emptyDefinition();
+   resetEditorDefinition(importedDef);
+   const importedPres=result.presentation?.presentation||createDefaultPresentation(importedDef);
+   setPresentationDraft(importedPres);
+   setPresentationDirty(false);
+   if(importedPres.viewport?.width&&importedPres.viewport?.height){
+    setViewport({x:importedPres.viewport.x,y:importedPres.viewport.y,width:importedPres.viewport.width,height:importedPres.viewport.height});
+   }else{
+    setViewport(fitPresentationViewport(resolveTopologyPresentation(importedDef,importedPres).nodes));
+   }
    setNativeFile(null);
    setActivePopout("");
    setNotice(result.report?.format_id+" project imported into a new DRAFT topology profile. Publish the canonical and presentation revisions before export.");
-   await profiles.reload().catch(()=>null);
+   await Promise.allSettled([profiles.reload(),revisions.reload(),presentationRevisions.reload(),nativeArtifacts.reload()]);
   }catch(exc){
    setError(exc.message||"Native topology import failed.");
   }finally{
@@ -848,6 +865,11 @@ export default function TopologyStudioPage({user}){
   if(result?.profile_id){
    setProfileId(result.profile_id);setRevisionId("");resetEditorDefinition(emptyDefinition());setShowProfileForm(false);
   }
+ }
+ async function toggleProfileStatus(nextStatus){
+  if(!canManage||!profileId)return;
+  const updated=await runMutation(()=>api.updateTopologyProfile(profileId,{status:nextStatus}),nextStatus==="ARCHIVED"?"Topology profile archived.":"Topology profile reactivated.");
+  if(updated?.profile_id){await profiles.reload().catch(()=>null);}
  }
  function addNode(event){
   event.preventDefault();if(!canManage)return;setError("");setNotice("");
@@ -1315,27 +1337,42 @@ export default function TopologyStudioPage({user}){
         if(item.kind==="TEXT")return <text key={item.id} x={item.canvasX} y={item.canvasY} fill={stroke} fontSize={style.font_size||14} textAnchor={style.text_align==="center"?"middle":style.text_align==="end"?"end":"start"} opacity={opacity} pointerEvents="none">{item.text||""}</text>;
         return <g key={item.id} pointerEvents="none"><rect x={item.canvasX} y={item.canvasY} width={item.width||120} height={item.height||64} stroke={stroke} fill={fill} strokeDasharray="5 3"/><text x={item.canvasX+6} y={item.canvasY+18} fill="currentColor" fontSize="10">Asset reference · {item.asset_path||"image"}</text></g>;
        })}
-       {presentationModel.links.filter(link=>presentationLayerVisible(link.layout,presentationModel.layers)).map(link=>{
-        const source=renderNodeById[link.source_node_id],target=renderNodeById[link.target_node_id];
-        if(!source||!target)return null;
-        const layout=link.layout||{};
-        return <g key={link.id} role="button" tabIndex="0" aria-label={"Select link "+link.id+" from "+source.name+" to "+target.name}
-         aria-pressed={selectedLink===link.id} onPointerDown={event=>event.stopPropagation()}
-         onClick={event=>{event.stopPropagation();selectCanvasLink(link);}}
-         onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();selectCanvasLink(link);}}} style={{cursor:"pointer"}}>
-         <path d={presentationLinkPath(source,target,link,presentationModel.coordinateSpace,presentationModel.canvas)} fill="none" stroke="transparent" strokeWidth="14"/>
-         <path d={presentationLinkPath(source,target,link,presentationModel.coordinateSpace,presentationModel.canvas)} fill="none" stroke={selectedLink===link.id?"var(--warning)":"var(--primary)"} strokeWidth={selectedLink===link.id?4.5:2.8} strokeDasharray={layout.style?.dash||undefined}/>
-         {layout.label?<text x={(source.canvasX+target.canvasX)/2} y={(source.canvasY+target.canvasY)/2-8} fill="currentColor" fontSize="11">{layout.label}</text>:null}
-         <title>{link.source_interface_name||link.source_adapter+"/"+link.source_port} ↔ {link.target_interface_name||link.target_adapter+"/"+link.target_port}</title>
-        </g>;
-       })}
+       {(()=>{
+        const visibleLinks=presentationModel.links.filter(link=>presentationLayerVisible(link.layout,presentationModel.layers));
+        const pairTotals=new Map();
+        const pairCursors=new Map();
+        for(const item of visibleLinks){
+         const key=[item.source_node_id,item.target_node_id].sort().join("|");
+         pairTotals.set(key,(pairTotals.get(key)||0)+1);
+        }
+        return visibleLinks.map(link=>{
+         const source=renderNodeById[link.source_node_id],target=renderNodeById[link.target_node_id];
+         if(!source||!target)return null;
+         const pairKey=[link.source_node_id,link.target_node_id].sort().join("|");
+         const pairIndex=pairCursors.get(pairKey)||0;
+         pairCursors.set(pairKey,pairIndex+1);
+         const pairCount=pairTotals.get(pairKey)||1;
+         const layout=link.layout||{};
+         const d=presentationLinkPath(source,target,link,presentationModel.coordinateSpace,presentationModel.canvas,pairIndex,pairCount);
+         return <g key={link.id} role="button" tabIndex="0" aria-label={"Select link "+link.id+" from "+source.name+" to "+target.name}
+          aria-pressed={selectedLink===link.id} onPointerDown={event=>event.stopPropagation()}
+          onClick={event=>{event.stopPropagation();selectCanvasLink(link);}}
+          onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();selectCanvasLink(link);}}} style={{cursor:"pointer"}}>
+          <path d={d} fill="none" stroke="transparent" strokeWidth="14"/>
+          <path d={d} fill="none" stroke={selectedLink===link.id?"var(--warning)":"var(--primary)"} strokeWidth={selectedLink===link.id?4.2:2.6} strokeLinecap="round" strokeDasharray={layout.style?.dash||undefined}/>
+          {layout.label?<text x={(source.canvasX+target.canvasX)/2} y={(source.canvasY+target.canvasY)/2-10} fill="currentColor" fontSize="11" fontWeight="600">{layout.label}</text>:null}
+          <title>{link.source_interface_name||link.source_adapter+"/"+link.source_port} ↔ {link.target_interface_name||link.target_adapter+"/"+link.target_port}</title>
+         </g>;
+        });
+       })()}
        {[...renderNodes].sort((a,b)=>(a.layout.z_index||0)-(b.layout.z_index||0)).filter(node=>presentationLayerVisible(node.layout,presentationModel.layers)).map(node=>{
         const matches=!nodeSearch.trim()||[node.name,node.id,node.node_type,node.template_id,node.vendor,node.displayLabel].some(value=>String(value||"").toLowerCase().includes(nodeSearch.trim().toLowerCase()));
         const locked=presentationLayerLocked(node.layout,presentationModel.layers);
         const isSelected=selectedNodes.includes(node.id);
         const isHovered=hoveredNodeId===node.id;
         const labelText=String(node.displayLabel||node.name||node.id).slice(0,22);
-        const labelWidth=Math.max(76,Math.min(168,labelText.length*7.2+20));
+        const labelWidth=Math.max(72,Math.min(164,labelText.length*7+18));
+        const attachedLinks=presentationModel.links.filter(link=>link.source_node_id===node.id||link.target_node_id===node.id);
         return <g key={node.id} transform={"translate("+node.canvasX+" "+node.canvasY+") rotate("+node.rotation+")"} role="button" tabIndex="0"
          aria-label={"Select node "+node.displayLabel} aria-pressed={isSelected}
          onPointerEnter={()=>{if(!dragging)setHoveredNodeId(node.id);}}
@@ -1345,21 +1382,23 @@ export default function TopologyStudioPage({user}){
          onPointerDown={event=>{setPanning(null);setHoveredNodeId("");startNodeDrag(event,node.id);}}
          onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();setSelectedNodes(current=>current.includes(node.id)?current:[node.id]);setSelectedNode(node.id);setSelectedLink("");setInspectorOpen(true);}}}
          style={{cursor:locked?"not-allowed":linkMode?"crosshair":"grab",outline:"none"}} opacity={matches?1:0.22}>
-         {isSelected||isHovered||(nodeSearch.trim()&&matches)?<circle cx="0" cy="-6" r="30" fill={isSelected?"color-mix(in srgb,var(--primary) 18%,transparent)":"color-mix(in srgb,var(--ring) 10%,transparent)"} stroke={nodeSearch.trim()&&matches?"var(--warning)":isSelected?"var(--primary)":"var(--ring)"} strokeWidth={isSelected?2.5:1.5} strokeDasharray={isSelected?undefined:"4 3"}/>:null}
+         {isSelected||isHovered||(nodeSearch.trim()&&matches)?<circle cx="0" cy="-6" r="27" fill={isSelected?"color-mix(in srgb,var(--primary) 16%,transparent)":"color-mix(in srgb,var(--ring) 10%,transparent)"} stroke={nodeSearch.trim()&&matches?"var(--warning)":isSelected?"var(--primary)":"var(--ring)"} strokeWidth={isSelected?2.2:1.5} strokeDasharray={isSelected?undefined:"4 3"}/>:null}
          <DeviceNodeGlyph nodeType={node.node_type} vendor={node.vendor} operatingSystem={node.operating_system} image={node.image} name={node.name} x={0} y={-6} scale={1.18} selected={selectedNode===node.id}/>
-         <rect x={-labelWidth/2} y="22" width={labelWidth} height="22" rx="6" fill={isSelected?"var(--primary)":"var(--card)"} fillOpacity={isSelected?0.96:0.92} stroke={isSelected?"var(--primary)":"var(--border)"} strokeWidth="1"/>
-         <text x="0" y="36.5" textAnchor="middle" fill={isSelected?"#ffffff":"var(--foreground)"} fontSize="11.5" fontWeight="680">{labelText}</text>
-         {showLiveObservations&&liveObservedNodeStates?.[node.id]?<g className="topology-live-badge" transform="translate(22 -24)" pointerEvents="none"><circle r="5" fill={String(liveObservedNodeStates[node.id]?.status||liveObservedNodeStates[node.id]||"").toUpperCase()==="STARTED"?"#16a34a":"#d97706"} stroke="var(--background)" strokeWidth="1.5"/></g>:null}
+         <rect x={-labelWidth/2} y="18" width={labelWidth} height="20" rx="6" fill={isSelected?"var(--primary)":"var(--card)"} fillOpacity={isSelected?0.96:0.94} stroke={isSelected?"var(--primary)":"var(--border)"} strokeWidth="1"/>
+         <text x="0" y="31.5" textAnchor="middle" fill={isSelected?"#ffffff":"var(--foreground)"} fontSize="11.5" fontWeight="680">{labelText}</text>
+         {showLiveObservations&&liveObservedNodeStates?.[node.id]?<g className="topology-live-badge" transform="translate(20 -22)" pointerEvents="none"><circle r="5" fill={String(liveObservedNodeStates[node.id]?.status||liveObservedNodeStates[node.id]||"").toUpperCase()==="STARTED"?"#16a34a":"#d97706"} stroke="var(--background)" strokeWidth="1.5"/></g>:null}
          {(node.interfaces||[]).map(interfaceItem=>{
-          const attached=presentationModel.links.find(link=>(link.source_node_id===node.id&&link.source_interface_name===interfaceItem.name)||(link.target_node_id===node.id&&link.target_interface_name===interfaceItem.name));
+          const attached=attachedLinks.find(link=>(link.source_node_id===node.id&&link.source_interface_name===interfaceItem.name)||(link.target_node_id===node.id&&link.target_interface_name===interfaceItem.name));
           const other=attached?(attached.source_node_id===node.id?renderNodeById[attached.target_node_id]:renderNodeById[attached.source_node_id]):null;
-          const point=presentationPortPoint(node,interfaceItem,other);
+          const samePair=attached?attachedLinks.filter(link=>(link.source_node_id===attached.source_node_id&&link.target_node_id===attached.target_node_id)||(link.source_node_id===attached.target_node_id&&link.target_node_id===attached.source_node_id)):[];
+          const linkIdx=attached?Math.max(0,samePair.findIndex(item=>item.id===attached.id)):0;
+          const point=presentationPortPoint(node,interfaceItem,other,linkIdx,samePair.length||1);
           const portActive=isSelected||isHovered||linkMode||Boolean(portSelection);
           return <g key={interfaceItem.name} role="button" tabIndex="0" aria-label={"Connect port "+node.name+" "+interfaceItem.name}
-           opacity={portActive?1:0.35}
+           opacity={portActive?1:0.55}
            onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();chooseTopologyPort(node,interfaceItem);}}
            onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();chooseTopologyPort(node,interfaceItem);}}} style={{cursor:canManage?"crosshair":"pointer"}}>
-           <circle cx={point.x-node.canvasX} cy={point.y-node.canvasY} r={portActive?5:3.5} fill={portSelection?.node_id===node.id&&portSelection?.interface_name===interfaceItem.name?"var(--warning)":"var(--primary)"} stroke="var(--background)" strokeWidth="1.5"/>
+           <circle cx={point.x-node.canvasX} cy={point.y-node.canvasY} r={portActive?4.5:3.2} fill={portSelection?.node_id===node.id&&portSelection?.interface_name===interfaceItem.name?"var(--warning)":"var(--primary)"} stroke="var(--background)" strokeWidth="1.4"/>
            <title>{interfaceItem.name} · {interfaceItem.adapter}/{interfaceItem.port}</title>
           </g>;
          })}
@@ -1469,6 +1508,8 @@ export default function TopologyStudioPage({user}){
     workspace={workspace}
     profileId={profileId}
     profileRows={profileRows}
+    selectedProfile={selectedProfile}
+    toggleProfileStatus={toggleProfileStatus}
     revisionId={revisionId}
     revisionRows={revisionRows}
     selectedRevision={selectedRevision}

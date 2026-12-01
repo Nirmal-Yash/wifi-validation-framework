@@ -24,6 +24,8 @@ export default function TopologyPopoutDrawers({
  workspace,
  profileId,
  profileRows,
+ selectedProfile,
+ toggleProfileStatus,
  revisionId,
  revisionRows,
  selectedRevision,
@@ -74,10 +76,11 @@ export default function TopologyPopoutDrawers({
       <Field label="Profile">
        <select value={profileId} onChange={event=>selectProfileAndReset(event.target.value)} disabled={!projectId}>
         <option value="">Select topology profile</option>
-        {profileRows.map(item=><option key={item.profile_id} value={item.profile_id}>{item.name} · {item.scope_type}</option>)}
+        {profileRows.map(item=><option key={item.profile_id} value={item.profile_id}>{item.name} · {item.scope_type}{item.status&&item.status!=="ACTIVE"?" · "+item.status:""}</option>)}
        </select>
       </Field>
      </div>
+     {selectedProfile?<div className="operations-detail-row"><span>Profile lifecycle · <strong>{selectedProfile.name}</strong></span><div className="button-row"><StatusBadge value={selectedProfile.status||"ACTIVE"}/>{canManage&&typeof toggleProfileStatus==="function"?(selectedProfile.status==="ARCHIVED"?<Button type="button" size="sm" variant="outline" loading={mutation.loading} onClick={()=>toggleProfileStatus("ACTIVE")}>Reactivate profile</Button>:<Button type="button" size="sm" variant="ghost" loading={mutation.loading} onClick={()=>toggleProfileStatus("ARCHIVED")}>Archive profile</Button>):null}</div></div>:null}
      {profiles.error?<InlineNotice tone="danger">{profiles.error.message}</InlineNotice>:null}
      {canManage?<div className="button-row">
       <Button type="button" variant="outline" onClick={()=>setShowProfileForm(value=>!value)} disabled={!projectId}>{showProfileForm?"Hide new profile form":"New profile"}</Button>
@@ -179,11 +182,12 @@ export default function TopologyPopoutDrawers({
      </TabsList>
      <TabsContent value="lifecycle" className="space-y-4">
       <div className="operations-detail-row"><span>Current working draft</span><strong>{nodes.length} nodes · {links.length} links</strong></div>
+      {selectedProfile?.status==="ARCHIVED"?<InlineNotice tone="warning">This topology profile is ARCHIVED. Reactivate it in Workspace Scope &amp; Profiles before creating or publishing revisions.</InlineNotice>:null}
       {validation?<div className="provider-plan"><p><StatusBadge value={validation.valid?"VALID":"INVALID"}/> {validation.valid?validation.node_count+" nodes · "+validation.link_count+" links · SHA-256 "+validation.content_sha256:validation.error}</p></div>:null}
       {canManage||canPublish?<div className="button-row">
        {canManage?<><Button type="button" variant="outline" onClick={validateDraft} loading={validationLoading} disabled={!profileId||revisions.loading||mutation.loading}>Validate current draft</Button>
-       <Button type="button" onClick={saveRevision} loading={mutation.loading} disabled={!profileId||revisions.loading||validationLoading}>Validate and save new draft revision</Button></>:null}
-       {canPublish?<Button type="button" variant="outline" onClick={publishRevision} disabled={!revisionId||selectedRevision?.status!=="DRAFT"||mutation.loading}>Publish selected revision</Button>:null}
+       <Button type="button" onClick={saveRevision} loading={mutation.loading} disabled={!profileId||selectedProfile?.status==="ARCHIVED"||revisions.loading||validationLoading}>Validate and save new draft revision</Button></>:null}
+       {canPublish?<Button type="button" variant="outline" onClick={publishRevision} disabled={!revisionId||selectedProfile?.status==="ARCHIVED"||selectedRevision?.status!=="DRAFT"||mutation.loading}>Publish selected revision</Button>:null}
       </div>:null}
       <Field label="Active revision">
        <select value={revisionId} onChange={event=>chooseRevision(event.target.value)}>

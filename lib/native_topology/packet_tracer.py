@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .contracts import DecodedNativeTopology, EncodedNativeTopology, NativeTopologyCodecError
-from .helpers import empty_native_presentation
+from .helpers import empty_native_presentation, fit_native_viewport
 from lib.services.packet_tracer_interop import (
     PacketTracerInteropError,
     PacketTracerInteropService,
@@ -64,22 +64,17 @@ class PacketTracerTopologyCodec:
         presentation["coordinate_space"].update({
             "unit": "native", "scale": scale, "offset_x": offset_x, "offset_y": offset_y,
         })
-        coordinates = [device.xy for device in network.devices]
+        coordinates = [(float(device.xy[0]), float(device.xy[1])) for device in network.devices]
         if coordinates:
-            min_x = min(float(point[0]) for point in coordinates)
-            min_y = min(float(point[1]) for point in coordinates)
-            max_x = max(float(point[0]) for point in coordinates)
-            max_y = max(float(point[1]) for point in coordinates)
-            width = max(1, min(100000, math.ceil(max_x - min_x + 120)))
-            height = max(1, min(100000, math.ceil(max_y - min_y + 120)))
-            presentation["canvas"] = {"width": width, "height": height}
-            presentation["viewport"] = {
-                "x": min_x - 60, "y": min_y - 60,
-                "width": max(250, min(16000, width)),
-                "height": max(155, min(9920, height)), "zoom": 1,
+            viewport = fit_native_viewport(coordinates)
+            presentation["canvas"] = {
+                "width": max(1000, min(100000, math.ceil(viewport["width"]))),
+                "height": max(620, min(100000, math.ceil(viewport["height"]))),
             }
+            presentation["viewport"] = viewport
         else:
             presentation["canvas"] = {"width": 1000, "height": 620}
+            presentation["viewport"] = {"x": 0.0, "y": 0.0, "width": 1000.0, "height": 620.0, "zoom": 1.0}
         presentation["nodes"] = []
         native_devices = mapping.get("devices", {})
         for node in definition["nodes"]:
@@ -102,6 +97,8 @@ class PacketTracerTopologyCodec:
                 "native_id": str(native.get("ref", "")),
                 "x": float(native_x),
                 "y": float(native_y),
+                "width": 52,
+                "height": 44,
                 "label": node["name"],
                 "ports": ports,
             })

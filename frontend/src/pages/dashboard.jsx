@@ -29,18 +29,20 @@ export default function DashboardPage({user}){
  const displayedOutcomes=summary.validated+summary.validatedWithWarnings+summary.rejected+summary.unvalidated;
  const lastRun=items[0];
 
- return <div className="page-stack dashboard-page">
-  <section className="dashboard-hero" aria-labelledby="dashboard-title">
+ const modeClass=mode==="summary"?"dashboard-page--summary":mode==="operations"?"dashboard-page--ops":"dashboard-page--recent";
+
+ return <div className={"page-stack dashboard-page "+modeClass}>
+  <section className="dashboard-hero dashboard-hero--compact" aria-labelledby="dashboard-title">
    <div className="dashboard-hero-copy">
-    <div className="dashboard-hero-kicker"><span className="hero-tag"><Activity size={13} aria-hidden="true"/>RUNNER OVERVIEW</span><span className="hero-refresh"><span className="hero-live-dot" aria-hidden="true"/>Auto-refresh every 10 seconds</span></div>
+    <div className="dashboard-hero-kicker"><span className="hero-tag"><Activity size={13} aria-hidden="true"/>OVERVIEW · DASHBOARD</span><span className="hero-refresh"><span className="hero-live-dot" aria-hidden="true"/>Auto-refresh 10s</span>{user?.role?<span className="role-chip">{user.role}</span>:null}</div>
     <h2 id="dashboard-title">Validation you can trust.</h2>
-    <p>Track execution, inspect evidence, and understand release outcomes from one place. A successful test process alone is not a validated release.</p>
-    <div className="hero-metadata"><span><Database size={14} aria-hidden="true"/>{hasRunScope?totalLabel+" persisted Runs":"Select a Project for Run totals"}</span><span><Clock3 size={14} aria-hidden="true"/>Last activity {lastRun?formatDate(lastRun.created_at):"not recorded"}</span></div>
+    <p>Track execution, inspect evidence, and verify release outcomes from one place.</p>
+    <div className="hero-metadata"><span><Database size={14} aria-hidden="true"/>{hasRunScope?totalLabel+" persisted Runs":"Select a Project for Run totals"}</span><span><Clock3 size={14} aria-hidden="true"/>Last activity {lastRun?formatDate(lastRun.created_at):"not recorded"}</span><span>Updated {new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</span></div>
    </div>
    <div className="dashboard-hero-actions">
-    {canPerform(user,"runs.execute",projectId||null)?<Button onClick={()=>navigate("/runs?launch=1")}><Play size={15} aria-hidden="true"/>Start a Run<ArrowUpRight size={14} aria-hidden="true"/></Button>:null}
-    <Button variant="outline" onClick={()=>navigate("/runs")}>Run history<ArrowUpRight size={14} aria-hidden="true"/></Button>
-    <Button variant="ghost" onClick={()=>navigate("/artifacts")}><FileText size={15} aria-hidden="true"/>Evidence</Button>
+    {canPerform(user,"runs.execute",projectId||null)?<Button size="sm" onClick={()=>navigate("/runs?launch=1")}><Play size={14} aria-hidden="true"/>Start a Run<ArrowUpRight size={13} aria-hidden="true"/></Button>:null}
+    <Button size="sm" variant="outline" onClick={()=>navigate("/runs")}>Run history<ArrowUpRight size={13} aria-hidden="true"/></Button>
+    <Button size="sm" variant="ghost" onClick={()=>navigate("/artifacts")}><FileText size={14} aria-hidden="true"/>Evidence</Button>
    </div>
   </section>
 
@@ -51,24 +53,23 @@ export default function DashboardPage({user}){
   ]}/>
 
   {mode==="summary"?<>
-  <div className="section-intro"><div><h2>At a glance</h2><p>Persisted Run volume in the selected Project/Lab scope alongside the latest eight Run outcomes.</p></div><div className="section-intro-meta">Updated {new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</div></div>
   <div className="stat-grid">
-   <StatCard label="Total Runs" value={totalLabel} hint="Persisted Runs in selected scope" icon={<Database size={17}/>} />
-   <StatCard label="Recent Active Runs" value={hasRunScope?summary.active:"—"} hint="From latest 8 only" icon={<Activity size={17}/>} tone={summary.active?"info":"default"}/>
-   <StatCard label="Validated" value={summary.validated} hint="No release-blocking findings" icon={<CheckCircle2 size={17}/>} tone="success" footnote="Latest 8 Runs"/>
-   <StatCard label="Needs review" value={summary.needsReview} hint="Rejected or unvalidated outcomes" icon={<ShieldCheck size={17}/>} tone={summary.needsReview?"warning":"default"} footnote="Latest 8 Runs"/>
+   <StatCard label="Total Runs" value={totalLabel} hint="Persisted Runs in selected scope" icon={<Database size={16}/>} />
+   <StatCard label="Recent Active Runs" value={hasRunScope?summary.active:"—"} hint="From latest 8 only" icon={<Activity size={16}/>} tone={summary.active?"info":"default"}/>
+   <StatCard label="Validated" value={summary.validated} hint="No release-blocking findings" icon={<CheckCircle2 size={16}/>} tone="success" footnote="Latest 8 Runs"/>
+   <StatCard label="Needs review" value={summary.needsReview} hint="Rejected or unvalidated outcomes" icon={<ShieldCheck size={16}/>} tone={summary.needsReview?"warning":"default"} footnote="Latest 8 Runs"/>
   </div>
 
   <div className="dashboard-grid">
-   <Section title="Outcome distribution" subtitle={"Business outcomes for "+items.length+" recent Runs. Counts exclude pytest-only PASS labels."} actions={<Button variant="ghost" size="sm" onClick={()=>navigate("/runs")}>Inspect all <ArrowUpRight size={13}/></Button>}>
+   <Section title="Outcome distribution" subtitle={"Business outcomes for "+items.length+" recent Runs (excluding pytest-only PASS labels)."} actions={<Button variant="ghost" size="sm" onClick={()=>navigate("/runs")}>Inspect all <ArrowUpRight size={13}/></Button>}>
     {items.length?<OutcomeBreakdown items={items}/>:<EmptyState title="No outcomes yet" message="Run a validation to populate the outcome distribution."/>}
-    {items.length&&displayedOutcomes<items.length?<p className="chart-disclaimer">Some recent Runs have no final business outcome yet. They remain visible as a separate category.</p>:null}
+    {items.length&&displayedOutcomes<items.length?<p className="chart-disclaimer">Some recent Runs have no final business outcome yet and remain visible separately.</p>:null}
    </Section>
-   <Section title="Runner readiness" subtitle="Runtime and environment checks, refreshed every 30 seconds" actions={<Button variant="ghost" size="sm" onClick={()=>readiness.reload().catch(()=>{})}><RefreshCw size={14}/>Refresh</Button>}>
+   <Section title="Runner readiness" subtitle="Runtime and environment checks, refreshed every 30s" actions={<Button variant="ghost" size="sm" onClick={()=>readiness.reload().catch(()=>{})}><RefreshCw size={14}/>Refresh</Button>}>
     {readiness.loading&&!readiness.data?<div className="readiness-loading"><LoadingState label="Checking API and runtime…"/></div>:null}
     {readiness.error&&!readiness.data?<InlineNotice tone="warning">Readiness could not be checked: {readiness.error.message}</InlineNotice>:null}
-    {readiness.data?<><div className="readiness-overview"><div className={"readiness-glyph "+(readiness.data.status==="ready"?"ready":"not-ready")}>{readiness.data.status==="ready"?<CheckCircle2 size={20}/>:<ShieldCheck size={20}/>}</div><div><strong>{readiness.data.status==="ready"?"Ready to run":"Action required"}</strong><p>{readiness.data.summary}</p></div><StatusBadge value={readiness.data.status}/></div>
-      <div className="readiness-check-list">{(readiness.data.checks||[]).map(check=><div className="readiness-check" key={check.check_id}><span className="readiness-check-title">{check.check_id.replaceAll("_"," ")}</span><StatusBadge value={check.status}/></div>)}</div>
+    {readiness.data?<><div className="readiness-overview"><div className={"readiness-glyph "+(readiness.data.status==="ready"?"ready":"not-ready")}>{readiness.data.status==="ready"?<CheckCircle2 size={18}/>:<ShieldCheck size={18}/>}</div><div><strong>{readiness.data.status==="ready"?"Ready to run":"Action required"}</strong><p>{readiness.data.summary}</p></div><StatusBadge value={readiness.data.status}/></div>
+      <div className="readiness-check-list readiness-check-list--compact">{(readiness.data.checks||[]).map(check=><div className="readiness-check" key={check.check_id}><span className="readiness-check-title">{check.check_id.replaceAll("_"," ")}</span><StatusBadge value={check.status}/></div>)}</div>
     </>:null}
     <p className="readiness-footnote"><BookOpen size={13} aria-hidden="true"/> Readiness is not proof of a successful REAL_LAB certification run.</p>
    </Section>

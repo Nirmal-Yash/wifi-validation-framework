@@ -218,6 +218,36 @@ def ensure_unique(values: list[str], name: str) -> None:
         raise ValueError(f"{name} contains duplicate native identifiers")
 
 
+def fit_native_viewport(
+    coordinates: list[tuple[float, float]] | tuple[tuple[float, float], ...],
+    *,
+    padding: float = 84.0,
+    aspect: float = 1000.0 / 620.0,
+    zoom: float = 1.0,
+) -> dict[str, float]:
+    """Compute a padded, aspect-locked viewport framing all imported coordinates."""
+    if not coordinates:
+        return {"x": 0.0, "y": 0.0, "width": 1000.0, "height": 620.0, "zoom": float(zoom)}
+    xs = [float(pair[0]) for pair in coordinates]
+    ys = [float(pair[1]) for pair in coordinates]
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
+    # Account for glyph bounds and lower label pill height (+26px below center).
+    span_x = max(120.0, (max_x - min_x) + padding * 2.0)
+    span_y = max(90.0, (max_y - min_y) + padding * 2.0 + 28.0)
+    width = max(420.0, min(16000.0, max(span_x, span_y * aspect)))
+    height = max(260.4, min(10000.0, width / aspect))
+    center_x = (min_x + max_x) / 2.0
+    center_y = (min_y + max_y) / 2.0 + 10.0
+    return {
+        "x": round(center_x - width / 2.0, 2),
+        "y": round(center_y - height / 2.0, 2),
+        "width": round(width, 2),
+        "height": round(height, 2),
+        "zoom": round(float(zoom), 4) if 0.01 <= float(zoom) <= 100.0 else 1.0,
+    }
+
+
 def empty_native_presentation(format_id: str, version: str) -> dict[str, Any]:
     return {
         "schema_version": "1.0",

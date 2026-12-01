@@ -201,12 +201,11 @@ class PacketTracerInteropService:
             raise PacketTracerInteropError("The native project contains non-finite node coordinates")
         min_x = min(float(pair[0]) for pair in coordinates)
         min_y = min(float(pair[1]) for pair in coordinates)
-        offset_x = max(0.0, -min_x)
-        offset_y = max(0.0, -min_y)
-        maximum = max(
-            max(float(pair[0]) + offset_x for pair in coordinates),
-            max(float(pair[1]) + offset_y for pair in coordinates),
-        )
+        max_x = max(float(pair[0]) for pair in coordinates)
+        max_y = max(float(pair[1]) for pair in coordinates)
+        offset_x = round(80.0 - min_x, 3) if (min_x < 0.0 or min_x > 400.0 or max_x > PacketTracerInteropService.MAX_COORDINATE) else 0.0
+        offset_y = round(80.0 - min_y, 3) if (min_y < 0.0 or min_y > 400.0 or max_y > PacketTracerInteropService.MAX_COORDINATE) else 0.0
+        maximum = max(max_x + offset_x, max_y + offset_y)
         scale = min(1.0, PacketTracerInteropService.MAX_COORDINATE / maximum) if maximum > 0 else 1.0
         return {
             "scale": scale,

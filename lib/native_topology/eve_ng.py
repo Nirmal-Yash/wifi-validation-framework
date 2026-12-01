@@ -7,7 +7,7 @@ from typing import Any
 from .contracts import DecodedNativeTopology, EncodedNativeTopology, NativeTopologyCodecError
 from .helpers import (
     bounded_int, compare_native_identity, empty_native_presentation,
-    ensure_unique, finite_number, local_name, map_node_type, parse_xml,
+    ensure_unique, finite_number, fit_native_viewport, local_name, map_node_type, parse_xml,
     safe_label, stable_id, text,
 )
 
@@ -180,6 +180,7 @@ class EVENGTopologyCodec:
 
         presentation = empty_native_presentation(self.format_id, version)
         presentation["coordinate_space"].update({"offset_x": min_x, "offset_y": min_y})
+        presentation["viewport"] = fit_native_viewport(list(all_positions.values()))
         presentation["nodes"] = presentation_nodes
         presentation["links"] = presentation_links
         warnings = [

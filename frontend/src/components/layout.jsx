@@ -200,8 +200,8 @@ function AppShellContent({user,routeName,onLogout,children}){
      <span className="local-pill" title="Standalone local application runtime">Local runtime</span><span className="topbar-divider"/><NotificationBellDrawer/><HelpDrawerButton routeName={routeName} onOpenTour={()=>setTourOpen(true)}/><ThemeToggle/><UserMenu user={user} onLogout={onLogout}/>
     </div>
    </header>
-   <main id="main-content" className={"content-body"+(routeName==="topologies"?" content-body--studio":"")} tabIndex="-1">
-    {routeName==="topologies"?null:<div className="content-intro"><div><div className="eyebrow">{meta.section}</div><h1>{meta.title}</h1><p>{meta.description}</p></div><div className="content-intro-meta"><span className="role-chip">{user.role}</span></div></div>}
+   <main id="main-content" className={"content-body"+(routeName==="topologies"?" content-body--studio":routeName==="dashboard"?" content-body--dashboard":"")} tabIndex="-1">
+    {routeName==="topologies"||routeName==="dashboard"?null:<div className="content-intro"><div><div className="eyebrow">{meta.section}</div><h1>{meta.title}</h1><p>{meta.description}</p></div><div className="content-intro-meta"><span className="role-chip">{user.role}</span></div></div>}
     <div className="page-content" key={routeName+window.location.pathname+window.location.search}>{children}</div>
    </main>
    <footer className="app-footer"><span>NetRegress · Network validation platform</span><span>Local-first · Evidence-led validation</span></footer>

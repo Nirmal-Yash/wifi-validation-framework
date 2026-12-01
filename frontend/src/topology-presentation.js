@@ -6,6 +6,10 @@ export const DEFAULT_PRESENTATION_COORDINATES={
  unit:"px",origin:"top_left",x_axis:"right",y_axis:"down",scale:1,offset_x:0,offset_y:0,
 };
 
+export const DEFAULT_NODE_WIDTH=52;
+export const DEFAULT_NODE_HEIGHT=44;
+export const GLYPH_CENTER_Y=-6;
+
 export function createDefaultPresentation(definition){
  const nodes=Array.isArray(definition?.nodes)?definition.nodes:[];
  const links=Array.isArray(definition?.links)?definition.links:[];
@@ -14,7 +18,7 @@ export function createDefaultPresentation(definition){
   coordinate_space:{...DEFAULT_PRESENTATION_COORDINATES},
   canvas:{...DEFAULT_PRESENTATION_CANVAS},grid:{enabled:true,snap:false,size:25},
   layers:[],
-  nodes:nodes.map(node=>({node_id:node.id,x:Number(node.x)||0,y:Number(node.y)||0,width:136,height:68,label:node.name||node.id,z_index:0})),
+  nodes:nodes.map(node=>({node_id:node.id,x:Number(node.x)||0,y:Number(node.y)||0,width:DEFAULT_NODE_WIDTH,height:DEFAULT_NODE_HEIGHT,label:node.name||node.id,z_index:0})),
   links:links.map(link=>({link_id:link.id,route_style:"direct",z_index:0})),
   drawings:[],
  };
@@ -55,10 +59,10 @@ export function resolveTopologyPresentation(definition,presentation){
  const rawNodes=new Map((source.nodes||[]).map(item=>[item.node_id,item]));
  const rawLinks=new Map((source.links||[]).map(item=>[item.link_id,item]));
  const nodes=(definition?.nodes||[]).map(node=>{
-  const saved=rawNodes.get(node.id)||{node_id:node.id,x:node.x,y:node.y,width:136,height:68,label:node.name||node.id,z_index:0};
+  const saved=rawNodes.get(node.id)||{node_id:node.id,x:node.x,y:node.y,width:DEFAULT_NODE_WIDTH,height:DEFAULT_NODE_HEIGHT,label:node.name||node.id,z_index:0};
   const layout=source.layout_origin==="NATIVE"?saved:{...saved,x:node.x,y:node.y,label:node.name||node.id};
   const point=presentationPointToCanvas(layout.x,layout.y,coordinateSpace,canvas);
-  return {...node,layout,canvasX:point.x,canvasY:point.y,width:Number(layout.width)||136,height:Number(layout.height)||68,rotation:Number(layout.rotation)||0,displayLabel:layout.label||node.name||node.id};
+  return {...node,layout,canvasX:point.x,canvasY:point.y,width:Number(layout.width)||DEFAULT_NODE_WIDTH,height:Number(layout.height)||DEFAULT_NODE_HEIGHT,rotation:Number(layout.rotation)||0,displayLabel:layout.label||node.name||node.id};
  });
  const nodeById=Object.fromEntries(nodes.map(node=>[node.id,node]));
  const links=(definition?.links||[]).map(link=>({...link,layout:rawLinks.get(link.id)||{link_id:link.id,route_style:"direct"}}));
@@ -71,13 +75,13 @@ export function resolveTopologyPresentation(definition,presentation){
 
 export function fitPresentationViewport(nodes){
  if(!Array.isArray(nodes)||!nodes.length)return {x:0,y:0,width:1000,height:620};
- const minX=Math.min(...nodes.map(node=>node.canvasX-node.width/2));
- const maxX=Math.max(...nodes.map(node=>node.canvasX+node.width/2));
- const minY=Math.min(...nodes.map(node=>node.canvasY-node.height/2));
- const maxY=Math.max(...nodes.map(node=>node.canvasY+node.height/2));
+ const minX=Math.min(...nodes.map(node=>node.canvasX-Math.max(28,(node.width||DEFAULT_NODE_WIDTH)/2)));
+ const maxX=Math.max(...nodes.map(node=>node.canvasX+Math.max(28,(node.width||DEFAULT_NODE_WIDTH)/2)));
+ const minY=Math.min(...nodes.map(node=>node.canvasY-Math.max(26,(node.height||DEFAULT_NODE_HEIGHT)/2)-6));
+ const maxY=Math.max(...nodes.map(node=>node.canvasY+Math.max(24,(node.height||DEFAULT_NODE_HEIGHT)/2)+28));
  const spanX=Math.max(1,maxX-minX),spanY=Math.max(1,maxY-minY);
- const aspect=1000/620,margin=Math.max(40,Math.max(spanX,spanY)*0.12);
- const width=Math.max(250,spanX+margin*2,(spanY+margin*2)*aspect),height=width/aspect;
+ const aspect=1000/620,margin=Math.max(48,Math.max(spanX,spanY)*0.14);
+ const width=Math.max(360,spanX+margin*2,(spanY+margin*2)*aspect),height=width/aspect;
  return {x:(minX+maxX-width)/2,y:(minY+maxY-height)/2,width,height};
 }
 
@@ -116,19 +120,36 @@ export function updatePresentationNodePosition(presentation,nodeId,axis,canvasVa
  return result;
 }
 
-export function presentationPortPoint(node,interfaceItem,otherNode){
- const layout=node?.layout||{},width=node?.width||136,height=node?.height||68,ports=layout.ports||[];
+export function presentationPortPoint(node,interfaceItem,otherNode,linkIndex=0,pairCount=1){
+ const layout=node?.layout||{},width=Number(node?.width)||DEFAULT_NODE_WIDTH,height=Number(node?.height)||DEFAULT_NODE_HEIGHT,ports=layout.ports||[];
  const port=ports.find(item=>(interfaceItem?.name&&item.interface_name===interfaceItem.name)||(item.adapter===interfaceItem?.adapter&&item.port===interfaceItem?.port));
  let local;
  if(port&&Number.isFinite(Number(port.anchor_x))&&Number.isFinite(Number(port.anchor_y))){
   local={x:-width/2+Number(port.anchor_x)*width,y:-height/2+Number(port.anchor_y)*height};
  }else{
-  const direction=(otherNode?.canvasX??node.canvasX)>=node.canvasX?1:-1,side=String(port?.side||"").toUpperCase();
-  if(["W","WEST"].includes(side))local={x:-width/2,y:0};
-  else if(["E","EAST"].includes(side))local={x:width/2,y:0};
-  else if(["N","NORTH"].includes(side))local={x:0,y:-height/2};
-  else if(["S","SOUTH"].includes(side))local={x:0,y:height/2};
-  else local={x:direction*width/2,y:0};
+  const rx=clamp(width*0.44,20,25),ry=clamp(height*0.44,18,22);
+  const side=String(port?.side||"").toUpperCase();
+  if(["W","WEST"].includes(side))local={x:-rx,y:GLYPH_CENTER_Y};
+  else if(["E","EAST"].includes(side))local={x:rx,y:GLYPH_CENTER_Y};
+  else if(["N","NORTH"].includes(side))local={x:0,y:GLYPH_CENTER_Y-ry};
+  else if(["S","SOUTH"].includes(side))local={x:0,y:GLYPH_CENTER_Y+ry};
+  else if(otherNode){
+   const dx=(otherNode.canvasX??node.canvasX)-node.canvasX;
+   const dy=(otherNode.canvasY??node.canvasY)-node.canvasY;
+   const denom=Math.hypot(dx/rx,dy/ry)||1;
+   let ox=dx/denom,oy=dy/denom;
+   if(pairCount>1){
+    const len=Math.hypot(dx,dy)||1;
+    const spread=(linkIndex-(pairCount-1)/2)*7;
+    ox=clamp(ox+(-dy/len)*spread,-rx,rx);
+    oy=clamp(oy+(dx/len)*spread,-ry,ry);
+   }
+   local={x:ox,y:GLYPH_CENTER_Y+oy};
+  }else{
+   const slotIndex=Number.isFinite(Number(interfaceItem?.port))?Number(interfaceItem.port):0;
+   const angle=(-35+((slotIndex%6)*28))*Math.PI/180;
+   local={x:Math.cos(angle)*rx,y:GLYPH_CENTER_Y+Math.sin(angle)*ry};
+  }
  }
  const radians=(Number(node?.rotation)||0)*Math.PI/180;
  const cosine=Math.cos(radians),sine=Math.sin(radians);
@@ -138,11 +159,11 @@ export function presentationPortPoint(node,interfaceItem,otherNode){
  };
 }
 
-export function presentationLinkPath(source,target,link,coordinateSpace,canvas){
+export function presentationLinkPath(source,target,link,coordinateSpace,canvas,linkIndex=0,pairCount=1){
  const route=link?.layout||{},points=(route.points||[]).map(item=>presentationPointToCanvas(item.x,item.y,coordinateSpace,canvas));
  if(points.length>=2)return "M "+points.map(item=>item.x+" "+item.y).join(" L ");
- const a=presentationPortPoint(source,{name:link.source_interface_name,adapter:link.source_adapter,port:link.source_port},target);
- const b=presentationPortPoint(target,{name:link.target_interface_name,adapter:link.target_adapter,port:link.target_port},source);
+ const a=presentationPortPoint(source,{name:link.source_interface_name,adapter:link.source_adapter,port:link.source_port},target,linkIndex,pairCount);
+ const b=presentationPortPoint(target,{name:link.target_interface_name,adapter:link.target_adapter,port:link.target_port},source,linkIndex,pairCount);
  const style=String(route.route_style||"direct").toLowerCase();
  if(style==="orthogonal"){const middle=(a.x+b.x)/2;return "M "+a.x+" "+a.y+" H "+middle+" V "+b.y+" H "+b.x;}
  if(style==="curved"){const middle=(a.x+b.x)/2;return "M "+a.x+" "+a.y+" Q "+middle+" "+(Math.min(a.y,b.y)-Math.abs(b.y-a.y)*0.25)+" "+b.x+" "+b.y;}

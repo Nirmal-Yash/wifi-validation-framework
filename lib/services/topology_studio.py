@@ -307,10 +307,39 @@ class TopologyStudioService:
             row = connection.execute("SELECT * FROM topology_profiles WHERE profile_id=?", (profile_id,)).fetchone()
         return self._profile(row)
 
-    def list_profiles(self, project_id: str) -> list[dict]:
+    def _ensure_active_scope(self, connection, *, project_id: str, scope_type: str, lab_id: str | None) -> None:
+        project = connection.execute(
+            """SELECT p.status AS project_status, o.status AS organization_status
+               FROM projects p
+               JOIN organizations o ON o.organization_id = p.organization_id
+               WHERE p.project_id=?""",
+            (project_id,),
+        ).fetchone()
+        if project is None:
+            raise TopologyStudioNotFound("Project or parent Organization not found")
+        if project["organization_status"] != "ACTIVE":
+            raise TopologyStudioError("parent Organization must be ACTIVE for topology operations")
+        if project["project_status"] != "ACTIVE":
+            raise TopologyStudioError("parent Project must be ACTIVE for topology operations")
+        if scope_type == "LAB" or lab_id is not None:
+            lab = connection.execute("SELECT project_id,status FROM labs WHERE lab_id=?", (lab_id,)).fetchone()
+            if lab is None or lab["project_id"] != project_id:
+                raise TopologyStudioNotFound("Lab not found in this Project")
+            if lab["status"] != "ACTIVE":
+                raise TopologyStudioError("topology profiles require an active Lab scope")
+
+    def list_profiles(self, project_id: str, *, status: str | None = None) -> list[dict]:
+        query = "SELECT * FROM topology_profiles WHERE project_id=?"
+        params: list[Any] = [project_id]
+        if status:
+            normalized_status = str(status).strip().upper()
+            if normalized_status not in {"ACTIVE", "ARCHIVED"}:
+                raise TopologyStudioError("status must be ACTIVE or ARCHIVED")
+            query += " AND status=?"
+            params.append(normalized_status)
+        query += " ORDER BY scope_type,scope_id,name"
         with self.database.connection() as connection:
-            rows = connection.execute("SELECT * FROM topology_profiles WHERE project_id=? ORDER BY scope_type,scope_id,name",
-                                      (project_id,)).fetchall()
+            rows = connection.execute(query, params).fetchall()
         return [self._profile(row) for row in rows]
 
     def create_profile(self, *, project_id: str, name: str, description: str = "",
@@ -328,12 +357,8 @@ class TopologyStudioService:
         else:
             scope_id = self._text(scope_id, "scope_id", 128)
             lab_id = scope_id
-            with self.database.connection() as connection:
-                lab = connection.execute("SELECT project_id,status FROM labs WHERE lab_id=?", (lab_id,)).fetchone()
-            if lab is None or lab["project_id"] != project_id:
-                raise TopologyStudioNotFound("Lab not found in this Project")
-            if lab["status"] != "ACTIVE":
-                raise TopologyStudioError("topology profiles require an active Lab scope")
+        with self.database.connection() as connection:
+            self._ensure_active_scope(connection, project_id=project_id, scope_type=scope_type, lab_id=lab_id)
         now = self._now()
         profile_id = "top_" + secrets.token_hex(12)
         try:
@@ -354,6 +379,72 @@ class TopologyStudioService:
             raise
         return self.get_profile(profile_id) or {}
 
+    def update_profile(
+        self,
+        profile_id: str,
+        *,
+        name: object = None,
+        description: object = None,
+        status: object = None,
+        actor: str,
+    ) -> dict:
+        profile = self.get_profile(profile_id)
+        if profile is None:
+            raise TopologyStudioNotFound("topology profile not found")
+        actor = self._actor(actor)
+        next_name = self._text(name, "name", 120) if name is not None else profile["name"]
+        next_description = (
+            self._text(description, "description", 500, required=False)
+            if description is not None
+            else profile["description"]
+        )
+        next_status = str(status).strip().upper() if status is not None else profile["status"]
+        if next_status not in {"ACTIVE", "ARCHIVED"}:
+            raise TopologyStudioError("status must be ACTIVE or ARCHIVED")
+        if profile["status"] == "ARCHIVED" and (
+            next_status == "ARCHIVED" and (next_name != profile["name"] or next_description != profile["description"])
+        ):
+            raise TopologyStudioError("archived topology profiles cannot be edited until reactivated")
+        with self.database.connection() as connection:
+            if next_status == "ACTIVE":
+                self._ensure_active_scope(
+                    connection,
+                    project_id=profile["project_id"],
+                    scope_type=profile["scope_type"],
+                    lab_id=profile["lab_id"],
+                )
+        now = self._now()
+        try:
+            with self.database.transaction(immediate=True) as connection:
+                cursor = connection.execute(
+                    """UPDATE topology_profiles
+                       SET name=?,description=?,status=?,updated_at=?,updated_by=?
+                       WHERE profile_id=?""",
+                    (next_name, next_description, next_status, now, actor, profile_id),
+                )
+                if cursor.rowcount != 1:
+                    raise TopologyStudioError("topology profile changed during update")
+                action = (
+                    "TOPOLOGY_PROFILE_ARCHIVED"
+                    if profile["status"] == "ACTIVE" and next_status == "ARCHIVED"
+                    else "TOPOLOGY_PROFILE_REACTIVATED"
+                    if profile["status"] == "ARCHIVED" and next_status == "ACTIVE"
+                    else "TOPOLOGY_PROFILE_UPDATED"
+                )
+                self._audit(
+                    connection,
+                    actor,
+                    action,
+                    "TOPOLOGY_PROFILE",
+                    profile_id,
+                    {"project_id": profile["project_id"], "status": next_status},
+                )
+        except Exception as exc:
+            if "UNIQUE constraint failed" in str(exc):
+                raise TopologyStudioError("a topology profile with this name already exists at this scope") from exc
+            raise
+        return self.get_profile(profile_id) or {}
+
     def list_revisions(self, profile_id: str) -> list[dict]:
         with self.database.connection() as connection:
             rows = connection.execute("SELECT * FROM topology_revisions WHERE profile_id=? ORDER BY revision_number DESC",
@@ -371,6 +462,13 @@ class TopologyStudioService:
             raise TopologyStudioNotFound("topology profile not found")
         if profile["status"] != "ACTIVE":
             raise TopologyStudioError("archived topology profiles cannot receive revisions")
+        with self.database.connection() as connection:
+            self._ensure_active_scope(
+                connection,
+                project_id=profile["project_id"],
+                scope_type=profile["scope_type"],
+                lab_id=profile["lab_id"],
+            )
         actor = self._actor(actor)
         normalized, encoded, digest = self.canonical_payload(definition)
         revision_id = "tpr_" + secrets.token_hex(12)
@@ -393,6 +491,15 @@ class TopologyStudioService:
         revision = self.get_revision(revision_id)
         if profile is None or revision is None or revision["profile_id"] != profile_id:
             raise TopologyStudioNotFound("topology profile or revision not found")
+        if profile["status"] != "ACTIVE":
+            raise TopologyStudioError("archived topology profiles cannot publish revisions")
+        with self.database.connection() as connection:
+            self._ensure_active_scope(
+                connection,
+                project_id=profile["project_id"],
+                scope_type=profile["scope_type"],
+                lab_id=profile["lab_id"],
+            )
         if revision["status"] != "DRAFT":
             raise TopologyStudioError("only draft topology revisions can be published")
         actor = self._actor(actor)

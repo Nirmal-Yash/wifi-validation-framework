@@ -13,7 +13,7 @@ from typing import Any
 from .contracts import DecodedNativeTopology, EncodedNativeTopology, NativeTopologyCodecError
 from .helpers import (
     bounded_int, empty_native_presentation, ensure_unique, finite_number,
-    map_node_type, parse_json, require_list, safe_label, stable_id, text,
+    fit_native_viewport, map_node_type, parse_json, require_list, safe_label, stable_id, text,
 )
 
 
@@ -220,13 +220,9 @@ class GNS3TopologyCodec:
                 "width": max(1, min(root["scene_width"], 100000)),
                 "height": max(1, min(root["scene_height"], 100000)),
             }
-        if isinstance(root.get("zoom"), (int, float)) and not isinstance(root.get("zoom"), bool):
-            zoom = float(root["zoom"])
-            if 0.01 <= zoom <= 100:
-                presentation["viewport"] = {
-                    "x": min_x, "y": min_y,
-                    "width": 1000.0, "height": 620.0, "zoom": zoom,
-                }
+        raw_zoom = root.get("zoom")
+        zoom = float(raw_zoom) if isinstance(raw_zoom, (int, float)) and not isinstance(raw_zoom, bool) and 0.01 <= float(raw_zoom) <= 100 else 1.0
+        presentation["viewport"] = fit_native_viewport(list(positions.values()), zoom=zoom)
 
         warnings = []
         if topology.get("drawings"):

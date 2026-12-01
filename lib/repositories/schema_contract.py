@@ -292,6 +292,14 @@ EXPECTED_TRIGGERS = (
     "trg_provider_observations_no_delete",
     "trg_security_audit_checkpoints_no_update",
     "trg_security_audit_checkpoints_no_delete",
+    "trg_projects_require_active_org_insert",
+    "trg_projects_require_active_org_update",
+    "trg_labs_require_active_project_insert",
+    "trg_labs_require_active_project_update",
+    "trg_topology_profiles_require_active_parent_insert",
+    "trg_topology_profiles_require_active_parent_update",
+    "trg_devices_require_active_parent_insert",
+    "trg_devices_require_active_parent_update",
 )
 
 EXPECTED_INDEXES = (
@@ -653,9 +661,9 @@ def inspect_sqlite_schema(
                 f"schema_meta.alembic_revision is {metadata.get('alembic_revision')!r}; "
                 f"expected {head_revision!r}"
             )
-        if metadata.get("version") != "36":
+        if metadata.get("version") != "37":
             metadata_errors.append(
-                f"schema_meta.version is {metadata.get('version')!r}; expected '36'"
+                f"schema_meta.version is {metadata.get('version')!r}; expected '37'"
             )
     else:
         metadata_errors.append("schema_meta table is missing")

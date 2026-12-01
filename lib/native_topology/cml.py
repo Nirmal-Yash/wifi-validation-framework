@@ -11,7 +11,7 @@ import yaml
 from .contracts import DecodedNativeTopology, EncodedNativeTopology, NativeTopologyCodecError
 from .helpers import (
     bounded_int, compare_native_identity, empty_native_presentation, ensure_unique,
-    finite_number, local_name, map_node_type, parse_xml, parse_yaml, safe_label,
+    finite_number, fit_native_viewport, local_name, map_node_type, parse_xml, parse_yaml, safe_label,
     stable_id, text,
 )
 
@@ -177,6 +177,7 @@ class CMLTopologyCodec:
 
         presentation = empty_native_presentation(self.format_id, schema_version)
         presentation["coordinate_space"].update({"offset_x": min_x, "offset_y": min_y})
+        presentation["viewport"] = fit_native_viewport(list(positions.values()))
         presentation["nodes"] = presentations
         presentation["links"] = presentation_links
         annotations = root.get("annotations", [])
@@ -353,6 +354,7 @@ class CMLTopologyCodec:
 
         presentation = empty_native_presentation(self.format_id, "VIRL-" + version)
         presentation["coordinate_space"].update({"offset_x": min_x, "offset_y": min_y})
+        presentation["viewport"] = fit_native_viewport(list(positions.values()))
         presentation["nodes"] = presentations
         presentation["links"] = presentations_links
         return DecodedNativeTopology(

@@ -1527,21 +1527,79 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         if item is None:
             return error("NOT_FOUND","Organization not found",404)
         payload=request.get_json(silent=True) or {}
+        cascade=bool(payload.get("cascade"))
         try:
+            next_status=ResourceStatus(str(payload.get("status",item.status.value)).upper())
             updated=Organization(
                 item.organization_id,
                 str(payload.get("slug",item.slug)).strip().lower(),
                 str(payload.get("name",item.name)).strip(),
                 item.created_at,datetime.now(timezone.utc),
-                ResourceStatus(str(payload.get("status",item.status.value)).upper()),
+                next_status,
             )
-            organization_repository.update(updated)
+            actor=str((session.get("netregress_user") or {}).get("username","local"))
+            if item.status!=ResourceStatus.ARCHIVED and next_status==ResourceStatus.ARCHIVED:
+                now_iso=updated.updated_at.isoformat()
+                with query.database.transaction(immediate=True) as connection:
+                    active_run=connection.execute(
+                        """SELECT r.run_id FROM runs r
+                           JOIN labs l ON l.lab_id=r.lab_id
+                           JOIN projects p ON p.project_id=l.project_id
+                           WHERE p.organization_id=? AND r.lifecycle IN ('STARTING','RUNNING')
+                           LIMIT 1""",
+                        (organization_id,),
+                    ).fetchone()
+                    if active_run is not None:
+                        return error("ACTIVE_WORKLOAD_CONFLICT","Cannot archive Organization while a validation Run is active",409)
+                    active_pipe=connection.execute(
+                        """SELECT e.execution_id FROM pipeline_executions e
+                           JOIN projects p ON p.project_id=e.project_id
+                           WHERE p.organization_id=? AND e.status IN ('QUEUED','RUNNING','CANCELLING')
+                           LIMIT 1""",
+                        (organization_id,),
+                    ).fetchone()
+                    if active_pipe is not None:
+                        return error("ACTIVE_WORKLOAD_CONFLICT","Cannot archive Organization while a pipeline execution is queued or running",409)
+                    active_projects=connection.execute(
+                        "SELECT project_id FROM projects WHERE organization_id=? AND status='ACTIVE' LIMIT 1",
+                        (organization_id,),
+                    ).fetchone()
+                    if active_projects is not None and not cascade:
+                        return error("RESOURCE_CONFLICT","Organization still has active Projects; archive them first or set cascade=true",409)
+                    if cascade:
+                        project_ids=[
+                            row["project_id"] for row in connection.execute(
+                                "SELECT project_id FROM projects WHERE organization_id=?", (organization_id,)
+                            ).fetchall()
+                        ]
+                        for pid in project_ids:
+                            connection.execute(
+                                "UPDATE devices SET status='ARCHIVED',updated_at=?,updated_by=? WHERE project_id=? AND status='ACTIVE'",
+                                (now_iso,actor,pid),
+                            )
+                            connection.execute(
+                                "UPDATE topology_profiles SET status='ARCHIVED',updated_at=?,updated_by=? WHERE project_id=? AND status='ACTIVE'",
+                                (now_iso,actor,pid),
+                            )
+                            connection.execute(
+                                "UPDATE labs SET status='ARCHIVED',updated_at=? WHERE project_id=? AND status='ACTIVE'",
+                                (now_iso,pid),
+                            )
+                        connection.execute(
+                            "UPDATE projects SET status='ARCHIVED',updated_at=? WHERE organization_id=? AND status='ACTIVE'",
+                            (now_iso,organization_id),
+                        )
+                    connection.execute(
+                        "UPDATE organizations SET slug=?,name=?,status=?,updated_at=? WHERE organization_id=?",
+                        (updated.slug,updated.name,updated.status.value,now_iso,organization_id),
+                    )
+            else:
+                organization_repository.update(updated)
         except (ValueError,ResourceValidationError) as exc:
             return error("INVALID_REQUEST",str(exc),400)
         except RepositoryConflictError as exc:
             return error("RESOURCE_CONFLICT",str(exc),409)
-        actor=str((session.get("netregress_user") or {}).get("username","local"))
-        identity.record_audit(actor,"ORGANIZATION_UPDATED","ORGANIZATION",organization_id,{"status":updated.status.value})
+        identity.record_audit(actor,"ORGANIZATION_UPDATED","ORGANIZATION",organization_id,{"status":updated.status.value,"cascade":cascade})
         return ok(serialize_organization(updated))
 
     @api.get("/workspace/projects")
@@ -1573,8 +1631,11 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             return denied
         payload=request.get_json(silent=True) or {}
         organization_id=str(payload.get("organization_id","")).strip()
-        if organization_repository.get(organization_id) is None:
+        organization=organization_repository.get(organization_id)
+        if organization is None:
             return error("NOT_FOUND","Organization not found",404)
+        if organization.status!=ResourceStatus.ACTIVE:
+            return error("ORGANIZATION_ARCHIVED","Projects can only be created in an active Organization",409)
         actor=str((session.get("netregress_user") or {}).get("username","local"))
         now=datetime.now(timezone.utc)
         try:
@@ -1631,21 +1692,74 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         if item is None:
             return error("NOT_FOUND","Project not found",404)
         payload=request.get_json(silent=True) or {}
+        cascade=bool(payload.get("cascade"))
+        actor=str((session.get("netregress_user") or {}).get("username","local"))
         try:
+            next_status=ResourceStatus(str(payload.get("status",item.status.value)).upper())
             updated=Project(
                 item.project_id,item.organization_id,
                 str(payload.get("slug",item.slug)).strip().lower(),
                 str(payload.get("name",item.name)).strip(),
                 item.created_at,datetime.now(timezone.utc),
-                ResourceStatus(str(payload.get("status",item.status.value)).upper()),
+                next_status,
             )
-            project_repository.update(updated)
+            if next_status==ResourceStatus.ACTIVE:
+                parent_org=organization_repository.get(item.organization_id)
+                if parent_org is None or parent_org.status!=ResourceStatus.ACTIVE:
+                    return error("ORGANIZATION_ARCHIVED","Cannot activate Project while its parent Organization is archived",409)
+            if item.status!=ResourceStatus.ARCHIVED and next_status==ResourceStatus.ARCHIVED:
+                now_iso=updated.updated_at.isoformat()
+                with query.database.transaction(immediate=True) as connection:
+                    active_run=connection.execute(
+                        """SELECT r.run_id FROM runs r
+                           JOIN labs l ON l.lab_id=r.lab_id
+                           WHERE l.project_id=? AND r.lifecycle IN ('STARTING','RUNNING')
+                           LIMIT 1""",
+                        (project_id,),
+                    ).fetchone()
+                    if active_run is not None:
+                        return error("ACTIVE_WORKLOAD_CONFLICT","Cannot archive Project while a validation Run is active",409)
+                    active_pipe=connection.execute(
+                        """SELECT execution_id FROM pipeline_executions
+                           WHERE project_id=? AND status IN ('QUEUED','RUNNING','CANCELLING')
+                           LIMIT 1""",
+                        (project_id,),
+                    ).fetchone()
+                    if active_pipe is not None:
+                        return error("ACTIVE_WORKLOAD_CONFLICT","Cannot archive Project while a pipeline execution is queued or running",409)
+                    active_child=connection.execute(
+                        """SELECT 1 FROM labs WHERE project_id=? AND status='ACTIVE'
+                           UNION ALL SELECT 1 FROM devices WHERE project_id=? AND status='ACTIVE'
+                           UNION ALL SELECT 1 FROM topology_profiles WHERE project_id=? AND status='ACTIVE'
+                           LIMIT 1""",
+                        (project_id,project_id,project_id),
+                    ).fetchone()
+                    if active_child is not None and not cascade:
+                        return error("RESOURCE_CONFLICT","Project still has active Labs, devices or topologies; archive them first or set cascade=true",409)
+                    if cascade:
+                        connection.execute(
+                            "UPDATE devices SET status='ARCHIVED',updated_at=?,updated_by=? WHERE project_id=? AND status='ACTIVE'",
+                            (now_iso,actor,project_id),
+                        )
+                        connection.execute(
+                            "UPDATE topology_profiles SET status='ARCHIVED',updated_at=?,updated_by=? WHERE project_id=? AND status='ACTIVE'",
+                            (now_iso,actor,project_id),
+                        )
+                        connection.execute(
+                            "UPDATE labs SET status='ARCHIVED',updated_at=? WHERE project_id=? AND status='ACTIVE'",
+                            (now_iso,project_id),
+                        )
+                    connection.execute(
+                        "UPDATE projects SET organization_id=?,slug=?,name=?,status=?,updated_at=? WHERE project_id=?",
+                        (updated.organization_id,updated.slug,updated.name,updated.status.value,now_iso,project_id),
+                    )
+            else:
+                project_repository.update(updated)
         except (ValueError,ResourceValidationError) as exc:
             return error("INVALID_REQUEST",str(exc),400)
         except RepositoryConflictError as exc:
             return error("RESOURCE_CONFLICT",str(exc),409)
-        actor=str((session.get("netregress_user") or {}).get("username","local"))
-        identity.record_audit(actor,"PROJECT_UPDATED","PROJECT",project_id,{"status":updated.status.value})
+        identity.record_audit(actor,"PROJECT_UPDATED","PROJECT",project_id,{"status":updated.status.value,"cascade":cascade})
         return ok(serialize_project(updated))
 
     @api.get("/workspace/projects/<project_id>/labs")
@@ -1660,8 +1774,12 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         denied=require_permission("labs.manage",project_id=project_id)
         if denied is not None:
             return denied
-        if project_repository.get(project_id) is None:
+        project=project_repository.get(project_id)
+        if project is None:
             return error("NOT_FOUND","Project not found",404)
+        parent_org=organization_repository.get(project.organization_id)
+        if parent_org is None or parent_org.status!=ResourceStatus.ACTIVE or project.status!=ResourceStatus.ACTIVE:
+            return error("PROJECT_ARCHIVED","Labs can only be created inside an active Project and Organization",409)
         payload=request.get_json(silent=True) or {}
         now=datetime.now(timezone.utc)
         try:
@@ -1689,22 +1807,66 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         if denied is not None:
             return denied
         payload=request.get_json(silent=True) or {}
+        cascade=bool(payload.get("cascade"))
+        actor=str((session.get("netregress_user") or {}).get("username","local"))
         try:
+            next_status=ResourceStatus(str(payload.get("status",item.status.value)).upper())
             updated=Lab(
                 item.lab_id,item.project_id,
                 str(payload.get("name",item.name)).strip(),
                 str(payload.get("provider_id",item.provider_id)).strip(),
                 item.created_at,datetime.now(timezone.utc),
                 int(payload.get("topology_version",item.topology_version)),
-                ResourceStatus(str(payload.get("status",item.status.value)).upper()),
+                next_status,
             )
-            lab_repository.update(updated)
+            if next_status==ResourceStatus.ACTIVE:
+                parent_project=project_repository.get(item.project_id)
+                parent_org=organization_repository.get(parent_project.organization_id) if parent_project else None
+                if parent_project is None or parent_project.status!=ResourceStatus.ACTIVE or parent_org is None or parent_org.status!=ResourceStatus.ACTIVE:
+                    return error("PROJECT_ARCHIVED","Cannot activate Lab while its parent Project or Organization is archived",409)
+            if item.status!=ResourceStatus.ARCHIVED and next_status==ResourceStatus.ARCHIVED:
+                now_iso=updated.updated_at.isoformat()
+                with query.database.transaction(immediate=True) as connection:
+                    active_run=connection.execute(
+                        "SELECT run_id FROM runs WHERE lab_id=? AND lifecycle IN ('STARTING','RUNNING') LIMIT 1",
+                        (lab_id,),
+                    ).fetchone()
+                    if active_run is not None:
+                        return error("ACTIVE_WORKLOAD_CONFLICT","Cannot archive Lab while a validation Run is active",409)
+                    active_pipe=connection.execute(
+                        "SELECT execution_id FROM pipeline_executions WHERE lab_id=? AND status IN ('QUEUED','RUNNING','CANCELLING') LIMIT 1",
+                        (lab_id,),
+                    ).fetchone()
+                    if active_pipe is not None:
+                        return error("ACTIVE_WORKLOAD_CONFLICT","Cannot archive Lab while a pipeline execution is queued or running",409)
+                    active_child=connection.execute(
+                        """SELECT 1 FROM devices WHERE lab_id=? AND status='ACTIVE'
+                           UNION ALL SELECT 1 FROM topology_profiles WHERE lab_id=? AND status='ACTIVE'
+                           LIMIT 1""",
+                        (lab_id,lab_id),
+                    ).fetchone()
+                    if active_child is not None and not cascade:
+                        return error("RESOURCE_CONFLICT","Lab still has active Devices or Lab topology profiles; archive them first or set cascade=true",409)
+                    if cascade:
+                        connection.execute(
+                            "UPDATE devices SET status='ARCHIVED',updated_at=?,updated_by=? WHERE lab_id=? AND status='ACTIVE'",
+                            (now_iso,actor,lab_id),
+                        )
+                        connection.execute(
+                            "UPDATE topology_profiles SET status='ARCHIVED',updated_at=?,updated_by=? WHERE lab_id=? AND status='ACTIVE'",
+                            (now_iso,actor,lab_id),
+                        )
+                    connection.execute(
+                        "UPDATE labs SET project_id=?,name=?,provider_id=?,topology_version=?,status=?,updated_at=? WHERE lab_id=?",
+                        (updated.project_id,updated.name,updated.provider_id,updated.topology_version,updated.status.value,now_iso,lab_id),
+                    )
+            else:
+                lab_repository.update(updated)
         except (ValueError,TypeError,ResourceValidationError) as exc:
             return error("INVALID_REQUEST",str(exc),400)
         except RepositoryConflictError as exc:
             return error("RESOURCE_CONFLICT",str(exc),409)
-        actor=str((session.get("netregress_user") or {}).get("username","local"))
-        identity.record_audit(actor,"LAB_UPDATED","LAB",lab_id,{"project_id":item.project_id})
+        identity.record_audit(actor,"LAB_UPDATED","LAB",lab_id,{"project_id":item.project_id,"status":updated.status.value,"cascade":cascade})
         return ok(serialize_lab(updated))
 
     @api.get("/workspace/projects/<project_id>/members")
@@ -1723,6 +1885,12 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         denied=require_permission("members.manage",project_id=project_id)
         if denied is not None:
             return denied
+        project=project_repository.get(project_id)
+        if project is None:
+            return error("NOT_FOUND","Project not found",404)
+        parent_org=organization_repository.get(project.organization_id)
+        if project.status!=ResourceStatus.ACTIVE or parent_org is None or parent_org.status!=ResourceStatus.ACTIVE:
+            return error("PROJECT_ARCHIVED","Members cannot be assigned to an archived Project or Organization",409)
         payload=request.get_json(silent=True) or {}
         username=str(payload.get("username","")).strip()
         role_id=str(payload.get("role_id","")).strip()
@@ -3570,7 +3738,12 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             return denied
         if project_repository.get(project_id) is None:
             return error("NOT_FOUND","Project not found",404)
-        return ok({"items":topology_studio.list_profiles(project_id)})
+        status_filter=str(request.args.get("status","")).strip() or None
+        try:
+            items=topology_studio.list_profiles(project_id,status=status_filter)
+        except TopologyStudioError as exc:
+            return error("INVALID_REQUEST",str(exc),400)
+        return ok({"items":items})
 
     @api.post("/topologies")
     def create_topology_profile():
@@ -3601,6 +3774,31 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             return error("INVALID_TOPOLOGY_PROFILE",str(exc),400)
         idempotency_store_response(scope,key,request_hash,profile,201)
         return ok(profile),201
+
+    @api.patch("/topologies/<profile_id>")
+    def update_topology_profile(profile_id):
+        profile=topology_studio.get_profile(profile_id)
+        if profile is None:
+            return error("NOT_FOUND","Topology profile not found",404)
+        denied=require_permission("topology.manage",project_id=profile["project_id"])
+        if denied is not None:
+            return denied
+        payload=request.get_json(silent=True) or {}
+        if not isinstance(payload,dict):
+            return error("INVALID_REQUEST","topology profile update payload must be a JSON object",400)
+        try:
+            updated=topology_studio.update_profile(
+                profile_id,
+                name=payload.get("name"),
+                description=payload.get("description"),
+                status=payload.get("status"),
+                actor=str((session.get("netregress_user") or {}).get("username","local")),
+            )
+        except TopologyStudioNotFound as exc:
+            return error("NOT_FOUND",str(exc),404)
+        except TopologyStudioError as exc:
+            return error("INVALID_TOPOLOGY_PROFILE",str(exc),409)
+        return ok(updated)
 
     @api.get("/topologies/<profile_id>/revisions")
     def list_topology_revisions(profile_id):

@@ -151,8 +151,8 @@ export function autoLayoutTopology(definition, options = {}) {
  const maxDepth=Math.max(...components.map(component=>component.depth));
  const vertical=maxDepth>18;
  const columns=Math.max(1,Math.min(Math.ceil(Math.sqrt(total)),Math.floor(9600/176)));
- const columnGap=Math.min(options.columnGap||250,Math.max(150,Math.floor(9600/Math.max(1,columns-1))));
- const rowGap=Math.max(74,Math.min(options.rowGap||170,Math.floor(9600/total)));
+ const columnGap=Math.min(options.columnGap||210,Math.max(140,Math.floor(9600/Math.max(1,columns-1))));
+ const rowGap=Math.max(74,Math.min(options.rowGap||140,Math.floor(9600/total)));
  const positions=new Map();
  let rowOffset=0;
  for(const component of components){
@@ -163,8 +163,8 @@ export function autoLayoutTopology(definition, options = {}) {
     const column=index%columns;
     const subRow=Math.floor(index/columns);
     positions.set(id,{
-     x:Math.min(10000,160+(vertical?0:level*250)+column*columnGap),
-     y:Math.min(10000,120+rowOffset+subRow*rowGap),
+     x:Math.min(10000,150+(vertical?0:level*210)+column*columnGap),
+     y:Math.min(10000,115+rowOffset+subRow*rowGap),
     });
    });
    rowOffset+=Math.ceil(ids.length/columns)*rowGap;

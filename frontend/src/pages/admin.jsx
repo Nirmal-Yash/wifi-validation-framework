@@ -2,6 +2,7 @@ import React,{useEffect,useMemo,useState} from "react";
 import {KeyRound,Lock,MoreHorizontal,ShieldCheck,UserPlus,Users} from "lucide-react";
 import {api} from "@/api";
 import {useAsyncLoader,useMutation} from "@/hooks";
+import {useWorkspaceOptional} from "@/components/workspace-context";
 import {formatDate} from "@/utils";
 import {canPerform} from "@/permissions";
 import {nonSelectableChromeProps,restrictedClipboardProps} from "@/lib/clipboard-guard";
@@ -22,6 +23,7 @@ function TokenNotice({title,token,onDismiss}){
 }
 
  export function WorkspacePage({user}){
+ const workspace=useWorkspaceOptional();
  const canCreateOrg=canPerform(user,"organizations.manage");
  const canCreateProject=canPerform(user,"projects.manage");
  const currentUsername=String(user?.username||"").trim().toLowerCase();
@@ -38,29 +40,33 @@ function TokenNotice({title,token,onDismiss}){
  const [projectForm,setProjectForm]=useState({slug:"",name:""});
  const [labForm,setLabForm]=useState({name:"",provider_id:"gns3"});
  const [memberForm,setMemberForm]=useState({username:"",role_id:"project_viewer"});
+ const [archivePrompt,setArchivePrompt]=useState(null);
+ const [cascadeArchive,setCascadeArchive]=useState(false);
  const mutation=useMutation();
  const {notify}=useNotifications();
  const users=useAsyncLoader(()=>api.identityUsers(),[],{queryKey:"identity-users",enabled:canManageMembers});
  const projectRoles=useAsyncLoader(()=>api.identityRoles("PROJECT"),[],{queryKey:"project-roles",enabled:canManageMembers||canPerform(user,"roles.read")});
  const selectedOrg=(organizations.data?.items||[]).find(item=>item.organization_id===organizationId)||null;
  const selectedProject=(projects.data?.items||[]).find(item=>item.project_id===projectId)||null;
+ const orgActive=Boolean(selectedOrg&&selectedOrg.status==="ACTIVE");
+ const projectActive=Boolean(orgActive&&selectedProject&&selectedProject.status==="ACTIVE");
  const members=useAsyncLoader(()=>projectId?api.workspaceMembers(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId),queryKey:"project-members"});
  const labs=useAsyncLoader(()=>projectId?api.workspaceLabs(projectId):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId),queryKey:"project-labs"});
 
  const createOrganization=async event=>{
   event.preventDefault();
-  try{const item=await mutation.run(()=>api.createOrganization(organizationForm));setOrganizationId(item.organization_id);setOrganizationForm({slug:"",name:""});setShowOrgForm(false);await organizations.reload();notify({title:"Organization created",description:`Created organization ${item.name||item.slug}.`,tone:"success",category:"WORKSPACE"});}
+  try{const item=await mutation.run(()=>api.createOrganization(organizationForm));setOrganizationId(item.organization_id);setOrganizationForm({slug:"",name:""});setShowOrgForm(false);await organizations.reload();workspace?.retry?.();notify({title:"Organization created",description:`Created organization ${item.name||item.slug}.`,tone:"success",category:"WORKSPACE"});}
   catch{}
  };
  const createProject=async event=>{
   event.preventDefault();
   if(!organizationId)return;
-  try{const item=await mutation.run(()=>api.createProject({...projectForm,organization_id:organizationId}));setProjectId(item.project_id);setProjectForm({slug:"",name:""});setShowProjectForm(false);await projects.reload();notify({title:"Project created",description:`Created project ${item.name||item.slug}.`,tone:"success",category:"WORKSPACE"});}
+  try{const item=await mutation.run(()=>api.createProject({...projectForm,organization_id:organizationId}));setProjectId(item.project_id);setProjectForm({slug:"",name:""});setShowProjectForm(false);await projects.reload();workspace?.retry?.();notify({title:"Project created",description:`Created project ${item.name||item.slug}.`,tone:"success",category:"WORKSPACE"});}
   catch{}
  };
  const createLab=async event=>{
   event.preventDefault();
-  try{await mutation.run(()=>api.createWorkspaceLab(projectId,labForm));setLabForm({name:"",provider_id:"gns3"});await labs.reload();notify({title:"Lab provisioned in workspace",description:`Added Lab (${labForm.provider_id}).`,tone:"success",category:"WORKSPACE"});}
+  try{await mutation.run(()=>api.createWorkspaceLab(projectId,labForm));setLabForm({name:"",provider_id:"gns3"});await labs.reload();workspace?.retry?.();notify({title:"Lab provisioned in workspace",description:`Added Lab (${labForm.provider_id}).`,tone:"success",category:"WORKSPACE"});}
   catch{}
  };
  const addMember=async event=>{
@@ -76,6 +82,24 @@ function TokenNotice({title,token,onDismiss}){
   try{await mutation.run(()=>api.removeWorkspaceMember(projectId,username));await members.reload();notify({title:"Member removed",description:`Revoked ${username} membership from Project.`,tone:"warning",category:"SECURITY"});}
   catch{}
  };
+ const toggleOrganizationStatus=async(org,nextStatus,cascade=false)=>{
+  try{await mutation.run(()=>api.updateOrganization(org.organization_id,{status:nextStatus,cascade}));await organizations.reload();if(organizationId===org.organization_id)await projects.reload();workspace?.retry?.();setArchivePrompt(null);notify({title:`Organization ${nextStatus==="ARCHIVED"?"archived":"reactivated"}`,description:`${org.name} is now ${nextStatus}.`,tone:nextStatus==="ARCHIVED"?"warning":"success",category:"WORKSPACE"});}
+  catch{}
+ };
+ const toggleProjectStatus=async(proj,nextStatus,cascade=false)=>{
+  try{await mutation.run(()=>api.updateProject(proj.project_id,{status:nextStatus,cascade}));await projects.reload();if(projectId===proj.project_id)await labs.reload();workspace?.retry?.();setArchivePrompt(null);notify({title:`Project ${nextStatus==="ARCHIVED"?"archived":"reactivated"}`,description:`${proj.name} is now ${nextStatus}.`,tone:nextStatus==="ARCHIVED"?"warning":"success",category:"WORKSPACE"});}
+  catch{}
+ };
+ const toggleLabStatus=async(lab,nextStatus,cascade=false)=>{
+  try{await mutation.run(()=>api.updateWorkspaceLab(lab.lab_id,{status:nextStatus,cascade}));await labs.reload();workspace?.retry?.();setArchivePrompt(null);notify({title:`Lab ${nextStatus==="ARCHIVED"?"archived":"reactivated"}`,description:`${lab.name} is now ${nextStatus}.`,tone:nextStatus==="ARCHIVED"?"warning":"success",category:"WORKSPACE"});}
+  catch{}
+ };
+ const confirmArchiveAction=async()=>{
+  if(!archivePrompt)return;
+  if(archivePrompt.kind==="organization")await toggleOrganizationStatus(archivePrompt.item,"ARCHIVED",cascadeArchive);
+  else if(archivePrompt.kind==="project")await toggleProjectStatus(archivePrompt.item,"ARCHIVED",cascadeArchive);
+  else if(archivePrompt.kind==="lab")await toggleLabStatus(archivePrompt.item,"ARCHIVED",cascadeArchive);
+ };
 
  if(organizations.loading&&!organizations.data)return <LoadingState label="Loading workspace administration…"/>;
  if(organizations.error&&!organizations.data)return <ErrorState error={organizations.error} onRetry={organizations.reload}/>;
@@ -84,25 +108,27 @@ function TokenNotice({title,token,onDismiss}){
   <HierarchicalSteps
    activeStep={!organizationId?"org":!projectId?"proj":"scope"}
    steps={[
-    {id:"org",label:"Organization",detail:selectedOrg?selectedOrg.name:"Select or create",complete:Boolean(organizationId)},
-    {id:"proj",label:"Project",detail:selectedProject?selectedProject.name:"Select or create",complete:Boolean(projectId)},
+    {id:"org",label:"Organization",detail:selectedOrg?`${selectedOrg.name} (${selectedOrg.status})`:"Select or create",complete:Boolean(organizationId)},
+    {id:"proj",label:"Project",detail:selectedProject?`${selectedProject.name} (${selectedProject.status})`:"Select or create",complete:Boolean(projectId)},
     {id:"scope",label:"Labs & Access",detail:selectedProject?((labs.data?.items||[]).length+" labs · "+(members.data?.items||[]).length+" members"):"Awaiting Project",complete:Boolean(selectedProject)},
    ]}
   />
   {mutation.error?<InlineNotice tone="danger">{mutation.error.message}</InlineNotice>:mutation.success?<InlineNotice tone="success">Workspace changes saved.</InlineNotice>:null}
   <div className="two-column">
-   <Section title="Organizations" subtitle="Top-level tenant boundary for Projects and Labs." actions={canCreateOrg?<Button size="sm" variant="outline" onClick={()=>setShowOrgForm(value=>!value)}>{showOrgForm?"Cancel":"New organization"}</Button>:null}>
+   <Section title="Organizations" subtitle="Top-level tenant boundary for Projects and Labs." actions={<div className="button-row">{selectedOrg&&canCreateOrg?(selectedOrg.status==="ACTIVE"?<Button size="sm" variant="ghost" disabled={mutation.loading} onClick={()=>{setCascadeArchive(false);setArchivePrompt({kind:"organization",item:selectedOrg});}}>Archive</Button>:<Button size="sm" variant="outline" disabled={mutation.loading} onClick={()=>toggleOrganizationStatus(selectedOrg,"ACTIVE")}>Reactivate</Button>):null}{canCreateOrg?<Button size="sm" variant="outline" onClick={()=>setShowOrgForm(value=>!value)}>{showOrgForm?"Cancel":"New organization"}</Button>:null}</div>}>
     <Field label="Organization"><select value={organizationId} onChange={event=>{setOrganizationId(event.target.value);setProjectId("");}}><option value="">Select organization</option>{(organizations.data?.items||[]).map(item=><option value={item.organization_id} key={item.organization_id}>{item.name} · {item.slug} · {item.status}</option>)}</select></Field>
+    {selectedOrg?<div className="mt-3"><InlineNotice tone={selectedOrg.status==="ACTIVE"?"info":"warning"}>Selected: <strong>{selectedOrg.name}</strong> · <StatusBadge value={selectedOrg.status}/></InlineNotice></div>:null}
     {showOrgForm?<form className="form-grid compact mt-3" onSubmit={createOrganization}><Field label="Name" required><input value={organizationForm.name} onChange={event=>setOrganizationForm({...organizationForm,name:event.target.value})} required maxLength={120}/></Field><Field label="Slug" required><input value={organizationForm.slug} onChange={event=>setOrganizationForm({...organizationForm,slug:event.target.value})} pattern="[a-z0-9][a-z0-9-]*" required maxLength={64}/></Field><div className="form-actions"><Button type="submit" loading={mutation.loading}>Create organization</Button></div></form>:null}
     {!organizations.data?.items?.length?<EmptyState title="No organizations in scope" message="An Owner can create an organization or assign you to a Project."/>:null}
    </Section>
-   <Section title="Projects" subtitle="Project membership controls access to Runs, Labs, topologies and evidence." actions={canCreateProject?<Button size="sm" variant="outline" disabled={!organizationId} onClick={()=>setShowProjectForm(value=>!value)}>{showProjectForm?"Cancel":"New project"}</Button>:null}>
-    <Field label="Project"><select value={projectId} onChange={event=>setProjectId(event.target.value)} disabled={!organizationId}><option value="">Select project</option>{(projects.data?.items||[]).map(item=><option value={item.project_id} key={item.project_id}>{item.name} · {item.slug}</option>)}</select></Field>
+   <Section title="Projects" subtitle="Project membership controls access to Runs, Labs, topologies and evidence." actions={<div className="button-row">{selectedProject&&canCreateProject?(selectedProject.status==="ACTIVE"?<Button size="sm" variant="ghost" disabled={mutation.loading} onClick={()=>{setCascadeArchive(false);setArchivePrompt({kind:"project",item:selectedProject});}}>Archive</Button>:<Button size="sm" variant="outline" disabled={mutation.loading||!orgActive} title={!orgActive?"Reactivate parent Organization first":"Reactivate Project"} onClick={()=>toggleProjectStatus(selectedProject,"ACTIVE")}>Reactivate</Button>):null}{canCreateProject?<Button size="sm" variant="outline" disabled={!organizationId||!orgActive} title={!orgActive?"Select an active Organization first":"Create Project"} onClick={()=>setShowProjectForm(value=>!value)}>{showProjectForm?"Cancel":"New project"}</Button>:null}</div>}>
+    <Field label="Project"><select value={projectId} onChange={event=>setProjectId(event.target.value)} disabled={!organizationId}><option value="">Select project</option>{(projects.data?.items||[]).map(item=><option value={item.project_id} key={item.project_id}>{item.name} · {item.slug} · {item.status}</option>)}</select></Field>
     {showProjectForm?<form className="form-grid compact mt-3" onSubmit={createProject}><Field label="Name" required><input value={projectForm.name} onChange={event=>setProjectForm({...projectForm,name:event.target.value})} required maxLength={120}/></Field><Field label="Slug" required><input value={projectForm.slug} onChange={event=>setProjectForm({...projectForm,slug:event.target.value})} pattern="[a-z0-9][a-z0-9-]*" required maxLength={64}/></Field><div className="form-actions"><Button type="submit" loading={mutation.loading}>Create project</Button></div></form>:null}
-    {selectedProject?<div className="mt-3"><InlineNotice tone="info">Selected: <strong>{selectedProject.name}</strong> · {selectedProject.project_id} · {selectedProject.status}</InlineNotice></div>:null}
+    {selectedProject?<div className="mt-3"><InlineNotice tone={projectActive?"info":"warning"}>Selected: <strong>{selectedProject.name}</strong> · {selectedProject.project_id} · <StatusBadge value={selectedProject.status}/></InlineNotice></div>:null}
    </Section>
   </div>
   {selectedProject?<>
+   {!projectActive?<InlineNotice tone="warning">This Project or its parent Organization is archived. New Labs, member assignments, topologies, and devices are blocked until reactivated.</InlineNotice>:null}
    <OperationModeBar
     activeMode={workspaceMode}
     onModeChange={setWorkspaceMode}
@@ -113,17 +139,24 @@ function TokenNotice({title,token,onDismiss}){
     ]}
    />
    {workspaceMode==="labs"?<Section title="Labs" subtitle="Lab records identify provider targets. Saving a Lab here does not provision or mutate a GNS3 project.">
-    {canManageLabs?<form className="filter-grid mb-3" onSubmit={createLab}><Field label="Lab name" required><input value={labForm.name} onChange={event=>setLabForm({...labForm,name:event.target.value})} required/></Field><Field label="Provider ID" required><input value={labForm.provider_id} onChange={event=>setLabForm({...labForm,provider_id:event.target.value})} required placeholder="gns3"/></Field><div className="filter-actions"><Button type="submit" loading={mutation.loading}>Add Lab</Button></div></form>:null}
-    <DataTable rows={labs.data?.items||[]} rowKey={item=>item.lab_id} columns={[{key:"name",label:"Lab"},{key:"lab_id",label:"Lab ID",render:item=><span className="mono">{item.lab_id}</span>},{key:"provider_id",label:"Provider"},{key:"topology_version",label:"Topology revision"},{key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>}]} emptyTitle="No Labs" emptyMessage="Create a Lab record for this Project or request Lab administration access."/>
+    {canManageLabs&&projectActive?<form className="filter-grid mb-3" onSubmit={createLab}><Field label="Lab name" required><input value={labForm.name} onChange={event=>setLabForm({...labForm,name:event.target.value})} required/></Field><Field label="Provider ID" required><select value={labForm.provider_id} onChange={event=>setLabForm({...labForm,provider_id:event.target.value})}><option value="gns3">gns3</option><option value="cml">cml</option><option value="eve_ng">eve_ng</option><option value="packet_tracer">packet_tracer</option><option value="linux_wifi">linux_wifi</option><option value="mock">mock</option></select></Field><div className="filter-actions"><Button type="submit" loading={mutation.loading}>Add Lab</Button></div></form>:null}
+    <DataTable rows={labs.data?.items||[]} rowKey={item=>item.lab_id} columns={[
+     {key:"name",label:"Lab"},
+     {key:"lab_id",label:"Lab ID",render:item=><span className="mono">{item.lab_id}</span>},
+     {key:"provider_id",label:"Provider"},
+     {key:"topology_version",label:"Topology revision"},
+     {key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>},
+     ...(canManageLabs?[{key:"actions",label:"Lifecycle",render:item=>item.status==="ACTIVE"?<Button size="sm" variant="ghost" disabled={mutation.loading} onClick={()=>{setCascadeArchive(false);setArchivePrompt({kind:"lab",item});}}>Archive</Button>:<Button size="sm" variant="outline" disabled={mutation.loading||!projectActive} title={!projectActive?"Parent Project and Organization must be active":"Reactivate Lab"} onClick={()=>toggleLabStatus(item,"ACTIVE")}>Reactivate</Button>}]:[]),
+    ]} emptyTitle="No Labs" emptyMessage="Create a Lab record for this Project or request Lab administration access."/>
    </Section>:null}
    {workspaceMode==="members"?<Section title="Project membership" subtitle="Membership and custom Project roles are re-evaluated on every request. Users cannot modify their own role.">
-    {canManageMembers?<form className="filter-grid mb-3" onSubmit={addMember}><Field label="Account" required><select value={memberForm.username} onChange={event=>setMemberForm({...memberForm,username:event.target.value})} required><option value="">Select account</option>{(users.data?.items||[]).filter(item=>["ACTIVE","INVITED"].includes(item.status)&&String(item.username||"").trim().toLowerCase()!==currentUsername).map(item=><option key={item.username} value={item.username}>{item.display_name||item.username} · {item.status}</option>)}</select></Field><Field label="Project role" required><select value={memberForm.role_id} onChange={event=>setMemberForm({...memberForm,role_id:event.target.value})}>{(projectRoles.data?.items||[]).map(item=><option key={item.role_id} value={item.role_id}>{item.name}{item.is_system?" · built-in":""}</option>)}</select></Field><div className="filter-actions"><Button type="submit" loading={mutation.loading}>Add member</Button></div></form>:null}
+    {canManageMembers&&projectActive?<form className="filter-grid mb-3" onSubmit={addMember}><Field label="Account" required><select value={memberForm.username} onChange={event=>setMemberForm({...memberForm,username:event.target.value})} required><option value="">Select account</option>{(users.data?.items||[]).filter(item=>["ACTIVE","INVITED"].includes(item.status)&&String(item.username||"").trim().toLowerCase()!==currentUsername).map(item=><option key={item.username} value={item.username}>{item.display_name||item.username} · {item.status}</option>)}</select></Field><Field label="Project role" required><select value={memberForm.role_id} onChange={event=>setMemberForm({...memberForm,role_id:event.target.value})}>{(projectRoles.data?.items||[]).map(item=><option key={item.role_id} value={item.role_id}>{item.name}{item.is_system?" · built-in":""}</option>)}</select></Field><div className="filter-actions"><Button type="submit" loading={mutation.loading}>Add member</Button></div></form>:null}
     <DataTable rows={members.data?.items||[]} rowKey={item=>item.username} columns={[
      {key:"username",label:"Account",render:item=><div className="flex items-center gap-2"><strong>{item.username}</strong>{String(item.username||"").trim().toLowerCase()===currentUsername?<span className="rbac-self-badge"><Lock size={10}/>Self · protected</span>:null}</div>},
      {key:"role",label:"Base role",render:item=><StatusBadge value={item.role}/>},
      {key:"role_id",label:"Effective Project role",render:item=>{
       const isSelf=String(item.username||"").trim().toLowerCase()===currentUsername;
-      return canManageMembers?<select aria-label={"Role for "+item.username} value={item.role_id||"project_viewer"} disabled={isSelf||mutation.loading} title={isSelf?"Users cannot modify their own Project role":"Change Project role"} onChange={event=>setMemberRole(item,event.target.value)}>{(projectRoles.data?.items||[]).map(role=><option key={role.role_id} value={role.role_id}>{role.name}</option>)}</select>:(item.role_id||item.role);
+      return canManageMembers?<select aria-label={"Role for "+item.username} value={item.role_id||"project_viewer"} disabled={isSelf||mutation.loading||!projectActive} title={isSelf?"Users cannot modify their own Project role":"Change Project role"} onChange={event=>setMemberRole(item,event.target.value)}>{(projectRoles.data?.items||[]).map(role=><option key={role.role_id} value={role.role_id}>{role.name}</option>)}</select>:(item.role_id||item.role);
      }},
      {key:"created_by",label:"Assigned by"},
      {key:"created_at",label:"Assigned at",render:item=>formatDate(item.created_at)},
@@ -134,6 +167,7 @@ function TokenNotice({title,token,onDismiss}){
     ]} emptyTitle="No members" emptyMessage="No users are assigned to this Project."/>
    </Section>:null}
   </>:null}
+  <ConfirmDialog open={Boolean(archivePrompt)} danger title={"Archive "+(archivePrompt?.kind||"resource")+" "+(archivePrompt?.item?.name||"")+"?"} message={<div className="stack"><span>Archiving stops new operations in this scope while preserving audit history.</span><label className="confirm-operation"><input type="checkbox" checked={cascadeArchive} onChange={event=>setCascadeArchive(event.target.checked)}/><span>Also archive active child resources cleanly in one atomic transaction (cascade).</span></label></div>} confirmLabel="Archive" loading={mutation.loading} onCancel={()=>setArchivePrompt(null)} onConfirm={confirmArchiveAction}/>
  </div>;
 }
 
@@ -182,6 +216,7 @@ export function AdministrationPage({user}){
  const [roleId,setRoleId]=useState("");
  const [permissionCodes,setPermissionCodes]=useState([]);
  const [permFilter,setPermFilter]=useState("");
+ const [accountStatusFilter,setAccountStatusFilter]=useState("ALL");
  const [confirmDeleteRole,setConfirmDeleteRole]=useState(false);
  const [issuedToken,setIssuedToken]=useState(null);
  const [lastAction,setLastAction]=useState("");
@@ -265,8 +300,8 @@ export function AdministrationPage({user}){
      <div className="form-actions"><Button type="submit" loading={mutation.loading}><UserPlus size={14}/>Create invitation</Button></div>
     </form>
    </Section>:null}
-   <Section title="Accounts" subtitle={(users.data?.items||[]).length+" persisted account(s) · password hashes and token hashes are never returned"}>
-    <DataTable rows={users.data?.items||[]} rowKey={item=>item.username} columns={[
+   <Section title="Accounts" subtitle={(users.data?.items||[]).length+" persisted account(s) · password hashes and token hashes are never returned"} actions={<div className="topology-palette-pills" role="group" aria-label="Account status filter">{["ALL","ACTIVE","INVITED","SUSPENDED","DEACTIVATED"].map(status=><button key={status} type="button" className={"topology-palette-pill"+(accountStatusFilter===status?" is-active":"")} aria-pressed={accountStatusFilter===status} onClick={()=>setAccountStatusFilter(status)}>{status==="ALL"?"All":status}</button>)}</div>}>
+    <DataTable rows={(users.data?.items||[]).filter(item=>accountStatusFilter==="ALL"||item.status===accountStatusFilter)} rowKey={item=>item.username} columns={[
      {key:"username",label:"Account",render:item=><><strong>{item.display_name||item.username}</strong><div className="muted mono">{item.username}</div></>},
      {key:"email",label:"Email"},
      {key:"global_role",label:"Global role",render:item=><StatusBadge value={item.global_role||"UNASSIGNED"}/>},

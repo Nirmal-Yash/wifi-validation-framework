@@ -211,7 +211,7 @@ export const api={
  recoverPipelineExecution:id=>request("/pipeline-executions/"+encode(id)+"/recover",{method:"POST",body:JSON.stringify({confirmed:true})}),
 
  validateTopology:payload=>request("/topologies/validate",{method:"POST",body:JSON.stringify(payload)}),
- topologies:projectId=>request("/topologies"+query({project_id:projectId})),
+ topologies:(projectId,status)=>request("/topologies"+query({project_id:projectId,status})),
  networkIntentProfiles:projectId=>request("/network-intent/profiles"+query({project_id:projectId})),
  createNetworkIntentProfile:payload=>request("/network-intent/profiles",{method:"POST",body:JSON.stringify(payload)}),
  networkIntentProfile:profileId=>request("/network-intent/profiles/"+encode(profileId)),
@@ -256,6 +256,7 @@ export const api={
   reconcileNativeTopology:(profileId,payload)=>request("/topologies/"+encode(profileId)+"/reconciliations",{method:"POST",body:JSON.stringify(payload)}),
   exportNativeTopologyArtifact:(profileId,sourceId,revisionId,presentationId)=>rawDownload("/topologies/"+encode(profileId)+"/native-artifacts/"+encode(sourceId)+"/export"+query({revision_id:revisionId,presentation_id:presentationId})),
  createTopology:payload=>request("/topologies",{method:"POST",body:JSON.stringify(payload)}),
+ updateTopologyProfile:(id,payload)=>request("/topologies/"+encode(id),{method:"PATCH",body:JSON.stringify(payload)}),
  topologyRevisions:profileId=>request("/topologies/"+encode(profileId)+"/revisions"),
  createTopologyRevision:(profileId,payload)=>request("/topologies/"+encode(profileId)+"/revisions",{method:"POST",body:JSON.stringify(payload)}),
  publishTopologyRevision:(profileId,payload)=>request("/topologies/"+encode(profileId)+"/publish",{method:"POST",body:JSON.stringify(payload)}),

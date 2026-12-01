@@ -2267,6 +2267,28 @@ paths:
         "400": {description: Invalid topology profile payload}
         "403": {description: Caller lacks `topology.manage`}
         "404": {description: Project or scope target not found}
+  /topologies/{profile_id}:
+    patch:
+      operationId: updateTopologyProfile
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+      summary: Update, archive or reactivate a topology profile (`topology.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+                description: {type: string}
+                status: {type: string, enum: [ACTIVE, ARCHIVED]}
+      responses:
+        "200": {description: Updated topology profile}
+        "400": {description: Invalid topology profile update payload}
+        "403": {description: Caller lacks `topology.manage`}
+        "404": {description: Topology profile not found}
+        "409": {description: Parent scope or status transition conflict}
   /topologies/{profile_id}/revisions:
     get:
       operationId: listTopologyRevisions

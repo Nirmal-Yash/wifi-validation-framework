@@ -67,4 +67,12 @@ describe("native topology presentation model",()=>{
  it("respects hidden and locked presentation layers",()=>{
   expect(presentationLayerVisible({layer_id:"hidden"},[{id:"hidden",visible:false,locked:true}])).toBe(false);
  });
+ it("attaches default directional links flush to the device glyph perimeter without detached gaps",()=>{
+  const model=resolveTopologyPresentation(definition);
+  const src=model.nodes[0],dst=model.nodes[1];
+  const pSrc=presentationPortPoint(src,{name:"Gi0/0"},dst);
+  const distFromCenter=Math.hypot(pSrc.x-src.canvasX,pSrc.y-(src.canvasY-6));
+  expect(distFromCenter).toBeGreaterThanOrEqual(20);
+  expect(distFromCenter).toBeLessThanOrEqual(27);
+ });
 });

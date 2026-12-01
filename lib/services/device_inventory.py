@@ -204,11 +204,17 @@ class DeviceInventoryService:
             if lab["status"] != "ACTIVE":
                 raise DeviceInventoryError("devices can only be registered in an active Lab")
             project = connection.execute(
-                "SELECT status FROM projects WHERE project_id=?", (item["project_id"],)
+                """SELECT p.status AS project_status, o.status AS organization_status
+                   FROM projects p
+                   JOIN organizations o ON o.organization_id = p.organization_id
+                   WHERE p.project_id=?""",
+                (item["project_id"],),
             ).fetchone()
             if project is None:
                 raise DeviceInventoryNotFound("Project not found")
-            if project["status"] != "ACTIVE":
+            if project["organization_status"] != "ACTIVE":
+                raise DeviceInventoryError("devices can only be managed in an active Organization")
+            if project["project_status"] != "ACTIVE":
                 raise DeviceInventoryError("devices can only be registered in an active Project")
             credential_id = item.get("credential_id")
             if credential_id:
@@ -260,10 +266,15 @@ class DeviceInventoryService:
         existing = self.get(device_id)
         if existing is None:
             raise DeviceInventoryNotFound("device not found")
-        if existing["status"] == "ARCHIVED":
-            raise DeviceInventoryError("archived devices cannot be modified")
         if not isinstance(payload, Mapping):
             raise DeviceInventoryError("device payload must be an object")
+        reactivate_only = (
+            existing["status"] == "ARCHIVED"
+            and set(payload.keys()) == {"status"}
+            and str(payload.get("status", "")).strip().upper() == "ACTIVE"
+        )
+        if existing["status"] == "ARCHIVED" and not reactivate_only:
+            raise DeviceInventoryError("archived devices cannot be modified")
         merged = dict(existing)
         merged.update(payload)
         item = self._normalize(merged)
@@ -271,18 +282,33 @@ class DeviceInventoryService:
             raise DeviceInventoryError("device ownership and Lab cannot be changed after creation")
         actor = self._actor(actor)
         self._validate_parent_and_credential(item, device_id)
+        if existing["status"] == "ACTIVE" and item["status"] == "ARCHIVED":
+            with self.database.connection() as connection:
+                busy = connection.execute(
+                    """SELECT e.execution_id
+                       FROM pipeline_executions e
+                       JOIN pipeline_revisions r ON r.revision_id = e.revision_id
+                       WHERE e.project_id=? AND e.lab_id=?
+                         AND e.status IN ('QUEUED','RUNNING','CANCELLING')
+                         AND (e.inputs_json LIKE ? OR r.definition_json LIKE ?)
+                       LIMIT 1""",
+                    (existing["project_id"], existing["lab_id"], f"%{device_id}%", f"%{device_id}%"),
+                ).fetchone()
+                if busy is not None:
+                    raise DeviceInventoryError("device cannot be archived while referenced by an active pipeline execution")
         now = self._now()
         try:
             with self.database.transaction(immediate=True) as connection:
+                expected_status = "ARCHIVED" if reactivate_only else "ACTIVE"
                 cursor = connection.execute(
                     """UPDATE devices SET device_key=?,name=?,device_type=?,host=?,port=?,vendor=?,
                        model=?,username=?,credential_id=?,capabilities_json=?,metadata_json=?,
-                       status=?,updated_at=?,updated_by=? WHERE device_id=? AND status='ACTIVE'""",
+                       status=?,updated_at=?,updated_by=? WHERE device_id=? AND status=?""",
                     (item["device_key"],item["name"],item["device_type"],item["host"],item["port"],
                      item["vendor"],item["model"],item["username"],item["credential_id"],
                      json.dumps(item["capabilities"],sort_keys=True,separators=(",",":")),
                      json.dumps(item["metadata"],sort_keys=True,separators=(",",":")),
-                     item["status"],now,actor,device_id),
+                     item["status"],now,actor,device_id,expected_status),
                 )
                 if cursor.rowcount != 1:
                     raise DeviceInventoryError("device changed during update")
