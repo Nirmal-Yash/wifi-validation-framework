@@ -76,7 +76,7 @@ export default function RunsPage({user}){
   }
   await executeLaunch(launchPayload);
  };
- if(loader.loading&&!loader.data)return <LoadingState label="Loading Run history…"/>;
+ if(loader.loading&&!loader.data)return <LoadingState variant="table" label="Loading Run history…"/>;
  if(loader.error&&!loader.data)return <ErrorState error={loader.error} onRetry={loader.reload}/>;
  const data=loader.data;
  const filterProjectName=(workspaceProjects.data?.items||[]).find(p=>p.project_id===filters.project_id)?.name;

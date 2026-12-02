@@ -66,7 +66,7 @@ export default function DashboardPage({user}){
     {items.length&&displayedOutcomes<items.length?<p className="chart-disclaimer">Some recent Runs have no final business outcome yet and remain visible separately.</p>:null}
    </Section>
    <Section title="Runner readiness" subtitle="Runtime and environment checks, refreshed every 30s" actions={<Button variant="ghost" size="sm" onClick={()=>readiness.reload().catch(()=>{})}><RefreshCw size={14}/>Refresh</Button>}>
-    {readiness.loading&&!readiness.data?<div className="readiness-loading"><LoadingState label="Checking API and runtime…"/></div>:null}
+    {readiness.loading&&!readiness.data?<div className="readiness-loading"><LoadingState variant="inline" label="Checking API and runtime…"/></div>:null}
     {readiness.error&&!readiness.data?<InlineNotice tone="warning">Readiness could not be checked: {readiness.error.message}</InlineNotice>:null}
     {readiness.data?<><div className="readiness-overview"><div className={"readiness-glyph "+(readiness.data.status==="ready"?"ready":"not-ready")}>{readiness.data.status==="ready"?<CheckCircle2 size={18}/>:<ShieldCheck size={18}/>}</div><div><strong>{readiness.data.status==="ready"?"Ready to run":"Action required"}</strong><p>{readiness.data.summary}</p></div><StatusBadge value={readiness.data.status}/></div>
       <div className="readiness-check-list readiness-check-list--compact">{(readiness.data.checks||[]).map(check=><div className="readiness-check" key={check.check_id}><span className="readiness-check-title">{check.check_id.replaceAll("_"," ")}</span><StatusBadge value={check.status}/></div>)}</div>
@@ -78,7 +78,7 @@ export default function DashboardPage({user}){
 
   {mode==="operations"?<Section title="Network operations" subtitle={projectId?"Persisted Project/Lab state · source timestamps shown where available":"Select a Project to inspect scoped network operations."} actions={operations.isFetching?<span className="muted">Refreshing…</span>:null}>
    {!projectId?<EmptyState title="No Project selected" message="Choose an Organization and Project in the application header to load operational data."/>:null}
-   {operations.loading&&!operations.data?<LoadingState label="Loading network operations…"/>:null}
+   {operations.loading&&!operations.data?<LoadingState variant="cards" label="Loading network operations…"/>:null}
    {operations.error?<ErrorState error={operations.error} onRetry={operations.reload}/>:null}
    {operations.data?<>
     <div className="operations-summary-grid">
@@ -87,8 +87,8 @@ export default function DashboardPage({user}){
      <StatCard label="Topology profiles" value={operations.data.topology?.access==="RESTRICTED"?"Restricted":(operations.data.topology?.profiles??0)} hint={operations.data.topology?.access==="RESTRICTED"?"Topology read permission required":(operations.data.topology?.revisions||0)+" revisions"} footnote={operations.data.topology?.access==="RESTRICTED"?undefined:"Source updated "+formatDate(operations.data.topology?.source_updated_at)} icon={<BookOpen size={17}/>} />
      <StatCard label="Pipelines" value={operations.data.pipelines?.access==="RESTRICTED"?"Restricted":(operations.data.pipelines?.total??0)} hint={operations.data.pipelines?.access==="RESTRICTED"?"Pipeline read permission required":(operations.data.pipelines?.queued||0)+" queued · "+(operations.data.pipelines?.running||0)+" running · "+(operations.data.pipelines?.cancelling||0)+" cancelling"} footnote={operations.data.pipelines?.access==="RESTRICTED"?undefined:"Source updated "+formatDate(operations.data.pipelines?.source_updated_at)} icon={<Play size={17}/>} />
     </div>
-    <div className="topology-palette-pills mb-3" role="group" aria-label="Operational domains">
-     {[["all","All domains"],["scope","Scope & Health"],["inventory","Inventory & Pipelines"],["evidence","Evidence & Actions"]].map(([id,label])=><button key={id} type="button" className={"topology-palette-pill"+(opsDomain===id?" is-active":"")} aria-pressed={opsDomain===id} onClick={()=>setOpsDomain(id)}>{label}</button>)}
+    <div className="nr-ops-domain-nav" role="tablist" aria-label="Operational domains">
+     {[["all","All domains",Layers],["scope","Scope & Health",ShieldCheck],["inventory","Inventory & Pipelines",Database],["evidence","Evidence & Actions",FileText]].map(([id,label,Icon])=><button key={id} type="button" role="tab" aria-selected={opsDomain===id} className={"nr-ops-domain-btn"+(opsDomain===id?" is-active":"")} onClick={()=>setOpsDomain(id)}><Icon size={14} aria-hidden="true"/><span>{label}</span></button>)}
     </div>
     <div className="operations-detail-grid">
      {(opsDomain==="all"||opsDomain==="scope")?<><div className="operations-detail-panel">
@@ -171,7 +171,7 @@ export default function DashboardPage({user}){
 
   {mode==="recent"?<Section title="Latest Runs" subtitle={projectId?(runs.loading&&!runs.data?"Loading recent Runs…":runs.error&&!runs.data?"Latest Run list unavailable":items.length+" displayed · "+total+" total persisted"):"Select a Project to inspect scoped Runs"} actions={<div className="panel-action-row"><Button variant="ghost" size="sm" disabled={!projectId} onClick={()=>runs.reload().catch(()=>{})}><RefreshCw size={14}/>Refresh</Button><Button variant="outline" size="sm" onClick={()=>navigate("/runs")}>View history<ArrowUpRight size={13}/></Button></div>}>
    {!projectId?<EmptyState title="No Project selected" message="Select a Project in the application header before viewing its persisted Runs."/>:null}
-   {projectId&&runs.loading&&!runs.data?<LoadingState label="Loading Project Runs…"/>:null}
+   {projectId&&runs.loading&&!runs.data?<LoadingState variant="table" label="Loading Project Runs…"/>:null}
    {projectId&&runs.error?<ErrorState error={runs.error} onRetry={runs.reload}/>:null}
    {projectId&&runs.data?<DataTable caption="Eight most recent persisted validation Runs" rows={items} rowKey={row=>row.run_id} onRowClick={row=>navigate("/runs/"+encodeURIComponent(row.run_id))} columns={[
     {key:"display_id",label:"Run",render:row=><div className="run-table-identity"><strong>{row.display_id||row.run_id}</strong><span className="muted mono">{row.run_id}</span></div>},

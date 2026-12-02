@@ -1,9 +1,17 @@
+function safeDecode(segment){
+  try{return decodeURIComponent(segment);}catch{return segment;}
+}
 export function routeFor(pathname=window.location.pathname){
-  const path=pathname.replace(/\/+$/,"")||"/";
+  const raw=String(pathname||"/").split("?")[0].split("#")[0];
+  const path=raw.replace(/\/+/g,"/").replace(/\/+$/,"")||"/";
+  const parts=path.split("/").filter(Boolean);
   if(path==="/")return{name:"dashboard"};
   if(path==="/runs")return{name:"runs"};
-  if(path.startsWith("/runs/")&&path.includes("/tests/")){const parts=path.split("/").filter(Boolean);return{name:"test",runId:parts[1],testResultId:parts[3]};}
-  if(path.startsWith("/runs/"))return{name:"run",runId:path.split("/").filter(Boolean)[1]};
+  if(parts[0]==="runs"){
+    if(parts.length===2)return{name:"run",runId:safeDecode(parts[1])};
+    if(parts.length===4&&parts[2]==="tests")return{name:"test",runId:safeDecode(parts[1]),testResultId:safeDecode(parts[3])};
+    return{name:"not-found"};
+  }
   if(path==="/regressions")return{name:"regressions"};
   if(path==="/performance")return{name:"performance"};
   if(path==="/telemetry")return{name:"telemetry"};
@@ -27,4 +35,15 @@ export function routeFor(pathname=window.location.pathname){
   if(path==="/reset-password")return{name:"account-access",mode:"reset"};
   return{name:"not-found"};
 }
-export function navigate(to){window.history.pushState({},"",to);window.dispatchEvent(new PopStateEvent("popstate"));}
+export function navigate(to){
+  const target=typeof to==="string"&&to.trim()?to.trim():"/";
+  const current=window.location.pathname+window.location.search;
+  if(current!==target){
+    window.history.pushState({},"",target);
+  }
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  if(typeof document!=="undefined"){
+    const main=document.getElementById("main-content");
+    if(main&&typeof main.scrollTo==="function")main.scrollTo({top:0});
+  }
+}

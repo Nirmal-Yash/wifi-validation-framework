@@ -206,4 +206,32 @@ describe("Project/Lab operations overview",()=>{
   expect(await screen.findByText("Project and Lab scope")).toBeTruthy();
   await waitFor(()=>expect(api.operationsOverview.mock.calls.filter(([,labId])=>labId==="lab-a")).toHaveLength(2));
  });
+
+ it("renders Shadcn skeletons while buffering and filters Scoped Operations domains interactively",async()=>{
+  let resolveOps;
+  api.operationsOverview.mockImplementationOnce(()=>new Promise(resolve=>{resolveOps=resolve;}));
+  renderDashboard(queryClient);
+  fireEvent.click(screen.getByRole("tab",{name:"Scoped Operations"}));
+  expect(await screen.findByText("Loading network operations…")).toBeTruthy();
+  expect(document.querySelectorAll(".nr-skeleton").length).toBeGreaterThan(0);
+  resolveOps(overviewData());
+  expect(await screen.findByText("Project and Lab scope")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("tab",{name:"Scope & Health"}));
+  expect(screen.getByText("Project and Lab scope")).toBeTruthy();
+  expect(screen.queryByText("Device inventory")).toBeNull();
+
+  fireEvent.click(screen.getByRole("tab",{name:"Inventory & Pipelines"}));
+  expect(screen.getByText("Device inventory")).toBeTruthy();
+  expect(screen.queryByText("Action items")).toBeNull();
+
+  fireEvent.click(screen.getByRole("tab",{name:"Evidence & Actions"}));
+  expect(screen.getByText("Action items")).toBeTruthy();
+  expect(screen.queryByText("Project and Lab scope")).toBeNull();
+
+  fireEvent.click(screen.getByRole("tab",{name:"All domains"}));
+  expect(screen.getByText("Project and Lab scope")).toBeTruthy();
+  expect(screen.getByText("Device inventory")).toBeTruthy();
+  expect(screen.getByText("Action items")).toBeTruthy();
+ });
 });

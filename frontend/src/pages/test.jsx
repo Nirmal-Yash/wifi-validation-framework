@@ -8,7 +8,7 @@ import {ArtifactLink,Button,DataTable,EmptyState,ErrorState,JsonPanel,KeyValueGr
 
 export default function TestDetailPage({runId,testResultId}){
  const loader=useAsyncLoader(()=>api.test(runId,testResultId),[runId,testResultId]);
- if(loader.loading&&!loader.data)return <LoadingState label="Loading TestResult evidence…"/>;
+ if(loader.loading&&!loader.data)return <LoadingState variant="detail" label="Loading TestResult evidence…"/>;
  if(loader.error&&!loader.data)return <ErrorState error={loader.error} onRetry={loader.reload}/>;
  const test=loader.data,definition=test.definition||{},metrics=test.metrics||[];
  const sampleCount=metrics.reduce((sum,metric)=>sum+validSamples(metric.samples).length,0);

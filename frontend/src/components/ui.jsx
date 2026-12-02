@@ -4,10 +4,11 @@ import {Button} from "@/components/ui/button";
 import {Badge} from "@/components/ui/badge";
 import {Card,CardContent,CardDescription,CardHeader,CardTitle} from "@/components/ui/card";
 import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from "@/components/ui/dialog";
+import {DetailPageSkeleton,PanelSkeleton,Skeleton,StatGridSkeleton,TableSkeleton} from "@/components/ui/skeleton";
 import {Table,TableBody,TableCell,TableHead,TableHeader,TableRow} from "@/components/ui/table";
 import {classifyTone,formatBytes,formatDate,formatNumber,humanizeStatus,metricMean,toFiniteNumber,validSamples} from "@/utils";
 
-export {Button,Card,CardContent,CardDescription,CardHeader,CardTitle};
+export {Button,Card,CardContent,CardDescription,CardHeader,CardTitle,DetailPageSkeleton,PanelSkeleton,Skeleton,StatGridSkeleton,TableSkeleton};
 const statusVariant={success:"success",warning:"warning",danger:"destructive",info:"info",neutral:"secondary"};
 const statusIcon={success:CheckCircle2,warning:AlertTriangle,danger:AlertCircle,info:CircleDot,neutral:CircleDot};
 
@@ -28,7 +29,15 @@ export function Section({title,subtitle,actions,children,className="",contentCla
 export function PageHeader({eyebrow,title,description,actions,icon:Icon}){
  return <header className="page-header"><div className="page-header-copy">{eyebrow?<div className="eyebrow">{eyebrow}</div>:null}<div className="page-heading-line">{Icon?<span className="page-heading-icon"><Icon size={18}/></span>:null}<h2>{title}</h2></div>{description?<p>{description}</p>:null}</div>{actions?<div className="page-header-actions">{actions}</div>:null}</header>;
 }
-export function LoadingState({label="Loading data…"}){return <div className="state-card loading-state" role="status" aria-live="polite"><Loader2 className="spin" size={18}/><span>{label}</span></div>;}
+export function LoadingState({label="Loading data…",variant="panel"}){
+ if(variant==="inline"){
+  return <div className="state-card loading-state" role="status" aria-live="polite" aria-busy="true"><Loader2 className="spin" size={16}/><span>{label}</span></div>;
+ }
+ return <div className="nr-loading-shell" role="status" aria-live="polite" aria-busy="true">
+  <div className="nr-loading-caption"><Loader2 className="spin" size={15}/><span>{label}</span></div>
+  {variant==="cards"?<><StatGridSkeleton count={4}/><PanelSkeleton lines={3}/></>:variant==="table"?<TableSkeleton rows={5} columns={4}/>:variant==="detail"?<DetailPageSkeleton/>:<PanelSkeleton lines={4}/>}
+ </div>;
+}
 export function EmptyState({title="Nothing to show",message="No records match the current view.",action,icon:Icon=FileSearch}){return <div className="state-card empty-state"><span className="state-icon"><Icon size={20}/></span><strong>{title}</strong><p>{message}</p>{action?<div className="empty-action">{action}</div>:null}</div>;}
 export function ErrorState({error,onRetry,title="Unable to load this view"}){return <div className="state-card error-state" role="alert"><span className="state-icon danger"><ShieldAlert size={20}/></span><strong>{title}</strong><p>{error?.message||"An unexpected error occurred."}</p>{onRetry?<Button variant="outline" onClick={()=>{Promise.resolve(onRetry()).catch(()=>{});}}><RefreshCw size={14}/>Try again</Button>:null}</div>;}
 export function InlineNotice({tone="info",children}){const Icon=tone==="success"?CheckCircle2:tone==="warning"?AlertTriangle:tone==="danger"?AlertCircle:CircleDot;return <div className={"notice "+tone} role={tone==="danger"?"alert":"status"}><Icon className="notice-icon" size={16}/><div className="notice-content">{children}</div></div>;}

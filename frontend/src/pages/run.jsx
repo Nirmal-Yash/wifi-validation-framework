@@ -33,7 +33,7 @@ export default function RunDetailPage({runId,user}){
  const releaseGateLoader=useAsyncLoader(()=>baselineRunId?api.releaseGate(runId,baselineRunId):Promise.resolve(null),[runId,baselineRunId],{enabled:tab==="release-gate"&&Boolean(baselineRunId)});
  const mutation=useMutation();
  const {notify}=useNotifications();
- if(runLoader.loading&&!runLoader.data)return<LoadingState label="Loading Run…"/>;
+ if(runLoader.loading&&!runLoader.data)return<LoadingState variant="detail" label="Loading Run…"/>;
  if(runLoader.error&&!runLoader.data)return<ErrorState error={runLoader.error} onRetry={runLoader.reload}/>;
  const run=runLoader.data,tests=testsLoader.data?.items||[],health=healthLoader.data?.items||run.health||[],telemetry=telemetryLoader.data?.items||[],artifacts=artifactsLoader.data?.items||run.artifacts||[],counts=run.test_counts||{},canOperate=canPerform(user,"runs.execute",run.project_id||null),isActive=!terminalStatuses.has(run.lifecycle_status);
  const statusCounts=tests.reduce((acc,test)=>{const status=String(test.status||"UNKNOWN").toUpperCase();acc[status]=(acc[status]||0)+1;return acc;},{});

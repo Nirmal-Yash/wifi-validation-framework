@@ -86,9 +86,9 @@ export function GlobalSearch({navigationItems,workspace}){
   <button ref={triggerRef} type="button" className="global-search-trigger"
    aria-label="Search pages and workspace" aria-haspopup="dialog" aria-expanded={open}
    onClick={()=>{setQuery("");setActiveIndex(0);setOpen(true);}}>
-   <Search size={15} aria-hidden="true"/>
-   <span>Search pages and workspace</span>
-   <kbd>Ctrl K / ⌘ K</kbd>
+   <Search size={14} aria-hidden="true"/>
+   <span className="global-search-label">Search workspace…</span>
+   <kbd className="global-search-kbd">Ctrl K</kbd>
   </button>
   <Dialog open={open} onOpenChange={next=>{
    setOpen(next);

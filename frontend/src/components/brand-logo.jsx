@@ -3,7 +3,7 @@ import React from "react";
 export function NetRegressLogo({
   size = 34,
   className = "",
-  showFrame = true,
+  showFrame = false,
   withWordmark = false,
 }) {
   const mark = (
@@ -22,34 +22,34 @@ export function NetRegressLogo({
           width="60"
           height="60"
           rx="14"
-          fill="#FFFFFF"
-          stroke="#E2E8F0"
-          strokeWidth="2"
+          fill="transparent"
+          stroke="var(--border)"
+          strokeWidth="1.75"
         />
       ) : null}
-      {/* Maroon right branch (drawn first so blue peak node overlaps naturally) */}
+      {/* Maroon/garnet right branch (drawn first so blue peak node overlaps naturally) */}
       <line
         x1="36.5"
         y1="21.5"
         x2="49"
         y2="43.5"
-        stroke="#5B1F22"
+        stroke="var(--nr-logo-right, #7F1D1D)"
         strokeWidth="10"
         strokeLinecap="round"
       />
-      <circle cx="49" cy="43.5" r="8.6" fill="#5B1F22" />
+      <circle cx="49" cy="43.5" r="8.6" fill="var(--nr-logo-right, #7F1D1D)" />
       {/* Vivid electric-blue left branch & peak node */}
       <line
         x1="15.5"
         y1="42"
         x2="36.5"
         y2="21.5"
-        stroke="#1620FF"
+        stroke="var(--nr-logo-left, #2563EB)"
         strokeWidth="11.5"
         strokeLinecap="round"
       />
-      <circle cx="15.5" cy="42" r="8.8" fill="#1620FF" />
-      <circle cx="36.5" cy="21.5" r="8.2" fill="#1620FF" />
+      <circle cx="15.5" cy="42" r="8.8" fill="var(--nr-logo-left, #2563EB)" />
+      <circle cx="36.5" cy="21.5" r="8.2" fill="var(--nr-logo-left, #2563EB)" />
     </svg>
   );
 

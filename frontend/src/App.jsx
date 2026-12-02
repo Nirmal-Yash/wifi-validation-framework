@@ -83,10 +83,10 @@ export default function App(){
   await login(username,password);
  };
  if(route.name==="account-access")return <Suspense fallback={<LoadingState label="Loading module…"/>}><AccountAccessPage mode={route.mode}/></Suspense>;
- if(status==="checking")return <div className="boot-screen"><LoadingState label="Restoring secure Runner session…"/></div>;
+ if(status==="checking")return <div className="boot-screen"><LoadingState variant="inline" label="Restoring secure Runner session…"/></div>;
  if(status==="anonymous"||status==="authenticating"){
   const unavailable=sessionNotice?.includes("API is unavailable");
-  if(!setupChecked&&!unavailable)return <div className="boot-screen"><LoadingState label="Preparing local workspace…"/></div>;
+  if(!setupChecked&&!unavailable)return <div className="boot-screen"><LoadingState variant="inline" label="Preparing local workspace…"/></div>;
   return unavailable?<RunnerUnavailable message={sessionNotice}/>:<LoginPage onLogin={login} onBootstrap={bootstrapOwner} setupRequired={setupRequired} notice={sessionNotice} onDismissNotice={clearNotice}/>;
  }
  if(route.name!=="not-found"&&!canAccessRoute(user,route.name)){

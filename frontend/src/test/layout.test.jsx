@@ -122,4 +122,21 @@ describe("shared application shell",()=>{
   expect(screen.queryByText(/Theme updated/i)).toBeNull();
   expect(screen.queryByRole("button",{name:/Activity notifications \(\d+ unread\)/})).toBeNull();
  });
+
+ it("removes redundant topbar breadcrumbs/local-runtime pill, uses transparent logo, and traverses sidebar routes",async()=>{
+  window.history.replaceState({},"","/");
+  renderShell(<AppShell user={{username:"owner",role:"OWNER",permissions:["workspace.read","topology.read","devices.read","runs.read"]}} routeName="dashboard" onLogout={vi.fn()}>
+   <h2>Dashboard content</h2>
+  </AppShell>);
+  expect(document.querySelector(".topbar .breadcrumbs")).toBeNull();
+  expect(document.querySelector(".topbar .local-pill")).toBeNull();
+  expect(document.querySelector(".nr-logo rect[fill='#FFFFFF']")).toBeNull();
+  const workspaceCard=screen.getByRole("group",{name:"Current workspace"});
+  expect(await screen.findByRole("status",{name:"GNS3 · bound · health unknown"})).toBeTruthy();
+  expect(workspaceCard.contains(screen.getByRole("status",{name:"GNS3 · bound · health unknown"}))).toBe(true);
+  fireEvent.click(screen.getByRole("link",{name:"Device inventory"}));
+  expect(window.location.pathname).toBe("/devices");
+  fireEvent.click(screen.getByRole("link",{name:"Validation runs"}));
+  expect(window.location.pathname).toBe("/runs");
+ });
 });

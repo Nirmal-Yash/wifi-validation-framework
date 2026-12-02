@@ -3,7 +3,7 @@ import {useAsyncLoader} from "@/hooks";
 import {api} from "@/api";
 import {GlobalSearch} from "@/components/global-search";
 import {
- Activity,BarChart3,BookOpen,ChevronDown,ChevronRight,ClipboardList,Compass,FileArchive,Workflow,RefreshCw,
+ Activity,BarChart3,BookOpen,ChevronDown,ClipboardList,Compass,FileArchive,Workflow,RefreshCw,
  FileCheck2,GitCompare,LayoutDashboard,LogOut,SlidersHorizontal,Wifi,ShieldCheck,Users,KeyRound,Settings2,Router,
 } from "lucide-react";
 import {NetRegressLogo} from "@/components/brand-logo";
@@ -80,6 +80,7 @@ const pageMeta={
  operations:{section:"Governance",title:"Operations",description:"Perform explicitly authorized firmware and release-governance actions."},
  "getting-started":{section:"Onboarding",title:"Getting started",description:"Interactive onboarding checklist, live workspace verification, and role playbooks."},
  docs:{section:"Documentation",title:"Engineering manual",description:"Production architecture specifications, deployment runbooks, native codecs, and troubleshooting."},
+ "not-found":{section:"Navigation",title:"Page not found",description:"The requested URL does not match a NetRegress workspace route."},
 };
 function Brand(){
  return <a href="/" className="brand" onClick={event=>{event.preventDefault();navigate("/");}}>
@@ -161,6 +162,7 @@ function AppShellContent({user,routeName,onLogout,children}){
       {workspace.selectedProject?.name||"No Project selected"}{workspace.selectedLab?.name?" · "+workspace.selectedLab.name:""}
      </small>
     </div>
+    <ProviderConnectivityIndicator workspace={workspace} user={user}/>
    </div>
    <SidebarContent role="navigation" aria-label="Primary navigation">
     {visibleGroups.map(group=><SidebarGroup key={group.title}>
@@ -178,26 +180,30 @@ function AppShellContent({user,routeName,onLogout,children}){
   </Sidebar>
   <SidebarInset>
    <header className="topbar">
-    <div className="topbar-start"><SidebarTrigger className="sidebar-trigger--mobile"/><div className="breadcrumbs"><span>NetRegress</span><ChevronRight size={13}/><span>{meta.section}</span><ChevronRight size={13}/><strong>{meta.title}</strong></div></div>
-    <div className="workspace-context-controls" aria-label="Active workspace context" aria-busy={workspace.loading}>
-     <label><span>Organization</span><select aria-label="Active organization" value={workspace.activeOrganizationId} onChange={event=>workspace.selectOrganization(event.target.value)} disabled={workspace.organizationsLoading||!workspace.organizations.length}>
-      <option value="">{workspace.organizationsLoading?"Loading organizations…":workspace.organizations.length?"Select organization":"No organizations available"}</option>
-      {workspace.organizations.map(item=><option key={item.organization_id} value={item.organization_id}>{item.name}</option>)}
-     </select></label>
-     <label><span>Project</span><select aria-label="Active project" value={workspace.activeProjectId} onChange={event=>workspace.selectProject(event.target.value)} disabled={!workspace.activeOrganizationId||workspace.projectsLoading||!workspace.projects.length}>
-      <option value="">{!workspace.activeOrganizationId?"Select organization first":workspace.projectsLoading?"Loading projects…":workspace.projects.length?"Select project":"No projects available"}</option>
-      {workspace.projects.map(item=><option key={item.project_id} value={item.project_id}>{item.name}</option>)}
-     </select></label>
-     <label><span>Lab</span><select aria-label="Active lab" value={workspace.activeLabId} onChange={event=>workspace.selectLab(event.target.value)} disabled={!workspace.activeProjectId||workspace.labsLoading||!workspace.labs.length}>
-      <option value="">{!workspace.activeProjectId?"Select project first":workspace.labsLoading?"Loading labs…":workspace.labs.length?"No lab selected":"No labs available"}</option>
-      {workspace.labs.map(item=><option key={item.lab_id} value={item.lab_id}>{item.name}</option>)}
-     </select></label>
+    <div className="topbar-start">
+     <SidebarTrigger className="sidebar-trigger--mobile"/>
+     <div className="workspace-context-controls" aria-label="Active workspace context" aria-busy={workspace.loading}>
+      <label><span>Organization</span><select aria-label="Active organization" value={workspace.activeOrganizationId} onChange={event=>workspace.selectOrganization(event.target.value)} disabled={workspace.organizationsLoading||!workspace.organizations.length}>
+       <option value="">{workspace.organizationsLoading?"Loading organizations…":workspace.organizations.length?"Select organization":"No organizations available"}</option>
+       {workspace.organizations.map(item=><option key={item.organization_id} value={item.organization_id}>{item.name}</option>)}
+      </select></label>
+      <label><span>Project</span><select aria-label="Active project" value={workspace.activeProjectId} onChange={event=>workspace.selectProject(event.target.value)} disabled={!workspace.activeOrganizationId||workspace.projectsLoading||!workspace.projects.length}>
+       <option value="">{!workspace.activeOrganizationId?"Select organization first":workspace.projectsLoading?"Loading projects…":workspace.projects.length?"Select project":"No projects available"}</option>
+       {workspace.projects.map(item=><option key={item.project_id} value={item.project_id}>{item.name}</option>)}
+      </select></label>
+      <label><span>Lab</span><select aria-label="Active lab" value={workspace.activeLabId} onChange={event=>workspace.selectLab(event.target.value)} disabled={!workspace.activeProjectId||workspace.labsLoading||!workspace.labs.length}>
+       <option value="">{!workspace.activeProjectId?"Select project first":workspace.labsLoading?"Loading labs…":workspace.labs.length?"No lab selected":"No labs available"}</option>
+       {workspace.labs.map(item=><option key={item.lab_id} value={item.lab_id}>{item.name}</option>)}
+      </select></label>
+     </div>
+     {workspace.error?<span className="workspace-context-error" role="status"><span>{workspace.error}</span><button type="button" onClick={workspace.retry} aria-label="Retry loading workspace context" title="Retry workspace context"><RefreshCw size={13}/>Retry</button></span>:null}
     </div>
     <div className="topbar-end">
      <GlobalSearch navigationItems={searchItems} workspace={workspace}/>
-     <ProviderConnectivityIndicator workspace={workspace} user={user}/>
-     {workspace.error?<span className="workspace-context-error" role="status"><span>{workspace.error}</span><button type="button" onClick={workspace.retry} aria-label="Retry loading workspace context" title="Retry workspace context"><RefreshCw size={13}/>Retry</button></span>:null}
-     <span className="local-pill" title="Standalone local application runtime">Local runtime</span><span className="topbar-divider"/><NotificationBellDrawer/><HelpDrawerButton routeName={routeName} onOpenTour={()=>setTourOpen(true)}/><ThemeToggle/><UserMenu user={user} onLogout={onLogout}/>
+     <div className="topbar-utility-group">
+      <NotificationBellDrawer/><HelpDrawerButton routeName={routeName} onOpenTour={()=>setTourOpen(true)}/><ThemeToggle/>
+     </div>
+     <UserMenu user={user} onLogout={onLogout}/>
     </div>
    </header>
    <main id="main-content" className={"content-body"+(routeName==="topologies"?" content-body--studio":routeName==="dashboard"?" content-body--dashboard":"")} tabIndex="-1">

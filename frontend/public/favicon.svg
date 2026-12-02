@@ -1,8 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
-  <line x1="36.5" y1="21.5" x2="49" y2="43.5" stroke="#5B1F22" stroke-width="10" stroke-linecap="round"/>
-  <circle cx="49" cy="43.5" r="8.6" fill="#5B1F22"/>
-  <line x1="15.5" y1="42" x2="36.5" y2="21.5" stroke="#1620FF" stroke-width="11.5" stroke-linecap="round"/>
-  <circle cx="15.5" cy="42" r="8.8" fill="#1620FF"/>
-  <circle cx="36.5" cy="21.5" r="8.2" fill="#1620FF"/>
+  <style>
+    .nr-l { stroke: #2563EB; fill: #2563EB; }
+    .nr-r { stroke: #7F1D1D; fill: #7F1D1D; }
+    @media (prefers-color-scheme: dark) {
+      .nr-l { stroke: #5B9BFF; fill: #5B9BFF; }
+      .nr-r { stroke: #DF6B74; fill: #DF6B74; }
+    }
+  </style>
+  <line class="nr-r" x1="36.5" y1="21.5" x2="49" y2="43.5" stroke-width="10" stroke-linecap="round"/>
+  <circle class="nr-r" cx="49" cy="43.5" r="8.6"/>
+  <line class="nr-l" x1="15.5" y1="42" x2="36.5" y2="21.5" stroke-width="11.5" stroke-linecap="round"/>
+  <circle class="nr-l" cx="15.5" cy="42" r="8.8"/>
+  <circle class="nr-l" cx="36.5" cy="21.5" r="8.2"/>
 </svg>
