@@ -43,6 +43,11 @@ paths:
                 lab_id: {type: string}
                 name: {type: string, minLength: 1, maxLength: 120}
                 module_key: {type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
+      responses:
+        "201": {description: Isolated OpenTofu workspace created}
+        "400": {description: Invalid request or module key}
+        "403": {description: Project infrastructure.manage permission required}
+        "409": {description: Workspace conflict or inactive scope}
   /devices/{device_id}/observations:
     get:
       operationId: listDeviceNetworkObservations
@@ -144,6 +149,12 @@ paths:
               required: [plan_sha256, confirmed]
               properties:
                 plan_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+                confirmed: {type: boolean}
+      responses:
+        "200": {description: Approved OpenTofu plan}
+        "403": {description: Project infrastructure.approve permission required}
+        "404": {description: Plan not found}
+        "409": {description: Self-approval blocked or plan hash mismatch}
   /infrastructure/plans/{plan_id}/apply:
     post:
       operationId: applyInfrastructurePlan
@@ -165,6 +176,12 @@ paths:
               required: [plan_sha256, confirmed]
               properties:
                 plan_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+                confirmed: {type: boolean}
+      responses:
+        "200": {description: Infrastructure apply execution record}
+        "403": {description: Project infrastructure.execute permission required}
+        "404": {description: Plan not found}
+        "409": {description: Plan not approved, hash mismatch, or recovery required}
   /infrastructure/workspaces/{workspace_id}/state:
     get:
       operationId: inspectInfrastructureWorkspaceState
@@ -564,6 +581,12 @@ paths:
               additionalProperties: false
               properties:
                 plan_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+                confirmed: {type: boolean}
+      responses:
+        "200": {description: Approved Ansible automation plan}
+        "403": {description: Project network_automation.approve permission required}
+        "404": {description: Plan not found}
+        "409": {description: Self-approval blocked or hash mismatch}
   /network-intent/automation/ansible/plans/{plan_id}/execute:
     post:
       operationId: executeNetworkIntentAnsiblePlan
@@ -587,6 +610,12 @@ paths:
               additionalProperties: false
               properties:
                 plan_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+                confirmed: {type: boolean}
+      responses:
+        "200": {description: Ansible automation execution evidence record}
+        "403": {description: Project network_automation.execute permission required}
+        "404": {description: Plan not found}
+        "409": {description: Plan stale, unapproved, hash mismatch, or lock active}
   /network-intent/profiles/{profile_id}/publish:
     post:
       operationId: publishNetworkIntentRevision
@@ -1929,7 +1958,7 @@ paths:
       parameters:
         - {name: profile_id, in: path, required: true, schema: {type: string}}
         - {$ref: '#/components/parameters/IdempotencyKey'}
-      summary: Publish a draft configuration revision (`configurations.publish`; creator cannot self-approve)
+      summary: Publish a draft configuration revision (`configurations.publish`)
       requestBody:
         required: true
         content:
@@ -1943,7 +1972,7 @@ paths:
         "200": {description: Published configuration revision}
         "403": {description: Caller lacks `configurations.publish`}
         "404": {description: Profile or revision not found}
-        "409": {description: Self-approval blocked or revision not publishable}
+        "409": {description: Revision not publishable or blocked by pre-flight validation}
   /configuration/profiles/{profile_id}/rollback:
     post:
       operationId: rollbackConfigurationRevision
@@ -2183,7 +2212,7 @@ paths:
         "200": {description: Published performance policy revision}
         "403": {description: Caller lacks `performance.publish`}
         "404": {description: Policy or revision not found}
-        "409": {description: Self-approval blocked or conflict}
+        "409": {description: Revision conflict or pre-flight validation failure}
   /performance/policies/{profile_id}/assign:
     post:
       operationId: assignPerformancePolicyRevision
@@ -2340,7 +2369,7 @@ paths:
         "200": {description: Published topology revision}
         "403": {description: Caller lacks `topology.publish`}
         "404": {description: Topology profile or revision not found}
-        "409": {description: Self-approval blocked or conflict}
+        "409": {description: Topology revision conflict or invalid state}
   /topologies/{profile_id}/apply:
     post:
       operationId: applyTopologyRevision
@@ -2508,7 +2537,7 @@ paths:
       parameters:
         - {name: pipeline_id, in: path, required: true, schema: {type: string}}
         - {$ref: '#/components/parameters/IdempotencyKey'}
-      summary: Publish a pipeline draft revision (`pipelines.manage`; creator cannot self-approve)
+      summary: Publish a pipeline draft revision (`pipelines.manage`)
       requestBody:
         required: true
         content:
@@ -2523,7 +2552,7 @@ paths:
         "400": {description: Missing revision_id}
         "403": {description: Caller lacks `pipelines.manage`}
         "404": {description: Pipeline or revision not found}
-        "409": {description: Self-approval blocked or revision conflict}
+        "409": {description: Revision conflict or invalid state}
   /pipelines/{pipeline_id}/executions:
     get:
       operationId: listPipelineExecutions
@@ -2729,6 +2758,7 @@ components:
         maxLength: 128
   securitySchemes:
     sessionAuth: {type: apiKey, in: cookie, name: netregress_session}
+    bearerAuth: {type: http, scheme: bearer, description: Local desktop session bearer token or NETREGRESS_DASHBOARD_TOKEN}
   schemas:
     NetworkIntentDefinition:
       type: object
@@ -2795,6 +2825,9 @@ components:
         tests: {type: array, items: {type: string}}
         project_id: {type: string, minLength: 1}
         lab_id: {type: string, minLength: 1}
+        device_id: {type: string, minLength: 1}
+        performance_policy_revision_id: {type: string, nullable: true}
+        strict_preflight: {type: boolean}
     BaselinePromotionRequest:
       type: object
       required: [run_id]

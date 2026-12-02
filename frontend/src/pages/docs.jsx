@@ -144,7 +144,7 @@ export default function DocsPage() {
             <Section title="2. First-Run .env & Deployment SOP" subtitle="Validating device credentials, session secrets, and database initialization cleanly.">
               <pre className="nr-code-block">{`cp .env.example .env
 # Populate NETREGRESS_SESSION_SECRET (>=32 random chars) and device password variables
-python scripts/validate_lab_config.py
+python scripts/validate_lab_configs.py
 ./scripts/start_dashboard.sh`}</pre>
               <p className="muted">
                 Tip: Always avoid quoting passwords with unstripped whitespace in <code>.env</code>; the config validator strips outer quotes cleanly and reports unset keys before lab execution.
@@ -155,9 +155,9 @@ python scripts/validate_lab_config.py
           <div id="doc-sec-topology-studio">
             <Section title="3. Topology Studio & Native Codecs" subtitle="Interactive Packet Tracer-style modeling and lossless native project interoperability.">
               <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6, fontSize: 13 }}>
-                <li><strong>Supported Native Formats (up to 50 MiB):</strong> GNS3 (<code>.gns3</code>), Cisco CML (<code>.yaml</code>), EVE-NG (<code>.unl</code>), and Packet Tracer (<code>.pkt</code> / <code>.pka</code>).</li>
+                <li><strong>Supported Native Formats (up to 50 MiB):</strong> GNS3 (<code>.gns3</code>), Cisco CML (<code>.yaml</code>), EVE-NG (<code>.unl</code>), and Packet Tracer (<code>.pkt</code>).</li>
                 <li><strong>Vendor Badges:</strong> Nodes display crisp vendor glyphs (<code>C</code> Cisco, <code>A</code> Arista, <code>J</code> Juniper, <code>G</code> GNS3) with hover telemetry and click-to-inspect configuration drawers.</li>
-                <li><strong>Quick Placement &amp; Shortcuts:</strong> Double-click any palette template to place automatically; press <code>Esc</code> to clear selection; drag nodes smoothly with snap-to-grid alignment.</li>
+                <li><strong>Quick Placement &amp; Shortcuts:</strong> Click or drag any palette card to place on the canvas (or arm stamp placement); press <code>Esc</code> to clear selection; drag nodes smoothly with snap-to-grid alignment.</li>
               </ul>
             </Section>
           </div>

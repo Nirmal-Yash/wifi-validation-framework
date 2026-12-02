@@ -1,13 +1,15 @@
 import {defineConfig} from "vitest/config";
+import {loadEnv} from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 
 const root=path.dirname(fileURLToPath(import.meta.url));
+const repoEnv=loadEnv(process.env.NODE_ENV||"development",path.resolve(root,".."),"NETREGRESS_");
 
 function readPort(name,fallback){
- const raw=process.env[name]||String(fallback);
+ const raw=process.env[name]||repoEnv[name]||String(fallback);
  if(!/^\d+$/.test(raw))throw new Error(name+" must be an integer port.");
  const value=Number(raw);
  if(!Number.isSafeInteger(value)||value<1024||value>65535)throw new Error(name+" must be between 1024 and 65535.");
@@ -16,7 +18,7 @@ function readPort(name,fallback){
 
 const runnerPort=readPort("NETREGRESS_PORT",5050);
 const frontendPort=readPort("NETREGRESS_FRONTEND_PORT",5173);
-const apiTarget=process.env.NETREGRESS_API_TARGET||"http://127.0.0.1:"+runnerPort;
+const apiTarget=process.env.NETREGRESS_API_TARGET||repoEnv.NETREGRESS_API_TARGET||"http://127.0.0.1:"+runnerPort;
 
 export default defineConfig({
  plugins:[react(),tailwindcss()],

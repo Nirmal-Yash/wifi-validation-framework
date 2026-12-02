@@ -46,6 +46,11 @@ function TokenNotice({title,token,onDismiss}){
  const {notify}=useNotifications();
  const users=useAsyncLoader(()=>api.identityUsers(),[],{queryKey:"identity-users",enabled:canManageMembers});
  const projectRoles=useAsyncLoader(()=>api.identityRoles("PROJECT"),[],{queryKey:"project-roles",enabled:canManageMembers||canPerform(user,"roles.read")});
+ const providerRegistry=useAsyncLoader(()=>typeof api.providerRegistry==="function"?api.providerRegistry():Promise.resolve({items:[]}),[],{queryKey:"workspace-provider-registry",staleTime:60000});
+ const providerOptions=useMemo(()=>{
+  const items=(providerRegistry.data?.items||[]).map(item=>item.provider_id).filter(Boolean);
+  return items.length?items:["gns3","cml","eve-ng","packet_tracer","linux_wifi","mock"];
+ },[providerRegistry.data]);
  const selectedOrg=(organizations.data?.items||[]).find(item=>item.organization_id===organizationId)||null;
  const selectedProject=(projects.data?.items||[]).find(item=>item.project_id===projectId)||null;
  const orgActive=Boolean(selectedOrg&&selectedOrg.status==="ACTIVE");
@@ -139,7 +144,7 @@ function TokenNotice({title,token,onDismiss}){
     ]}
    />
    {workspaceMode==="labs"?<Section title="Labs" subtitle="Lab records identify provider targets. Saving a Lab here does not provision or mutate a GNS3 project.">
-    {canManageLabs&&projectActive?<form className="filter-grid mb-3" onSubmit={createLab}><Field label="Lab name" required><input value={labForm.name} onChange={event=>setLabForm({...labForm,name:event.target.value})} required/></Field><Field label="Provider ID" required><select value={labForm.provider_id} onChange={event=>setLabForm({...labForm,provider_id:event.target.value})}><option value="gns3">gns3</option><option value="cml">cml</option><option value="eve_ng">eve_ng</option><option value="packet_tracer">packet_tracer</option><option value="linux_wifi">linux_wifi</option><option value="mock">mock</option></select></Field><div className="filter-actions"><Button type="submit" loading={mutation.loading}>Add Lab</Button></div></form>:null}
+    {canManageLabs&&projectActive?<form className="filter-grid mb-3" onSubmit={createLab}><Field label="Lab name" required><input value={labForm.name} onChange={event=>setLabForm({...labForm,name:event.target.value})} required/></Field><Field label="Provider ID" required><select value={labForm.provider_id} onChange={event=>setLabForm({...labForm,provider_id:event.target.value})}>{providerOptions.map(providerId=><option key={providerId} value={providerId}>{providerId}</option>)}</select></Field><div className="filter-actions"><Button type="submit" loading={mutation.loading}>Add Lab</Button></div></form>:null}
     <DataTable rows={labs.data?.items||[]} rowKey={item=>item.lab_id} columns={[
      {key:"name",label:"Lab"},
      {key:"lab_id",label:"Lab ID",render:item=><span className="mono">{item.lab_id}</span>},
@@ -287,6 +292,7 @@ export function AdministrationPage({user}){
  return <div className="page-stack">
   <div className="page-actions-row"><span className="context-caption">Persistent accounts · scoped roles · self-modification protected</span><span className="role-chip">{user?.role}</span></div>
   <OperationModeBar activeMode={mode} onModeChange={setMode} label="Administration modes" modes={modes}/>
+  {!modes.length?<InlineNotice tone="info">Additional permission grants (`users.read`, `roles.read` + `permissions.read`, or `audit.read`) are required to inspect administration panels.</InlineNotice>:null}
   {mutation.error?<InlineNotice tone="danger">{mutation.error.message}</InlineNotice>:lastAction?<InlineNotice tone="success">{lastAction}</InlineNotice>:mutation.success?<InlineNotice tone="success">Administrative change saved.</InlineNotice>:null}
   <TokenNotice {...(issuedToken||{})} onDismiss={()=>setIssuedToken(null)}/>
 
@@ -333,7 +339,7 @@ export function AdministrationPage({user}){
       </div>
       <div className="permission-grid">
        {items.map(item=>{
-        const withinAuthority=!actorPermissions.size||actorPermissions.has(item.code);
+        const withinAuthority=Array.isArray(user?.permissions)?actorPermissions.has(item.code):canPerform(user,item.code);
         const disabled=!canManageRoles||selectedRole.is_system||isEditingSelfRole||!withinAuthority;
         return <label className="permission-option" key={item.code} title={!withinAuthority?"Exceeds your Global authority":""}>
          <input type="checkbox" checked={permissionCodes.includes(item.code)} disabled={disabled} onChange={event=>setPermissionCodes(current=>event.target.checked?[...current,item.code]:current.filter(code=>code!==item.code))}/>

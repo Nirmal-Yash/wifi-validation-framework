@@ -98,7 +98,7 @@ export function CredentialsPage({user}){
   <PageNotice notice={notice}/>{error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
   {mode==="enroll"&&canManage?<Section title="Attach a credential" subtitle="Create a named credential for a configured device. The secret is transmitted once and stored by the host operating system.">
    <form className="form-grid credential-form" onSubmit={create}>
-    <ResourceSelect label="Device" value={form.device_id} onChange={value=>update("device_id",value)} items={devices.data?.items||[]} getValue={item=>item.device_id} getLabel={item=>`${item.name} · ${item.vendor||item.device_type} · ${item.host||item.device_key}`} placeholder="Select registered device" required allowManualFallback manualPlaceholder="e.g. ap-01"/>
+    <ResourceSelect label="Device" value={form.device_id} onChange={value=>update("device_id",value)} items={devices.data?.items||[]} getValue={item=>item.device_id} getLabel={item=>`${item.name} · ${item.vendor||item.device_type} · ${item.host||item.device_key}`} placeholder="Select registered device" required allowManualFallback manualPlaceholder="Managed Device ID (e.g. dev_...)"/>
     <Field label="Credential label" required><input value={form.label} onChange={event=>update("label",event.target.value)} maxLength={120} required/></Field>
     <Field label="Credential type" required><select value={form.credential_type} onChange={event=>update("credential_type",event.target.value)}><option value="SSH_PASSWORD">SSH password</option><option value="SSH_PRIVATE_KEY">SSH private key</option><option value="WIFI_PSK">Wi-Fi PSK</option><option value="API_TOKEN">API token</option></select></Field>
     <Field label="Username"><input value={form.username} onChange={event=>update("username",event.target.value)} autoComplete="off" placeholder="Device login"/></Field>
@@ -393,10 +393,10 @@ export function ConfigurationPage({user}){
   </>:null}
   {configMode==="deploy"?<>
   <Section title="Supported Device deployment" subtitle="Push only a validated published revision through a fixed adapter. Assignment alone never sends commands.">
-   {selectedProfileRecord?.scope_type!=="DEVICE"?<InlineNotice tone="info">Select a Device-scoped profile whose target is a registered OpenWrt Router to use the OpenWrt Wi-Fi deployment adapter.</InlineNotice>:<>
+   {selectedProfileRecord?.scope_type!=="DEVICE"?<InlineNotice tone="info">Select a Device-scoped profile whose target is a registered OpenWrt Router or Access Point to use the OpenWrt Wi-Fi deployment adapter.</InlineNotice>:<>
     <div className="context-caption">{selectedDevice?.name||selectedDeviceId} · {selectedDevice?.vendor||"Unknown vendor"} · {selectedDevice?.host||"Device unavailable"} · {selectedDevice?.status||"Not active"}</div>
     {!selectedDevice?<InlineNotice tone="danger">The target Device is not present as an active inventory record in this Project.</InlineNotice>:null}
-    {selectedDevice&&(String(selectedDevice.vendor||"").toLowerCase()!=="openwrt"||selectedDevice.device_type!=="ROUTER")?<InlineNotice tone="warning">This device is not a supported OpenWrt Router. No command adapter will run.</InlineNotice>:null}
+    {selectedDevice&&(String(selectedDevice.vendor||"").toLowerCase()!=="openwrt"||!["ROUTER","ACCESS_POINT"].includes(selectedDevice.device_type))?<InlineNotice tone="warning">This device is not a supported OpenWrt Router or Access Point. No command adapter will run.</InlineNotice>:null}
     <div className="form-grid">
      <Field label="SSH password credential" required>
       <select value={deploymentCredentials.ssh_credential_id} onChange={event=>{setDeploymentCredentials(value=>({...value,ssh_credential_id:event.target.value}));setDeploymentPlan(null);setDeploymentConfirmed(false);}}>

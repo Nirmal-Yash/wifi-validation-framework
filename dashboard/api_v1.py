@@ -208,6 +208,27 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             "project_permissions":project_permissions,
         }
 
+    def _resolve_device_crosswalk(target_device_id:str,*,project_id:str|None=None,lab_id:str|None=None):
+        """Resolve a managed Device ID (`dev_...`) or Runner YAML key against inventory and `configs/devices.yaml`."""
+        ref=str(target_device_id or "").strip()
+        if not ref:
+            return None,None,None
+        yaml_devices=load_devices()
+        managed=device_inventory.get(ref)
+        if managed is not None:
+            if project_id and managed.get("project_id")!=project_id:
+                return managed,None,"Device does not belong to the selected Project"
+            if lab_id and managed.get("lab_id") and managed.get("lab_id")!=lab_id:
+                return managed,None,"Device does not belong to the selected Lab"
+            if managed.get("status")!="ACTIVE":
+                return managed,None,"Selected Device must be ACTIVE"
+            device_key=str(managed.get("device_key") or "").strip()
+            yaml_profile=yaml_devices.get(device_key) if device_key else None
+            return managed,yaml_profile,None
+        if ref in yaml_devices:
+            return None,yaml_devices.get(ref),None
+        return None,None,f"Unknown device reference '{ref}'"
+
     def _device_accessible(project_id:str,target_device_id:str)->bool:
         managed=device_inventory.get(target_device_id)
         if managed is not None:
@@ -634,9 +655,18 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             if policy_profile.get("scope_type")=="LAB" and policy_profile.get("scope_id")!=lab_id:
                 return error("INVALID_PERFORMANCE_POLICY_SCOPE","The Lab-scoped policy does not match the selected Lab",403)
             performance_policy_hash=policy_revision["policy_hash"]
+        device_ref=str(payload.get("device_id","")).strip() or None
+        managed_device=None
+        yaml_device=None
+        if device_ref:
+            managed_device,yaml_device,device_err=_resolve_device_crosswalk(device_ref,project_id=project_id,lab_id=lab_id)
+            if device_err is not None:
+                return error("INVALID_DEVICE",device_err,409 if managed_device is not None else 404)
+            if managed_device is not None and yaml_device is None:
+                return error("DEVICE_ADAPTER_MISSING",f"Device key '{managed_device.get('device_key')}' has no compatible Runner adapter profile in configs/devices.yaml",409)
         firmware=str(payload.get("firmware_version","v1.0"))
         tests=tuple(str(x) for x in (payload.get("tests") or ()))
-        strict_preflight=bool(payload.get("strict_preflight",bool(project_id and lab_id)))
+        strict_preflight=bool(project_id and lab_id) or bool(payload.get("strict_preflight",False))
         if strict_preflight:
             preflight_report=preflight.evaluate_run_preflight(
                 project_id=project_id,
@@ -650,7 +680,7 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
                 return error("PREFLIGHT_BLOCKED",blockers or "Run failed strict preflight validation",409)
         try:key=IdempotencyStore.validate_key(request.headers.get("Idempotency-Key",""))
         except RequestSecurityError as exc:return error("INVALID_IDEMPOTENCY_KEY",str(exc),400)
-        request_hash=hashlib.sha256(json.dumps({"firmware_version":firmware,"tests":list(tests),"project_id":project_id,"lab_id":lab_id,"performance_policy_revision_id":performance_policy_revision_id},sort_keys=True,separators=(",",":")).encode()).hexdigest()
+        request_hash=hashlib.sha256(json.dumps({"firmware_version":firmware,"tests":list(tests),"project_id":project_id,"lab_id":lab_id,"device_id":device_ref,"performance_policy_revision_id":performance_policy_revision_id},sort_keys=True,separators=(",",":")).encode()).hexdigest()
         try:
             cached=idempotency_store.get("/api/v1/runs",key,request_hash)
         except RequestSecurityError as exc:return error("IDEMPOTENCY_KEY_REUSE",str(exc),409)
@@ -660,11 +690,21 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         if project_id:
             run_env["NETREGRESS_PROJECT_ID"]=project_id
             run_env["NETREGRESS_LAB_ID"]=lab_id
+        if managed_device is not None:
+            run_env["NETREGRESS_DEVICE_ID"]=str(managed_device["device_key"])
+            run_env["NETREGRESS_MANAGED_DEVICE_ID"]=str(managed_device["device_id"])
+            if managed_device.get("credential_id"):
+                run_env["NETREGRESS_DEVICE_SSH_CREDENTIAL_ID"]=str(managed_device["credential_id"])
+        elif device_ref:
+            run_env["NETREGRESS_DEVICE_ID"]=device_ref
         if performance_policy_revision_id:
             run_env["NETREGRESS_PERFORMANCE_POLICY_REVISION_ID"]=performance_policy_revision_id
             run_env["NETREGRESS_PERFORMANCE_POLICY_HASH"]=performance_policy_hash
         handle=manager.start(tests=tests or None,firmware_version=firmware,env=run_env)
         response_data={"process_id":handle.pid,"command":list(handle.command),"status":"STARTED"}
+        if device_ref:
+            response_data["device_id"]=managed_device["device_id"] if managed_device is not None else device_ref
+            response_data["device_key"]=managed_device["device_key"] if managed_device is not None else device_ref
         if performance_policy_revision_id:
             response_data["performance_policy_revision_id"]=performance_policy_revision_id
             response_data["performance_policy_hash"]=performance_policy_hash
@@ -1989,7 +2029,12 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         if credential_type not in {"SSH_PASSWORD","SSH_PRIVATE_KEY"}:
             return "UNAVAILABLE","This credential type has no configured protocol verification adapter."
         try:
-            device=load_devices().get(str(record["device_id"]))
+            ref=str(record.get("device_id") or "").strip()
+            managed_dev=device_inventory.get(ref) if ref else None
+            yaml_devices=load_devices()
+            device=(yaml_devices.get(str(managed_dev.get("device_key") or "")) if managed_dev is not None else yaml_devices.get(ref))
+            if not isinstance(device,dict) and managed_dev is not None and managed_dev.get("host"):
+                device={"host":managed_dev.get("host"),"port":managed_dev.get("port") or 22,"username":record.get("username")}
             if not isinstance(device,dict):
                 return "UNAVAILABLE","The selected device is not present in the configured device inventory."
             host=str(device.get("host","")).strip()
@@ -2492,14 +2537,13 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         payload=request.get_json(silent=True) or {}
         revision_id=str(payload.get("revision_id","")).strip()
         if not revision_id: return error("INVALID_REQUEST","revision_id is required",400)
-        if bool(payload.get("strict_preflight",False)):
-            try:
-                impact=preflight.evaluate_config_impact(profile_id,revision_id=revision_id,action="publish")
-            except PreflightNotFoundError as exc:
-                return error("NOT_FOUND",str(exc),404)
-            if not impact["ready"]:
-                blockers="; ".join(c["detail"] for c in impact["checks"] if c["status"]=="BLOCK")
-                return error("PREFLIGHT_BLOCKED",blockers or "Configuration failed preflight validation",409)
+        try:
+            impact=preflight.evaluate_config_impact(profile_id,revision_id=revision_id,action="publish")
+        except PreflightNotFoundError as exc:
+            return error("NOT_FOUND",str(exc),404)
+        if not impact["ready"]:
+            blockers="; ".join(c["detail"] for c in impact["checks"] if c["status"]=="BLOCK")
+            return error("PREFLIGHT_BLOCKED",blockers or "Configuration failed preflight validation",409)
         scope="/api/v1/configuration/profiles/"+profile_id+"/publish"
         key,request_hash,cached,security_error=idempotency_preflight(scope,{"revision_id":revision_id})
         if security_error is not None: return security_error
@@ -2647,6 +2691,13 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         confirmed=payload.get("confirmed")
         if not all((revision_id,device_id,ssh_credential_id,wifi_psk_credential_id)) or len(expected_sha256)!=64:
             return error("INVALID_REQUEST","revision, Device, credential IDs and configuration hash are required",400)
+        try:
+            impact=preflight.evaluate_config_impact(profile_id,revision_id=revision_id,action="deploy")
+        except PreflightNotFoundError as exc:
+            return error("NOT_FOUND",str(exc),404)
+        if not impact["ready"]:
+            blockers="; ".join(c["detail"] for c in impact["checks"] if c["status"]=="BLOCK")
+            return error("PREFLIGHT_BLOCKED",blockers or "Configuration deployment failed preflight validation",409)
         scope="/api/v1/configuration/profiles/"+profile_id+"/deploy"
         idem_payload={
             "profile_id":profile_id,"revision_id":revision_id,"device_id":device_id,
@@ -3430,14 +3481,13 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         revision_id = str(payload.get("revision_id", "")).strip()
         if not revision_id:
             return error("INVALID_REQUEST", "revision_id is required", 400)
-        if bool(payload.get("strict_preflight", False)):
-            try:
-                impact = preflight.evaluate_intent_impact(profile_id, revision_id=revision_id)
-            except PreflightNotFoundError as exc:
-                return error("NOT_FOUND", str(exc), 404)
-            if not impact["ready"]:
-                blockers = "; ".join(c["detail"] for c in impact["checks"] if c["status"] == "BLOCK")
-                return error("PREFLIGHT_BLOCKED", blockers or "Network intent failed preflight validation", 409)
+        try:
+            impact = preflight.evaluate_intent_impact(profile_id, revision_id=revision_id)
+        except PreflightNotFoundError as exc:
+            return error("NOT_FOUND", str(exc), 404)
+        if not impact["ready"]:
+            blockers = "; ".join(c["detail"] for c in impact["checks"] if c["status"] == "BLOCK")
+            return error("PREFLIGHT_BLOCKED", blockers or "Network intent failed preflight validation", 409)
         scope = "/api/v1/network-intent/profiles/" + profile_id + "/publish"
         key, request_hash, cached, security_error = idempotency_preflight(scope, {"revision_id": revision_id})
         if security_error is not None:

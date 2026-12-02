@@ -19,7 +19,7 @@ const LEGACY_PERMISSION_ALIAS=Object.freeze({
  "evidence.read":"view","quality.read":"view","runs.execute":"execute",
  "firmware.manage":"execute","baselines.manage":"admin","workspace.manage":"admin",
  "users.read":"admin","users.manage":"admin","roles.read":"admin","roles.manage":"admin",
- "permissions.read":"admin","audit.read":"admin","system.manage":"owner",
+ "permissions.read":"admin","permissions.manage":"admin","audit.read":"admin","system.manage":"owner",
  "organizations.manage":"admin","projects.manage":"admin","labs.manage":"admin",
  "members.manage":"admin",
  "credentials.read":"view","credentials.manage":"admin","credentials.verify":"execute",
@@ -44,7 +44,8 @@ export function canPerform(subject,permission,projectId=null){
   }
   return true;
  }
- const role=String(subject||"").toUpperCase();
+ const rawRole=subject&&typeof subject==="object"?subject.role:subject;
+ const role=String(rawRole||"").toUpperCase();
  const legacyPermission=LEGACY_PERMISSION_ALIAS[permission]||permission;
  return (ROLE_PERMISSIONS[role]||[]).includes(legacyPermission);
 }

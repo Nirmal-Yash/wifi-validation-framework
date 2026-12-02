@@ -60,6 +60,7 @@ export function ResourceSelect({
   searchableThreshold = 5,
   allowManualFallback = false,
   manualPlaceholder = "Enter resource identifier",
+  ariaLabel = undefined,
 }) {
   const [search, setSearch] = useState("");
   const [manualMode, setManualMode] = useState(false);
@@ -91,6 +92,7 @@ export function ResourceSelect({
       ) : null}
       {showManual ? (
         <input
+          aria-label={ariaLabel}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={manualPlaceholder}
@@ -99,6 +101,7 @@ export function ResourceSelect({
         />
       ) : (
         <select
+          aria-label={ariaLabel}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           required={required}

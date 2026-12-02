@@ -128,6 +128,14 @@ class RunnerDoctor:
             "PASS" if sys.version_info >= (3, 11) else "FAIL",
             f"Python {sys.version.split()[0]}",
         )
+        linux_proc = sys.platform.startswith("linux") and Path("/proc").is_dir()
+        add(
+            "platform:linux_runtime",
+            "PASS" if linux_proc else "WARNING",
+            "Linux runtime with /proc and fcntl locking available"
+            if linux_proc
+            else f"Running on {sys.platform}; POSIX fcntl locks and Linux /proc Run process monitoring require Linux",
+        )
         add(
             "path:repository",
             "PASS" if self.root.is_dir() else "FAIL",

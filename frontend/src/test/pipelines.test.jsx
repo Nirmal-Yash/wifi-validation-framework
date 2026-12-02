@@ -18,6 +18,7 @@ vi.mock("@/api",()=>({api:{
  enqueuePipelineExecution:vi.fn(),
  cancelPipelineExecution:vi.fn(),
  recoverPipelineExecution:vi.fn(),
+ preflightPipeline:vi.fn(),
 }}));
 
 vi.mock("@/components/workspace-context",()=>({
@@ -93,6 +94,7 @@ describe("Pipelines orchestration workspace",()=>{
   api.enqueuePipelineExecution.mockResolvedValue({execution_id:"exec-02",status:"QUEUED"});
   api.cancelPipelineExecution.mockResolvedValue({execution_id:"exec-01",status:"CANCELLING"});
   api.recoverPipelineExecution.mockResolvedValue({execution_id:"exec-01",status:"QUEUED"});
+  api.preflightPipeline.mockResolvedValue({status:"READY",ready:true,checks:[{code:"PIPELINE_REVISION_READY",category:"PIPELINE",status:"PASS",title:"Published revision ready",detail:"Ready."}],impact:{affected_labs:[],affected_devices:[],affected_pipelines:[],affected_ansible_plans:[],active_locks:[],summary:"Ready."}});
  });
 
  afterEach(()=>{cleanup();vi.unstubAllGlobals();queryClient?.clear();});

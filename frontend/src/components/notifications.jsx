@@ -83,10 +83,15 @@ function ToastItem({ toast, onDismiss }) {
 
 const STORAGE_KEY = "netregress.notifications";
 
-function loadStoredNotifications() {
+function storageKeyFor(scopeKey) {
+  const safe = String(scopeKey || "anon").trim().toLowerCase() || "anon";
+  return `${STORAGE_KEY}.${safe}`;
+}
+
+function loadStoredNotifications(scopeKey) {
   try {
     if (typeof window === "undefined" || !window.sessionStorage) return [];
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(storageKeyFor(scopeKey));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.slice(0, 50) : [];
@@ -95,22 +100,27 @@ function loadStoredNotifications() {
   }
 }
 
-function saveStoredNotifications(items) {
+function saveStoredNotifications(scopeKey, items) {
   try {
     if (typeof window === "undefined" || !window.sessionStorage) return;
     const serializable = items.slice(0, 50).map(({ onAction, ...rest }) => rest);
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(serializable));
+    window.sessionStorage.setItem(storageKeyFor(scopeKey), JSON.stringify(serializable));
   } catch {}
 }
 
-export function NotificationProvider({ children }) {
-  const [notifications, setNotifications] = useState(loadStoredNotifications);
+export function NotificationProvider({ children, scopeKey = "anon" }) {
+  const [notifications, setNotifications] = useState(() => loadStoredNotifications(scopeKey));
   const [activeToasts, setActiveToasts] = useState([]);
   const seqRef = useRef(0);
 
   useEffect(() => {
-    saveStoredNotifications(notifications);
-  }, [notifications]);
+    setNotifications(loadStoredNotifications(scopeKey));
+    setActiveToasts([]);
+  }, [scopeKey]);
+
+  useEffect(() => {
+    saveStoredNotifications(scopeKey, notifications);
+  }, [scopeKey, notifications]);
 
   const dismissToast = useCallback((id) => {
     setActiveToasts((prev) => prev.filter((item) => item.id !== id));

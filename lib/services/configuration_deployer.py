@@ -232,8 +232,10 @@ class ConfigurationDeploymentService:
             or device["lab_status"] != "ACTIVE" or device["project_status"] != "ACTIVE"
         ):
             raise ConfigurationDeploymentConflict("target Device, Lab and Project must be active in the same Project")
-        if device["device_type"] != "ROUTER" or str(device["vendor"] or "").strip().lower() != "openwrt":
-            raise ConfigurationDeploymentConflict("the openwrt.wifi.v1 adapter only supports registered OpenWrt ROUTER devices")
+        if device["device_type"] not in {"ROUTER", "ACCESS_POINT"} or str(device["vendor"] or "").strip().lower() != "openwrt":
+            raise ConfigurationDeploymentConflict(
+                "the openwrt.wifi.v1 adapter only supports registered OpenWrt ROUTER or ACCESS_POINT devices"
+            )
         values = self.normalize_values(revision.get("values"))
         ssh = self.credential_vault.get(ssh_credential_id)
         wifi = self.credential_vault.get(wifi_psk_credential_id)

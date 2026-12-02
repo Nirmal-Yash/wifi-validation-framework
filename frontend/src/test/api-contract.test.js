@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { api } from "@/api";
 
 const ROOT = path.resolve(__dirname, "../../..");
 const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete"]);
@@ -180,5 +181,36 @@ describe("Frontend api.js vs docs/openapi.yaml contract parity", () => {
 
     const undocumented = clientOps.filter((op) => !specOps.has(`${op.method} ${op.path}`));
     expect(undocumented).toEqual([]);
+  });
+
+  it("executes unmocked api.js requests cleanly with query params and Idempotency-Key on mutating verbs", async () => {
+    const fetchMock = vi.fn(async (url) => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => "application/json" },
+      json: async () => (String(url).includes("/auth/csrf") ? { data: { csrf_token: "csrf-123" } } : { data: { items: [] } }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await api.pipelines("proj-1", "lab-1");
+      expect(fetchMock).toHaveBeenCalledWith("/api/v1/pipelines?project_id=proj-1&lab_id=lab-1", expect.anything());
+
+      await api.providerRegistry();
+      await api.nativeTopologyCodecs();
+      await api.labProvisioningPlan("lab-1");
+      await api.provisionLab("lab-1");
+
+      await api.updateDevice("dev-1", { name: "Updated AP" });
+      const patchCall = fetchMock.mock.calls.find(([u, init]) => String(u).endsWith("/devices/dev-1") && init?.method === "PATCH");
+      expect(patchCall).toBeTruthy();
+      expect(patchCall[1].headers["Idempotency-Key"]).toBeTruthy();
+
+      await api.revokeCredential("cred-1");
+      const deleteCall = fetchMock.mock.calls.find(([u, init]) => String(u).endsWith("/credentials/cred-1") && init?.method === "DELETE");
+      expect(deleteCall).toBeTruthy();
+      expect(deleteCall[1].headers["Idempotency-Key"]).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

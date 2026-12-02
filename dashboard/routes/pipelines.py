@@ -5,6 +5,7 @@ import hashlib
 from flask import Blueprint, jsonify, request, session
 
 from lib.services.pipeline_service import PipelineConflict, PipelineError, PipelineNotFound
+from lib.services.preflight_service import PreflightNotFoundError
 from ._context import ApiContext
 
 
@@ -158,9 +159,9 @@ def register_pipeline_routes(api: Blueprint, ctx: ApiContext) -> None:
                     pipeline_id,
                     revision_id=str(requested_revision).strip() if requested_revision else None,
                 )
-            except Exception:
-                report = None
-            if report is not None and not report.get("ready", True):
+            except PreflightNotFoundError as exc:
+                return error("NOT_FOUND", str(exc), 404)
+            if not report.get("ready", False):
                 blockers = "; ".join(c["detail"] for c in report.get("checks", []) if c.get("status") == "BLOCK")
                 return error(
                     "PREFLIGHT_BLOCKED",

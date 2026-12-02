@@ -41,7 +41,7 @@ export function PreflightConfirmDialog({
 
   const hasError = Boolean(error);
   const needsWarningAck = report?.status === "WARNING" && !allowProceedOnBlocked;
-  const isBlocked = hasError || !report || (report?.status === "BLOCKED" && !allowProceedOnBlocked);
+  const isBlocked = hasError || !report || report?.ready === false || (report?.status === "BLOCKED" && !allowProceedOnBlocked);
   const confirmDisabled = loading || submitting || isBlocked || (needsWarningAck && !warningAck);
   const checks = Array.isArray(report?.checks) ? report.checks : [];
   const impact = report?.impact || null;

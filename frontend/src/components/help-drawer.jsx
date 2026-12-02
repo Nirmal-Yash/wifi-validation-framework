@@ -89,11 +89,11 @@ const ROUTE_GUIDES = {
   },
   topologies: {
     title: "Topology Studio SOP",
-    summary: "Full-canvas Packet Tracer style designer with native GNS3, CML, EVE-NG, and PKT/PKA codec interop.",
+    summary: "Full-canvas Packet Tracer style designer with native GNS3, CML, EVE-NG, and Packet Tracer (.pkt) codec interop.",
     steps: [
-      "Double-click palette device cards or click 'Add to canvas' for instant placement without awkward dragging.",
+      "Click or drag device cards from the left Device Palette, or click 'Arm stamp placement' to place multiple nodes.",
       "Click a device node to inspect ports, credentials, native config files, and routing settings.",
-      "Press Esc to deselect nodes/links, Ctrl/Cmd+K for quick search, and + / - to zoom.",
+      "Press Esc to deselect nodes/links, Ctrl/Cmd+K for quick search, and 0 / + / - to fit or zoom.",
       "Publish a canonical revision before binding Network Intent or applying to GNS3.",
     ],
   },
@@ -101,9 +101,101 @@ const ROUTE_GUIDES = {
     title: "Validation Runs & Pre-Flight",
     summary: "Launch deterministic validation suites with pre-flight lock, credential, and flaky test checks.",
     steps: [
-      "Click 'Start Run', select firmware and optional tests, then review the Pre-flight Readiness dialog.",
+      "Click 'Start Run', select scope/device/firmware, then review the Pre-flight Readiness dialog.",
       "Address any BLOCK items (revoked credentials or archived Lab) before execution.",
       "Inspect flaky history warnings or active pipeline locks when hardware contention is flagged.",
+    ],
+  },
+  run: {
+    title: "Run Detail & Release Gate",
+    summary: "Inspect attempt history, test execution statuses, health snapshots, telemetry, and artifacts.",
+    steps: [
+      "Review attempt history and failure class before retrying or promoting baselines.",
+      "Compare against a promoted Baseline on the Release Gate tab.",
+    ],
+  },
+  test: {
+    title: "Test Result & Raw Samples",
+    summary: "Examine authoritative registry policy thresholds alongside preserved non-warmup raw metric samples.",
+    steps: [
+      "Inspect measurement_policy aggregate status and download verified test-scoped artifacts.",
+    ],
+  },
+  artifacts: {
+    title: "Registered Evidence Library",
+    summary: "Browse integrity-verified artifacts registered by the Runner with SHA-256 checksums.",
+    steps: [
+      "Filter by Run ID or artifact type and download verified evidence securely.",
+    ],
+  },
+  readiness: {
+    title: "System Readiness Verification",
+    summary: "Check local runtime, database, and execution prerequisites before starting validation.",
+    steps: [
+      "Resolve any non-ready runtime checks before dispatching lab Runs.",
+    ],
+  },
+  regressions: {
+    title: "Regression Analysis",
+    summary: "Compare a baseline Run against a current Run using comparability-checked metrics.",
+    steps: [
+      "Select Baseline and Current Runs to inspect statistically valid regression deltas.",
+    ],
+  },
+  performance: {
+    title: "Performance Trend & Policy",
+    summary: "Track historical KPIs and manage Lab-assigned performance threshold policies.",
+    steps: [
+      "Separate distinct metrics and units; publish immutable policy revisions before Lab assignment.",
+    ],
+  },
+  telemetry: {
+    title: "Wi-Fi Telemetry Explorer",
+    summary: "Inspect environment-aware wireless metrics captured during validation Runs.",
+    steps: [
+      "Filter persisted telemetry samples cleanly without mixing virtual and REAL_LAB environments.",
+    ],
+  },
+  "lab-health": {
+    title: "Lab Health Snapshots",
+    summary: "Inspect read-only health snapshots recorded prior to or during validation execution.",
+    steps: [
+      "Query by Run ID or Lab ID to review component observation timestamps and statuses.",
+    ],
+  },
+  baselines: {
+    title: "Golden Baselines",
+    summary: "Promote validated Runs as comparison references for regression detection.",
+    steps: [
+      "Select a completed Run in the active Project and supply device/firmware scope metadata.",
+    ],
+  },
+  operations: {
+    title: "Governance & Firmware Operations",
+    summary: "Perform authorized firmware flashing, rollback, release waivers, and offline sync inspection.",
+    steps: [
+      "Firmware actions require explicit confirmation and verified vault/device identity.",
+    ],
+  },
+  workspace: {
+    title: "Projects, Organizations & Labs",
+    summary: "Administer Organizations, active Projects, registered Labs, and scoped Project memberships.",
+    steps: [
+      "Create Organization -> create Project -> register Labs and assign scoped members.",
+    ],
+  },
+  credentials: {
+    title: "OS Credential Vault",
+    summary: "Store SSH passwords, private keys, Wi-Fi PSKs, and API tokens outside SQLite.",
+    steps: [
+      "Bind each credential to its target managed Device ID (`dev_...`) and verify SSH reachability cleanly.",
+    ],
+  },
+  administration: {
+    title: "Identity, RBAC & Audit Ledger",
+    summary: "Manage user invitations, custom role permissions, and cryptographic audit checkpoints.",
+    steps: [
+      "Roles assigned to your own account cannot be self-modified; inspect Security Posture before shipping.",
     ],
   },
   configuration: {
@@ -202,7 +294,7 @@ export function HelpDrawerButton({ routeName = "dashboard", onOpenTour = null })
                 <div className="nr-preflight-diff-row"><code>Ctrl/Cmd + K</code><span className="nr-diff-vals">Global search</span></div>
                 <div className="nr-preflight-diff-row"><code>Esc</code><span className="nr-diff-vals">Deselect canvas / close modal</span></div>
                 <div className="nr-preflight-diff-row"><code>Delete / Backspace</code><span className="nr-diff-vals">Remove selected topology node</span></div>
-                <div className="nr-preflight-diff-row"><code>Double-click node card</code><span className="nr-diff-vals">Quick-place on canvas</span></div>
+                <div className="nr-preflight-diff-row"><code>Click / Drag node card</code><span className="nr-diff-vals">Place node on canvas</span></div>
               </div>
             </div>
 

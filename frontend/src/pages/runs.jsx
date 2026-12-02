@@ -17,10 +17,12 @@ export default function RunsPage({user}){
  const workspace=useWorkspace();
  const[filters,setFilters]=useState({project_id:workspace.activeProjectId||"",firmware:"",lab:workspace.activeLabId||"",profile:"",status:"",outcome:"",page:1});
  const[runMode,setRunMode]=useState("history");
- const[form,setForm]=useState({firmware_version:"v1.0",tests:"",project_id:workspace.activeProjectId||"",lab_id:workspace.activeLabId||"",performance_policy_revision_id:""}),[showLaunch,setShowLaunch]=useState(()=>new URLSearchParams(window.location.search).get("launch")==="1");
+ const[form,setForm]=useState({firmware_version:"v1.0",tests:"",project_id:workspace.activeProjectId||"",lab_id:workspace.activeLabId||"",device_id:"",performance_policy_revision_id:""}),[showLaunch,setShowLaunch]=useState(()=>new URLSearchParams(window.location.search).get("launch")==="1");
  const canReadPerformance=canPerform(user,"performance.read",form.project_id||workspace.activeProjectId||null);
+ const canReadDevices=canPerform(user,"devices.read",form.project_id||workspace.activeProjectId||null);
  const workspaceProjects=useAsyncLoader(()=>workspace.activeOrganizationId?api.workspaceProjects({organization_id:workspace.activeOrganizationId}):Promise.resolve({items:[]}),[workspace.activeOrganizationId],{enabled:Boolean(workspace.activeOrganizationId),queryKey:"run-visible-projects"});
  const workspaceLabs=useAsyncLoader(()=>form.project_id?api.workspaceLabs(form.project_id):Promise.resolve({items:[]}),[form.project_id],{enabled:showLaunch&&Boolean(form.project_id),queryKey:"run-launch-labs"});
+ const workspaceDevices=useAsyncLoader(()=>form.project_id&&typeof api.devices==="function"&&canReadDevices?api.devices(form.project_id,form.lab_id||undefined):Promise.resolve({items:[]}),[form.project_id,form.lab_id,canReadDevices],{enabled:showLaunch&&Boolean(form.project_id)&&canReadDevices,queryKey:"run-launch-devices"});
  const filterLabs=useAsyncLoader(()=>filters.project_id&&typeof api.workspaceLabs==="function"?api.workspaceLabs(filters.project_id):Promise.resolve({items:[]}),[filters.project_id],{enabled:Boolean(filters.project_id),queryKey:"run-filter-labs"});
  const workspacePerformanceAssignments=useAsyncLoader(()=>form.project_id?api.performanceAssignments(form.project_id):Promise.resolve({items:[]}),[form.project_id],{enabled:showLaunch&&Boolean(form.project_id)&&canReadPerformance,queryKey:"run-launch-performance-assignments"});
  const selectedPerformanceAssignment=(workspacePerformanceAssignments.data?.items||[]).find(item=>item.lab_id===form.lab_id)||null;
@@ -67,7 +69,9 @@ export default function RunsPage({user}){
    tests:form.tests.split(",").map(item=>item.trim()).filter(Boolean),
    project_id:form.project_id,
    lab_id:form.lab_id,
+   ...(form.device_id?{device_id:form.device_id}:{}),
    performance_policy_revision_id:form.performance_policy_revision_id||null,
+   strict_preflight:true,
   };
   if(typeof api.preflightRun==="function"){
    setShowLaunch(false);
@@ -122,11 +126,17 @@ export default function RunsPage({user}){
       </select>
      </Field>
      <Field label="Lab" required hint={form.project_id?(workspaceLabs.loading?"Loading Labs…":"Choose an active Lab belonging to the selected Project."):"Select a Project first."}>
-      <select value={form.lab_id} onChange={event=>{const value=event.target.value;setForm(current=>({...current,lab_id:value,performance_policy_revision_id:""}));workspace.selectLab(value);}} required disabled={!form.project_id||workspaceLabs.loading}>
+      <select value={form.lab_id} onChange={event=>{const value=event.target.value;setForm(current=>({...current,lab_id:value,device_id:"",performance_policy_revision_id:""}));workspace.selectLab(value);}} required disabled={!form.project_id||workspaceLabs.loading}>
        <option value="">Select Lab</option>
        {(workspaceLabs.data?.items||[]).filter(item=>item.status==="ACTIVE").map(item=><option key={item.lab_id} value={item.lab_id}>{item.name} · {item.provider_id}</option>)}
       </select>
      </Field>
+     {(workspaceDevices.data?.items||[]).length?<Field label="Target device" hint="Optional. Resolve a managed Device record onto its Runner YAML adapter profile.">
+      <select value={form.device_id} onChange={event=>setForm(current=>({...current,device_id:event.target.value}))} disabled={workspaceDevices.loading}>
+       <option value="">Default Lab target</option>
+       {(workspaceDevices.data?.items||[]).filter(item=>item.status==="ACTIVE").map(item=><option key={item.device_id} value={item.device_id}>{item.name} · {item.device_key} · {item.vendor||item.device_type}</option>)}
+      </select>
+     </Field>:null}
      <Field label="Performance policy" hint="Optional. Only the published revision assigned to this Lab can be selected for a Run.">
       <select value={form.performance_policy_revision_id} onChange={event=>setForm(current=>({...current,performance_policy_revision_id:event.target.value}))} disabled={!selectedPerformanceAssignment||runPolicyRevisions.loading}>
        <option value="">No performance policy</option>

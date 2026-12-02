@@ -37,7 +37,7 @@ export default function DashboardPage({user}){
     <div className="dashboard-hero-kicker"><span className="hero-tag"><Activity size={13} aria-hidden="true"/>OVERVIEW · DASHBOARD</span><span className="hero-refresh"><span className="hero-live-dot" aria-hidden="true"/>Auto-refresh 10s</span>{user?.role?<span className="role-chip">{user.role}</span>:null}</div>
     <h2 id="dashboard-title">Validation you can trust.</h2>
     <p>Track execution, inspect evidence, and verify release outcomes from one place.</p>
-    <div className="hero-metadata"><span><Database size={14} aria-hidden="true"/>{hasRunScope?totalLabel+" persisted Runs":"Select a Project for Run totals"}</span><span><Clock3 size={14} aria-hidden="true"/>Last activity {lastRun?formatDate(lastRun.created_at):"not recorded"}</span><span>Updated {new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</span></div>
+    <div className="hero-metadata"><span><Database size={14} aria-hidden="true"/>{hasRunScope?totalLabel+" persisted Runs":"Select a Project for Run totals"}</span><span><Clock3 size={14} aria-hidden="true"/>Last activity {lastRun?formatDate(lastRun.created_at):"not recorded"}</span><span>{operations.data?.observed_at?"Observed "+formatDate(operations.data.observed_at):"Scope not loaded"}</span></div>
    </div>
    <div className="dashboard-hero-actions">
     {canPerform(user,"runs.execute",projectId||null)?<Button size="sm" onClick={()=>navigate("/runs?launch=1")}><Play size={14} aria-hidden="true"/>Start a Run<ArrowUpRight size={13} aria-hidden="true"/></Button>:null}

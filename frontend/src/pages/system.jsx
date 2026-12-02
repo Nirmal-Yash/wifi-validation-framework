@@ -154,7 +154,7 @@ export function OperationsPage({user}){
    setConfirm(null);
   }catch{setConfirm(null);}
  };
- return<div className="page-stack"><div className="page-actions-row"><span className="context-caption">State-changing controls · API-enforced authorization and audit</span><span className="role-chip">{user.role}</span></div>
+ return<div className="page-stack"><div className="page-actions-row"><span className="context-caption">State-changing controls · API-enforced authorization and audit</span>{user?.role?<span className="role-chip">{user.role}</span>:null}</div>
   {mutation.error?<InlineNotice tone="danger">{mutation.error.message}</InlineNotice>:mutation.success?<InlineNotice tone="success">The requested operation was accepted by the Runner.</InlineNotice>:null}
   <OperationModeBar
    label="Operations control mode"

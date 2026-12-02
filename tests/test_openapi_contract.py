@@ -184,3 +184,22 @@ def test_openapi_routes_match_registered_flask_api_v1_blueprint(tmp_path):
         f"Missing in OpenAPI: {sorted((p, sorted(ms - openapi_routes.get(p, set()))) for p, ms in flask_routes.items() if ms - openapi_routes.get(p, set()))}; "
         f"Extra in OpenAPI: {sorted((p, sorted(ms - flask_routes.get(p, set()))) for p, ms in openapi_routes.items() if ms - flask_routes.get(p, set()))}"
     )
+
+
+def test_openapi_operations_define_responses_and_complete_security_and_run_launch_schemas():
+    document = yaml.safe_load(SPEC.read_text(encoding="utf-8"))
+    http_methods = {"get", "post", "put", "patch", "delete"}
+    missing_responses: list[str] = []
+    for path, path_item in document.get("paths", {}).items():
+        for method, op in path_item.items():
+            if method.lower() not in http_methods:
+                continue
+            responses = op.get("responses")
+            if not isinstance(responses, dict) or not responses:
+                missing_responses.append(f"{method.upper()} {path}")
+    assert missing_responses == [], f"Operations missing required responses block: {missing_responses}"
+
+    schemes = document["components"]["securitySchemes"]
+    assert "sessionAuth" in schemes and "bearerAuth" in schemes
+    launch_props = document["components"]["schemas"]["RunLaunchRequest"]["properties"]
+    assert {"device_id", "performance_policy_revision_id", "strict_preflight"} <= set(launch_props)

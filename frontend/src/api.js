@@ -94,7 +94,7 @@ async function request(path,options={}){
  if(path==="/auth/login"){clearCsrfToken();clearDesktopSession();}
  if(isMutation&&path!=="/auth/login"){
   if(!(desktopRuntime&&desktopSessionToken))headers["X-CSRF-Token"]=await ensureCsrf();
-  if(method==="POST"&&!headers["Idempotency-Key"])headers["Idempotency-Key"]=newKey();
+  if(["POST","PUT","PATCH","DELETE"].includes(method)&&!headers["Idempotency-Key"])headers["Idempotency-Key"]=newKey();
  }
  try{
   const data=await rawRequest(path,{...options,method,headers});
@@ -150,7 +150,7 @@ async function rawDownload(path){
  return {blob:await response.blob(),filename,report:response.headers?.get?.("X-NetRegress-Native-Report")||response.headers?.get?.("X-NetRegress-Export-Report")||""};
 }
 async function rawDownloadPost(path,body){
- const headers={};
+ const headers={"Idempotency-Key":newKey()};
  if(!(desktopRuntime&&desktopSessionToken))headers["X-CSRF-Token"]=await ensureCsrf();
  const send=async()=>{
   try{
@@ -199,7 +199,11 @@ export const api={
  devices:(projectId,labId,status="ACTIVE")=>request("/devices"+query({project_id:projectId,lab_id:labId,status})),
  deviceCapabilityReports:deviceId=>request("/devices/"+encode(deviceId)+"/capability-reports"),
  networkConfigAdapters:projectId=>request("/network-intent/compiler/adapters"+query({project_id:projectId})),
- pipelines:(projectId,labId)=>request("/pipelines"+query({project_id:projectId,lab_id})),
+ pipelines:(projectId,labId)=>request("/pipelines"+query({project_id:projectId,lab_id:labId})),
+ providerRegistry:()=>request("/providers/registry"),
+ nativeTopologyCodecs:()=>request("/topologies/native-codecs"),
+ labProvisioningPlan:labId=>request("/labs/"+encode(labId)+"/provisioning-plan"),
+ provisionLab:(labId,payload={})=>request("/labs/"+encode(labId)+"/provision",{method:"POST",body:JSON.stringify(payload)}),
  pipeline:id=>request("/pipelines/"+encode(id)),
  createPipeline:payload=>request("/pipelines",{method:"POST",body:JSON.stringify(payload)}),
  createPipelineRevision:(id,payload)=>request("/pipelines/"+encode(id)+"/revisions",{method:"POST",body:JSON.stringify(payload)}),

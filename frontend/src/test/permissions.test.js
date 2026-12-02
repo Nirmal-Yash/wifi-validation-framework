@@ -83,4 +83,10 @@ describe("NetRegress RBAC presentation matrix",()=>{
   expect(canPerform("OWNER","unknown")).toBe(false);
   expect(canAccessRoute("OWNER","not-found")).toBe(false);
  });
+ it("handles user objects without explicit permissions array using subject.role and covers permissions.manage",()=>{
+  expect(canPerform({role:"ADMIN"},"devices.manage")).toBe(true);
+  expect(canPerform({role:"VIEWER"},"devices.manage")).toBe(false);
+  expect(canPerform({role:"ADMIN"},"permissions.manage")).toBe(true);
+  expect(canPerform({role:"OPERATOR"},"permissions.manage")).toBe(false);
+ });
 });

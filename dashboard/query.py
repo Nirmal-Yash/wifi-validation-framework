@@ -613,6 +613,48 @@ class DashboardQueryService:
                     "source_updated_at": provider_source_updated,
                 })
 
+            infra_resources = {
+                "status": "UNAVAILABLE",
+                "reason": "No Project/Lab-scoped OpenTofu resource observation is currently recorded.",
+            }
+            if include_topology:
+                has_ws_table = bool(connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='opentofu_workspaces'"
+                ).fetchone())
+                has_rec_table = bool(connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='infrastructure_reconciliations'"
+                ).fetchone())
+                if has_ws_table:
+                    ws_params = [project_id] + ([lab_id] if lab_id else [])
+                    ws_filter = "project_id=? AND lab_id=?" if lab_id else "project_id=?"
+                    ws_rows = connection.execute(
+                        f"SELECT workspace_id, status FROM opentofu_workspaces WHERE {ws_filter}",
+                        tuple(ws_params),
+                    ).fetchall()
+                    if ws_rows:
+                        if has_rec_table:
+                            rec_filter = "project_id=? AND lab_id=?" if lab_id else "project_id=?"
+                            latest_rec = connection.execute(
+                                f"""SELECT status, drift_count, created_at FROM infrastructure_reconciliations
+                                   WHERE {rec_filter} ORDER BY created_at DESC, reconciliation_id DESC LIMIT 1""",
+                                tuple(ws_params),
+                            ).fetchone()
+                            if latest_rec is not None:
+                                infra_resources = {
+                                    "status": str(latest_rec["status"] or "OBSERVED").upper(),
+                                    "reason": f"Latest OpenTofu reconciliation recorded at {latest_rec['created_at']}.",
+                                }
+                            else:
+                                infra_resources = {
+                                    "status": "UNOBSERVED",
+                                    "reason": f"{len(ws_rows)} OpenTofu workspace(s) configured; no reconciliation run recorded yet.",
+                                }
+                        else:
+                            infra_resources = {
+                                "status": "UNOBSERVED",
+                                "reason": f"{len(ws_rows)} OpenTofu workspace(s) configured.",
+                            }
+
         observed_healths = [item["connection_health"] for item in provider_items if item["connection_health"] != "UNKNOWN"]
         summary_health = "UNKNOWN"
         if observed_healths:
@@ -677,7 +719,7 @@ class DashboardQueryService:
             "performance": performance,
             "network_health": {
                 "access": "AVAILABLE",
-                "provider_health": "UNKNOWN" if include_topology else "RESTRICTED",
+                "provider_health": provider_summary.get("health", "UNKNOWN") if include_topology else "RESTRICTED",
                 "device_reachability": {
                     "status": "UNAVAILABLE" if include_devices else "RESTRICTED",
                     "reason": (
@@ -692,10 +734,7 @@ class DashboardQueryService:
                         if include_configuration else None
                     ),
                 },
-                "infrastructure_resources": {
-                    "status": "UNAVAILABLE",
-                    "reason": "No Project/Lab-scoped OpenTofu resource observation is currently recorded.",
-                },
+                "infrastructure_resources": infra_resources,
                 "source": ["labs", "devices", "device_configuration_deployments"],
                 "observed_at": observed_at,
                 "source_updated_at": max(

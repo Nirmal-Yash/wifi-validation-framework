@@ -133,14 +133,7 @@ export default function PipelinesPage({user}){
    }
    return;
   }
-  setQueuePreflight({
-   open:true,loading:false,error:null,
-   report:{
-    status:"READY",ready:true,
-    checks:[{code:"PIPELINE_REVISION_READY",category:"PIPELINE",status:"PASS",title:"Published revision ready",detail:"Queue this immutable pipeline revision for execution in the selected Lab."}],
-    impact:{affected_labs:[{lab_id:labId}],affected_devices:[],affected_pipelines:[{pipeline_id:pipelineId}],affected_ansible_plans:[],active_locks:[],summary:"Ready to queue immutable pipeline revision."},
-   },
-  });
+  setQueuePreflight({open:true,loading:false,report:null,error:new Error("Pipeline pre-flight service is unavailable.")});
  }
  async function executeConfirmOp(){
   const kind=confirmOp;

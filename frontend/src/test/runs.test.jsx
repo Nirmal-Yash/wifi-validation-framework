@@ -121,6 +121,7 @@ describe("Runs, Run Detail and Test Detail pages",()=>{
    project_id:"project-demo",
    lab_id:"lab-demo",
    performance_policy_revision_id:null,
+   strict_preflight:true,
   }));
  });
 

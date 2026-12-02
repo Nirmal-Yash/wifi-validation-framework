@@ -142,4 +142,29 @@ describe("Notification toast stack & Preflight confirmation dialog", () => {
     expect(tabC.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(tabC);
   });
+
+  it("isolates persisted notifications per signed-in user scopeKey", () => {
+    window.sessionStorage.clear();
+    function TriggerNotify({ label }) {
+      const { notify } = useNotifications();
+      return <button type="button" onClick={() => notify({ title: label, tone: "info" })}>{label}</button>;
+    }
+    const { rerender } = render(
+      <NotificationProvider key="alice" scopeKey="alice">
+        <TriggerNotify label="Alice private event" />
+        <NotificationBellDrawer />
+      </NotificationProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Alice private event" }));
+    expect(screen.getByRole("button", { name: /Activity notifications \(1 unread\)/ })).toBeTruthy();
+
+    rerender(
+      <NotificationProvider key="bob" scopeKey="bob">
+        <TriggerNotify label="Bob event" />
+        <NotificationBellDrawer />
+      </NotificationProvider>
+    );
+    expect(screen.queryByRole("button", { name: /Activity notifications \(1 unread\)/ })).toBeNull();
+    expect(screen.queryByText("Alice private event")).toBeNull();
+  });
 });

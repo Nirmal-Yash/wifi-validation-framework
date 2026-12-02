@@ -379,4 +379,33 @@ describe("visual topology studio editing workflow",()=>{
   await waitFor(()=>expect(api.providerObservations).toHaveBeenCalledWith("lab-1",1));
   await waitFor(()=>expect(document.querySelectorAll(".topology-live-badge")).toHaveLength(1));
  });
+
+ it("edits native Presentation X without ReferenceError inside PacketTracerInspector",async()=>{
+  api.topologyPresentationRevisions.mockResolvedValue({
+   items:[{
+    presentation_id:"pres-1",
+    topology_revision_id:"revision-a",
+    revision_number:1,
+    status:"PUBLISHED",
+    presentation:{
+     schema_version:"1.0",
+     layout_origin:"NATIVE",
+     viewport:{x:0,y:0,width:1000,height:620},
+     grid:{enabled:true,size:25},
+     layers:[{id:"default",name:"Default",visible:true,locked:false}],
+     nodes:[{node_id:"router-a",x:150,y:220,layer_id:"default"}],
+     links:[],
+     drawings:[],
+    },
+   }],
+  });
+  renderPage();
+  const nodeButton=await findInitialTopologyNode();
+  await waitFor(()=>expect(api.topologyPresentationRevisions).toHaveBeenCalled());
+  fireEvent.keyDown(nodeButton,{key:"Enter"});
+  activateTab(await screen.findByRole("tab",{name:"Config"}));
+  const presX=await screen.findByLabelText("Presentation X");
+  fireEvent.change(presX,{target:{value:"260"}});
+  expect(presX.value).toBe("260");
+ });
 });

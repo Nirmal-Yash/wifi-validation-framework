@@ -1,5 +1,6 @@
-import React,{useId} from "react";
+import React,{useId,useState} from "react";
 import {AlertCircle,AlertTriangle,ArrowDown,ArrowUp,CheckCircle2,CircleDot,Download,FileSearch,Loader2,RefreshCw,ShieldAlert} from "lucide-react";
+import {api} from "@/api";
 import {Button} from "@/components/ui/button";
 import {Badge} from "@/components/ui/badge";
 import {Card,CardContent,CardDescription,CardHeader,CardTitle} from "@/components/ui/card";
@@ -79,7 +80,32 @@ export function LineChart({title,points=[],valueLabel="",maxPoints=60}){
  <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={title+" line chart"}><desc>Values are plotted in supplied order. Minimum {formatNumber(minValue)} and maximum {formatNumber(maxValue)} {valueLabel}.</desc>{lines.map((line,index)=><g key={index}><line x1={left} y1={line.y} x2={width-right} y2={line.y} className="chart-grid"/><text x={left-10} y={line.y+4} textAnchor="end" className="chart-axis-label">{formatNumber(line.value)}</text></g>)}{usable.length>1?<path d={path} className="chart-line" fill="none"/>:null}{coordinates.map((point,index)=><circle key={(point.run_id||point.captured_at||"point")+"-"+index} cx={point.x} cy={point.y} r="4" className="chart-dot"><title>{(point.label||"Observation "+(index+1))+": "+formatNumber(point.numericValue)+" "+valueLabel}</title></circle>)}<text x={left} y={height-10} className="chart-axis-label">{usable[0]?.label||"First observation"}</text>{usable.length>1?<text x={width-right} y={height-10} textAnchor="end" className="chart-axis-label">{usable[usable.length-1]?.label||"Latest observation"}</text>:null}</svg>
  <div className="chart-table-wrap"><Table aria-label={title+" plotted values"}><TableHeader><TableRow><TableHead>Observation</TableHead><TableHead className="numeric">Value</TableHead></TableRow></TableHeader><TableBody>{usable.map((point,index)=><TableRow key={(point.run_id||point.captured_at||"point")+"-"+index}><TableCell>{point.label||"Observation "+(index+1)}</TableCell><TableCell className="numeric">{formatNumber(point.numericValue)} {valueLabel}</TableCell></TableRow>)}</TableBody></Table></div></div>;
 }
-export function ArtifactLink({artifact}){if(!artifact)return null;if(!artifact.downloadable)return <span className="text-muted">Unavailable</span>;return <a className="text-link" href={"/api/v1/artifacts/"+encodeURIComponent(artifact.artifact_id)+"/download"} target="_blank" rel="noreferrer"><Download size={13}/>Download</a>;}
+export function ArtifactLink({artifact}){
+ const [downloading,setDownloading]=useState(false);
+ const [error,setError]=useState("");
+ if(!artifact)return null;
+ if(!artifact.downloadable)return <span className="text-muted">Unavailable</span>;
+ const handleDownload=async()=>{
+  setDownloading(true);
+  setError("");
+  try{
+   const result=await api.downloadArtifact(artifact.artifact_id);
+   const url=URL.createObjectURL(result.blob);
+   const link=document.createElement("a");
+   link.href=url;
+   link.download=result.filename||artifact.display_name||"netregress-artifact";
+   document.body.appendChild(link);
+   link.click();
+   link.remove();
+   window.setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch(err){
+   setError(err?.message||"Download failed");
+  }finally{
+   setDownloading(false);
+  }
+ };
+ return <span className="inline-flex items-center gap-2"><Button type="button" variant="link" size="sm" className="h-auto p-0 text-link" loading={downloading} onClick={handleDownload}>{downloading?null:<Download size={13} aria-hidden="true"/>}Download</Button>{error?<span className="text-xs text-destructive" role="alert">{error}</span>:null}</span>;
+}
 function bindFieldControl(node,id){
  if(!React.isValidElement(node))return node;
  if(typeof node.type==="string"&&["input","select","textarea"].includes(node.type)){

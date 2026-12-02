@@ -2,9 +2,11 @@ import React,{useEffect,useState} from "react";
 import {Cpu,HardDrive,Network,PlugZap,Server,Settings2,Terminal,Trash2} from "lucide-react";
 import {canPerform} from "@/permissions";
 import {Button,EmptyState,Field,StatusBadge} from "@/components/ui";
+import {ResourceSelect} from "@/components/resource-controls";
 import {Tabs,TabsContent,TabsList,TabsTrigger} from "@/components/ui/tabs";
 import {Sheet,SheetContent,SheetDescription,SheetHeader,SheetTitle} from "@/components/ui/sheet";
 import DeviceNodeGlyph from "@/components/topology/DeviceNodeGlyph";
+import {updatePresentationNodePosition} from "@/topology-presentation";
 
 const NODE_TYPES=["ROUTER","SWITCH","ACCESS_POINT","CLIENT","MONITOR","CLOUD","OTHER"];
 
@@ -25,6 +27,7 @@ export default function PacketTracerInspector({
  setLinkEditForm,
  nodes=[],
  links=[],
+ deviceRows=[],
  isNativePresentation,
  renderNodeById={},
  activePresentation,
@@ -242,7 +245,7 @@ export default function PacketTracerInspector({
       {canManage?<form className="topology-interface-editor" onSubmit={saveNativeConfiguration}>
        <div className="topology-inspector-heading"><strong>Attach Secret-Free Snapshot</strong><span className="muted">{selectedRevision?.status==="PUBLISHED"?"Ready (Published revision)":"Requires published revision"}</span></div>
        <div className="topology-inspector-grid">
-        <Field label="Managed Device ID" required><input value={nativeConfigDevice} onChange={event=>setNativeConfigDevice(event.target.value)} maxLength={128} required placeholder="dev_…"/></Field>
+        <ResourceSelect label="Managed Device" required value={nativeConfigDevice} onChange={setNativeConfigDevice} items={deviceRows.filter(item=>!item.status||item.status==="ACTIVE")} getValue={item=>item.device_id} getLabel={item=>`${item.name} · ${item.vendor||item.device_type} · ${item.device_id}`} placeholder="Select managed Device" allowManualFallback manualPlaceholder="dev_…" ariaLabel="Managed Device ID"/>
         <Field label="Snapshot kind"><select value={nativeConfigKind} onChange={event=>setNativeConfigKind(event.target.value)}><option value="NATIVE_SOURCE">Native source configuration</option><option value="CANDIDATE_CONFIG">Candidate configuration</option></select></Field>
         <Field label="Native format"><select value={nativeConfigFormat} onChange={event=>setNativeConfigFormat(event.target.value)}><option value="FRR_CONF">Linux / FRR</option><option value="LINUX_NETWORKD">systemd-networkd</option><option value="NFTABLES">nftables</option><option value="IOS_XE_CLI">Cisco IOS / IOS-XE</option><option value="EOS_CLI">Arista EOS</option><option value="JUNOS_SET">Juniper Junos set</option><option value="PANOS_SET">Palo Alto PAN-OS set</option></select></Field>
         <Field label="Config file (secret-free)" required><input type="file" accept=".conf,.network,.nft,.txt,.cfg,.set,text/plain" onChange={event=>setNativeConfigFile(event.target.files?.[0]||null)} required/></Field>

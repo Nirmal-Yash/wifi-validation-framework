@@ -12,6 +12,7 @@ import {isEditableOrModalTarget,nonSelectableChromeProps} from "@/lib/clipboard-
 import {autoLayoutTopology,copyTopologySelection,createTopologyHistory,moveTopologyNodes,pasteTopologySelection,removeTopologySelection} from "@/topology-editor";
 import {canvasPointToPresentation,createDefaultPresentation,fitPresentationViewport,movePresentationNodes,presentationLayerLocked,presentationLayerVisible,presentationLinkPath,presentationPortPoint,resolveTopologyPresentation,updatePresentationNodePosition,zoomPresentationViewport} from "@/topology-presentation";
 import {Button,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
+import {ResourceSelect} from "@/components/resource-controls";
 import {Tooltip,TooltipContent,TooltipProvider,TooltipTrigger} from "@/components/ui/tooltip";
 import DeviceNodeGlyph from "@/components/topology/DeviceNodeGlyph";
 import PacketTracerInspector from "@/components/topology/PacketTracerInspector";
@@ -166,7 +167,7 @@ export default function TopologyStudioPage({user}){
  const [historyVersion,setHistoryVersion]=useState(0);
  const historyRef=useRef(null),loadedRevisionProfileRef=useRef("");
  if(!historyRef.current)historyRef.current=createTopologyHistory(definition);
- const definitionRef=useRef(definition),canvasRef=useRef(null),dragSessionRef=useRef(null),clipboardRef=useRef(null);
+ const definitionRef=useRef(definition),canvasRef=useRef(null),dragSessionRef=useRef(null),clipboardRef=useRef(null),zoomWheelRef=useRef(null);
  const [dragging,setDragging]=useState("");
  const [viewport,setViewport]=useState({...DEFAULT_TOPOLOGY_VIEWPORT});
  const [presentationDraft,setPresentationDraft]=useState(null);
@@ -807,7 +808,29 @@ export default function TopologyStudioPage({user}){
   window.addEventListener("keydown",handler);return()=>window.removeEventListener("keydown",handler);
  },[nodes,selectedNodes,selectedLink,selectedNode,historyVersion,stampItem,portSelection,linkMode,marqueeMode,marqueeBox,snapToGrid,isNativePresentation,presentationDraft,activePresentation,activePopout,inspectorOpen]);
 
+ const hasUnsavedEdits=()=>{
+  if(presentationDirty)return true;
+  if(!profileId)return false;
+  if((historyRef.current?.cursor??0)>0)return true;
+  const baseline=selectedRevision?.definition||emptyDefinition();
+  return JSON.stringify(definition)!==JSON.stringify(baseline);
+ };
+ const confirmDiscardEdits=()=>{
+  if(!hasUnsavedEdits())return true;
+  if(typeof window==="undefined"||typeof window.confirm!=="function")return true;
+  return window.confirm("You have unsaved topology edits. Discard unsaved changes and continue?");
+ };
+ useEffect(()=>{
+  const onBeforeUnload=event=>{
+   if(!hasUnsavedEdits())return;
+   event.preventDefault();
+   event.returnValue="";
+  };
+  window.addEventListener("beforeunload",onBeforeUnload);
+  return ()=>window.removeEventListener("beforeunload",onBeforeUnload);
+ });
  function chooseRevision(id){
+  if(id===revisionId||!confirmDiscardEdits())return;
   setRevisionId(id);
   const revision=revisionRows.find(item=>item.revision_id===id);
   resetEditorDefinition(revision?.definition||emptyDefinition());
@@ -921,9 +944,26 @@ export default function TopologyStudioPage({user}){
   setEditorDefinition(value=>({...value,links:value.links.filter(item=>item.id!==id)}));if(selectedLink===id){setSelectedLink("");setLinkEditForm(null);}
  }
  function canvasPoint(event){
-  const rect=(canvasRef.current||event.currentTarget).getBoundingClientRect();
-  const x=viewport.x+(event.clientX-rect.left)*viewport.width/rect.width;
-  const y=viewport.y+(event.clientY-rect.top)*viewport.height/rect.height;
+  const svg=canvasRef.current||event.currentTarget;
+  const ctm=typeof svg?.getScreenCTM==="function"?svg.getScreenCTM():null;
+  if(ctm&&typeof ctm.inverse==="function"){
+   let x,y;
+   if(typeof svg.createSVGPoint==="function"){
+    const pt=svg.createSVGPoint();
+    pt.x=event.clientX;pt.y=event.clientY;
+    const local=pt.matrixTransform(ctm.inverse());
+    x=local.x;y=local.y;
+   }else if(typeof DOMPoint==="function"){
+    const local=new DOMPoint(event.clientX,event.clientY).matrixTransform(ctm.inverse());
+    x=local.x;y=local.y;
+   }
+   if(Number.isFinite(x)&&Number.isFinite(y)){
+    return isNativePresentation?{x,y}:{x:Math.max(0,Math.min(10000,x)),y:Math.max(0,Math.min(10000,y))};
+   }
+  }
+  const rect=svg.getBoundingClientRect();
+  const x=viewport.x+(event.clientX-rect.left)*viewport.width/Math.max(1,rect.width);
+  const y=viewport.y+(event.clientY-rect.top)*viewport.height/Math.max(1,rect.height);
   return isNativePresentation?{x,y}:{x:Math.max(0,Math.min(10000,x)),y:Math.max(0,Math.min(10000,y))};
  }
  function startCanvasPan(event){
@@ -963,10 +1003,18 @@ export default function TopologyStudioPage({user}){
  function zoomCanvasAtPointer(event){
   event.preventDefault();
   const rect=event.currentTarget.getBoundingClientRect();
-  const anchorX=(event.clientX-rect.left)/rect.width;
-  const anchorY=(event.clientY-rect.top)/rect.height;
+  const anchorX=(event.clientX-rect.left)/Math.max(1,rect.width);
+  const anchorY=(event.clientY-rect.top)/Math.max(1,rect.height);
   zoomCanvas(event.deltaY<0?0.9:1.1,anchorX,anchorY);
  }
+ zoomWheelRef.current=zoomCanvasAtPointer;
+ useEffect(()=>{
+  const svg=canvasRef.current;
+  if(!svg)return;
+  const handler=event=>zoomWheelRef.current?.(event);
+  svg.addEventListener("wheel",handler,{passive:false});
+  return ()=>svg.removeEventListener("wheel",handler);
+ },[profileId]);
  function fitCanvas(){
   setViewport(isNativePresentation?fitPresentationViewport(renderNodes):fitTopologyViewport(nodes));
   if(isNativePresentation)setPresentationDirty(true);
@@ -1172,8 +1220,14 @@ export default function TopologyStudioPage({user}){
   const term=paletteSearch.trim().toLowerCase();
   return NODE_PALETTE.filter(item=>(paletteCategory==="All"||item.group===paletteCategory)&&(!term||[item.label,item.vendor,item.operating_system,item.node_type].some(value=>String(value||"").toLowerCase().includes(term))));
  },[paletteCategory,paletteSearch]);
- const selectProjectAndReset=value=>{setProjectId(value);workspace.selectProject(value);setProfileId("");setRevisionId("");resetEditorDefinition(emptyDefinition());};
- const selectProfileAndReset=value=>{setProfileId(value);setRevisionId("");resetEditorDefinition(emptyDefinition());};
+ const selectProjectAndReset=value=>{
+  if(value===projectId||!confirmDiscardEdits())return;
+  setProjectId(value);workspace.selectProject(value);setProfileId("");setRevisionId("");resetEditorDefinition(emptyDefinition());
+ };
+ const selectProfileAndReset=value=>{
+  if(value===profileId||!confirmDiscardEdits())return;
+  setProfileId(value);setRevisionId("");resetEditorDefinition(emptyDefinition());
+ };
 
  if(projects.loading&&!projects.data)return <LoadingState label="Loading topology workspace…"/>;
  if(projects.error&&!projects.data)return <ErrorState error={projects.error} onRetry={projects.reload}/>;
@@ -1203,7 +1257,7 @@ export default function TopologyStudioPage({user}){
     {showProfileForm&&canManage?<form className="form-grid" onSubmit={createProfile}>
      <Field label="Profile name" required><input value={profileForm.name} onChange={event=>setProfileForm({...profileForm,name:event.target.value})} maxLength={120} required/></Field>
      <Field label="Scope"><select value={scope.scope_type} onChange={event=>setScope({...scope,scope_type:event.target.value,scope_id:""})}><option value="PROJECT">Project</option><option value="LAB">Lab</option></select></Field>
-     {scope.scope_type==="LAB"?<Field label="Lab ID" required><input value={scope.scope_id} onChange={event=>setScope({...scope,scope_id:event.target.value})} required/></Field>:null}
+     {scope.scope_type==="LAB"?<ResourceSelect label="Lab ID" required value={scope.scope_id} onChange={value=>setScope({...scope,scope_id:value})} items={(workspace?.labs||[]).filter(item=>item.status==="ACTIVE")} getValue={item=>item.lab_id} getLabel={item=>`${item.name} · ${item.provider_id||"lab"}`} placeholder="Select active Lab" allowManualFallback manualPlaceholder="Lab ID" ariaLabel="Lab ID"/>:null}
      <Field label="Description"><input value={profileForm.description} onChange={event=>setProfileForm({...profileForm,description:event.target.value})}/></Field>
      <div className="form-actions"><Button type="submit" loading={mutation.loading} disabled={!projectId||!profileForm.name.trim()||(scope.scope_type==="LAB"&&!scope.scope_id.trim())}>Create profile</Button></div>
     </form>:null}
@@ -1212,7 +1266,7 @@ export default function TopologyStudioPage({user}){
     {canManage?<form className="form-grid" onSubmit={importNativeProject}>
      <Field label="New topology profile name" required><input aria-label="Native topology profile name" value={nativeName} onChange={event=>setNativeName(event.target.value)} maxLength={120} required/></Field>
      <Field label="Import scope"><select aria-label="Native topology import scope" value={nativeScope} onChange={event=>setNativeScope(event.target.value)}><option value="PROJECT">Project</option><option value="LAB">Lab</option></select></Field>
-     {nativeScope==="LAB"?<Field label="Lab ID" required><input aria-label="Native topology Lab ID" value={nativeLabId} onChange={event=>setNativeLabId(event.target.value)} maxLength={128} required/></Field>:null}
+     {nativeScope==="LAB"?<ResourceSelect label="Lab ID" required value={nativeLabId} onChange={setNativeLabId} items={(workspace?.labs||[]).filter(item=>item.status==="ACTIVE")} getValue={item=>item.lab_id} getLabel={item=>`${item.name} · ${item.provider_id||"lab"}`} placeholder="Select active Lab" allowManualFallback manualPlaceholder="Lab ID" ariaLabel="Native topology Lab ID"/>:null}
      <Field label="Native project file" required><input aria-label="GNS3 CML EVE-NG or Packet Tracer project file" type="file" accept=".gns3,.yaml,.yml,.virl,.unl,.pkt,application/json,application/yaml,application/xml,text/xml,application/octet-stream" onChange={event=>setNativeFile(event.target.files?.[0]||null)} required/></Field>
      <div className="form-actions"><Button type="submit" loading={nativeBusy} disabled={!projectId||!nativeFile||!nativeName.trim()||(nativeScope==="LAB"&&!nativeLabId.trim())}>Import native project</Button></div>
     </form>:<p className="muted">Native project import requires topology.manage permission in the selected Project.</p>}
@@ -1325,7 +1379,7 @@ export default function TopologyStudioPage({user}){
      <div className={"topology-canvas-dropzone"+(paletteDropActive?" is-drop-active":"")} onDragOver={allowPaletteDrop}
       onDragLeave={event=>{if(event.currentTarget===event.target)setPaletteDropActive(false);}} onDrop={dropPaletteNode}>
       <svg ref={canvasRef} tabIndex="0" viewBox={viewport.x+" "+viewport.y+" "+viewport.width+" "+viewport.height} role="application" aria-label="Interactive topology canvas; vendor-aware native layout and placement edits are stored separately from canonical network intent." style={{display:"block",width:"100%",minWidth:0,height:"100%",touchAction:"none",cursor:stampItem?"crosshair":linkMode?"crosshair":panning?"grabbing":"grab"}}
-       onPointerDown={startCanvasPan} onPointerMove={onCanvasPointerMove} onPointerUp={finishCanvasInteraction} onPointerCancel={finishCanvasInteraction} onWheel={zoomCanvasAtPointer}>
+       onPointerDown={startCanvasPan} onPointerMove={onCanvasPointerMove} onPointerUp={finishCanvasInteraction} onPointerCancel={finishCanvasInteraction}>
        <defs><pattern id="topology-grid" width={presentationModel.grid.size||25} height={presentationModel.grid.size||25} patternUnits="userSpaceOnUse"><path d={"M "+(presentationModel.grid.size||25)+" 0 L 0 0 0 "+(presentationModel.grid.size||25)} fill="none" stroke="currentColor" strokeOpacity=".08" strokeWidth="1"/></pattern></defs>
        <rect data-canvas-background="true" x={viewport.x} y={viewport.y} width={viewport.width} height={viewport.height} fill={presentationModel.canvas.background||"var(--background)"}/>
        {presentationModel.grid.enabled?<rect x={viewport.x} y={viewport.y} width={viewport.width} height={viewport.height} fill="url(#topology-grid)" pointerEvents="none"/>:null}
@@ -1448,6 +1502,7 @@ export default function TopologyStudioPage({user}){
     setLinkEditForm={setLinkEditForm}
     nodes={nodes}
     links={links}
+    deviceRows={deviceRows}
     isNativePresentation={isNativePresentation}
     renderNodeById={renderNodeById}
     activePresentation={activePresentation}
