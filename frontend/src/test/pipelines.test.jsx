@@ -211,5 +211,12 @@ describe("Pipelines orchestration workspace",()=>{
   fireEvent.click(screen.getAllByRole("button",{name:"Zoom in graph"})[0]);
   expect(screen.getAllByText("115%").length).toBeGreaterThanOrEqual(1);
   fireEvent.click(screen.getAllByRole("button",{name:"100%"})[0]);
+
+  // Direct output port handle initiates edge linking from the node card
+  fireEvent.click(screen.getByRole("button",{name:"Remove edge"}));
+  expect(screen.queryByRole("button",{name:"provision to step_2 (SUCCESS)"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Connect from provision"}));
+  fireEvent.click(authorRegion.querySelectorAll(".pipeline-graph-node")[1]);
+  expect(await screen.findByRole("button",{name:"provision to step_2 (SUCCESS)"})).toBeTruthy();
  });
 });

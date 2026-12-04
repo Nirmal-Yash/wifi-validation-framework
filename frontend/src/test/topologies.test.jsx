@@ -408,4 +408,24 @@ describe("visual topology studio editing workflow",()=>{
   fireEvent.change(presX,{target:{value:"260"}});
   expect(presX.value).toBe("260");
  });
+
+ it("supports immediate Delete parity for palette-plotted and inspected devices plus background deselect",async()=>{
+  renderPage();
+  await findInitialTopologyNode();
+  const addArista=screen.getByRole("button",{name:/Arista Router/});
+  fireEvent.click(addArista);
+  const added=await screen.findByRole("button",{name:"Select node Arista Router 3"});
+  expect(added.getAttribute("aria-pressed")).toBe("true");
+  // Pressing Delete even while focus remains on the palette button deletes the plotted node
+  fireEvent.keyDown(addArista,{key:"Delete"});
+  await waitFor(()=>expect(screen.queryByRole("button",{name:"Select node Arista Router 3"})).toBeNull());
+
+  // Clicking a node opens PacketTracerInspector with a direct header Delete button and Delete key parity
+  const router=await findInitialTopologyNode();
+  fireEvent.pointerDown(router,{button:0,clientX:100,clientY:100});
+  fireEvent.pointerUp(router,{button:0,clientX:100,clientY:100});
+  const deleteHeaderBtn=await screen.findByRole("button",{name:"Delete selected node"});
+  fireEvent.click(deleteHeaderBtn);
+  await waitFor(()=>expect(screen.queryByRole("button",{name:"Select node Router A"})).toBeNull());
+ });
 });

@@ -5,7 +5,7 @@ import {cn} from "@/lib/utils";
  * Shadcn-compatible Skeleton placeholder primitive for buffering states.
  */
 export function Skeleton({className,...props}){
- return <div className={cn("nr-skeleton animate-pulse rounded-md bg-muted/80",className)} aria-hidden="true" {...props}/>;
+ return <div className={cn("nr-skeleton rounded-md bg-muted/85",className)} aria-hidden="true" {...props}/>;
 }
 
 export function StatGridSkeleton({count=4}){

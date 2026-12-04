@@ -9,7 +9,7 @@ import {useWorkspace} from "@/components/workspace-context";
 import {useAsyncLoader,useMutation} from "@/hooks";
 import {canPerform} from "@/permissions";
 import {downloadBlobFile} from "@/utils";
-import {isEditableOrModalTarget,nonSelectableChromeProps} from "@/lib/clipboard-guard";
+import {isEditableOrModalTarget,isEditableTarget,nonSelectableChromeProps} from "@/lib/clipboard-guard";
 import {autoLayoutTopology,copyTopologySelection,createTopologyHistory,moveTopologyNodes,pasteTopologySelection,removeTopologySelection} from "@/topology-editor";
 import {canvasPointToPresentation,createDefaultPresentation,fitPresentationViewport,movePresentationNodes,presentationLayerLocked,presentationLayerVisible,presentationLinkPath,presentationPortPoint,resolveTopologyPresentation,updatePresentationNodePosition,zoomPresentationViewport} from "@/topology-presentation";
 import {Button,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
@@ -24,9 +24,9 @@ export const DEFAULT_TOPOLOGY_VIEWPORT=Object.freeze({x:0,y:0,width:1000,height:
 const VIEWPORT_RATIO=0.62;
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 
-export function zoomTopologyViewport(viewport,factor,anchorX=0.5,anchorY=0.5){
+export function zoomTopologyViewport(viewport,factor,anchorX=0.5,anchorY=0.5,aspectRatio=VIEWPORT_RATIO){
  const width=clamp(viewport.width*factor,250,16000);
- const height=width*VIEWPORT_RATIO;
+ const height=width*(Number(aspectRatio)>0?Number(aspectRatio):VIEWPORT_RATIO);
  const worldX=viewport.x+viewport.width*clamp(anchorX,0,1);
  const worldY=viewport.y+viewport.height*clamp(anchorY,0,1);
  return {
@@ -36,14 +36,15 @@ export function zoomTopologyViewport(viewport,factor,anchorX=0.5,anchorY=0.5){
  };
 }
 
-export function fitTopologyViewport(nodes){
- if(!Array.isArray(nodes)||!nodes.length)return {...DEFAULT_TOPOLOGY_VIEWPORT};
+export function fitTopologyViewport(nodes,aspectRatio=VIEWPORT_RATIO){
+ const ratio=Number(aspectRatio)>0?Number(aspectRatio):VIEWPORT_RATIO;
+ if(!Array.isArray(nodes)||!nodes.length)return {x:0,y:0,width:DEFAULT_TOPOLOGY_VIEWPORT.width,height:DEFAULT_TOPOLOGY_VIEWPORT.width*ratio};
  const xs=nodes.map(node=>Number(node.x)||0);
  const ys=nodes.map(node=>Number(node.y)||0);
  const minX=Math.min(...xs),maxX=Math.max(...xs);
  const minY=Math.min(...ys),maxY=Math.max(...ys);
- const width=clamp(Math.max(420,maxX-minX+260,(maxY-minY+260)/VIEWPORT_RATIO),250,16000);
- const height=width*VIEWPORT_RATIO;
+ const width=clamp(Math.max(420,maxX-minX+260,(maxY-minY+260)/ratio),250,16000);
+ const height=width*ratio;
  const centerX=(minX+maxX)/2,centerY=(minY+maxY)/2;
  return {
   x:clamp(centerX-width/2,0,Math.max(0,10000-width)),
@@ -168,7 +169,7 @@ export default function TopologyStudioPage({user}){
  const [historyVersion,setHistoryVersion]=useState(0);
  const historyRef=useRef(null),loadedRevisionProfileRef=useRef("");
  if(!historyRef.current)historyRef.current=createTopologyHistory(definition);
- const definitionRef=useRef(definition),canvasRef=useRef(null),dragSessionRef=useRef(null),clipboardRef=useRef(null),zoomWheelRef=useRef(null);
+ const definitionRef=useRef(definition),canvasRef=useRef(null),dropzoneRef=useRef(null),containerAspectRef=useRef(VIEWPORT_RATIO),dragSessionRef=useRef(null),clipboardRef=useRef(null),zoomWheelRef=useRef(null);
  const [dragging,setDragging]=useState("");
  const [viewport,setViewport]=useState({...DEFAULT_TOPOLOGY_VIEWPORT});
  const [presentationDraft,setPresentationDraft]=useState(null);
@@ -688,7 +689,7 @@ export default function TopologyStudioPage({user}){
  function redoTopologyEdit(){const value=historyRef.current.redo();if(!value)return;definitionRef.current=value;setDefinition(value);setSelectedNodes(ids=>ids.filter(id=>value.nodes.some(node=>node.id===id)));setSelectedNode(id=>value.nodes.some(node=>node.id===id)?id:"");setSelectedLink(id=>value.links.some(link=>link.id===id)?id:"");setValidation(null);setHistoryVersion(v=>v+1);}
  function copyTopology(){const value=copyTopologySelection(definitionRef.current,selectedNodes,selectedLink);if(!value.nodes.length){clipboardRef.current=null;return;}clipboardRef.current=value;setNotice(value.nodes.length+" node(s) and "+value.links.length+" internal link(s) copied.");}
  function pasteTopology(){if(!canManage||!clipboardRef.current)return;try{const result=pasteTopologySelection(definitionRef.current,clipboardRef.current,{offset:40,idFactory:localId});setEditorDefinition(result.definition);setSelectedNodes(result.nodeIds);setSelectedNode(result.nodeIds[0]||"");setSelectedLink("");setNotice(result.nodeIds.length+" node(s) pasted with new logical IDs.");}catch(exc){setError(exc.message||"Clipboard content could not be pasted.");}}
- function deleteSelectedTopology(){if(!canManage||(!selectedNodes.length&&!selectedLink))return;setEditorDefinition(removeTopologySelection(definitionRef.current,selectedNodes,selectedLink));setSelectedNodes([]);setSelectedNode("");setSelectedLink("");setLinkEditForm(null);}
+ function deleteSelectedTopology(){if(!canManage||(!selectedNodes.length&&!selectedLink))return;setEditorDefinition(removeTopologySelection(definitionRef.current,selectedNodes,selectedLink));setSelectedNodes([]);setSelectedNode("");setSelectedLink("");setLinkEditForm(null);setPortSelection(null);setHoveredNodeId("");setInspectorOpen(false);}
  function selectCanvasLink(link){setSelectedLink(link.id);setSelectedNodes([]);setSelectedNode("");setLinkEditForm({...link,link_type:link.link_type||"ETHERNET"});setInspectorOpen(true);}
  function saveSelectedLink(event){event?.preventDefault?.();if(!canManage||!selectedLink||!linkEditForm)return;const next={...linkEditForm,source_adapter:Number(linkEditForm.source_adapter),source_port:Number(linkEditForm.source_port),target_adapter:Number(linkEditForm.target_adapter),target_port:Number(linkEditForm.target_port)};setEditorDefinition(value=>({...value,links:value.links.map(item=>item.id===selectedLink?next:item)}));setNotice("Link endpoint references updated. Validate before saving a revision.");appendSessionLog("INFO","Updated link "+selectedLink+" interface and network intent");}
  function startNodeDrag(event,nodeId){
@@ -739,6 +740,8 @@ export default function TopologyStudioPage({user}){
   pointerStartRef.current=null;
   if(startInfo&&!startInfo.hasModifier&&event&&Math.hypot(event.clientX-startInfo.clientX,event.clientY-startInfo.clientY)<=5){
    setSelectedNode(startInfo.nodeId);setSelectedNodes([startInfo.nodeId]);setSelectedLink("");setInspectorOpen(true);
+  }else if(!startInfo&&!marqueeBox&&panning&&event&&Math.hypot(event.clientX-panning.clientX,event.clientY-panning.clientY)<=5&&!(event.ctrlKey||event.metaKey||event.shiftKey)){
+   setSelectedNodes([]);setSelectedNode("");setSelectedLink("");setLinkEditForm(null);setHoveredNodeId("");setInspectorOpen(false);
   }
   dragSessionRef.current=null;setDragging("");setPanning(null);
  }
@@ -761,14 +764,21 @@ export default function TopologyStudioPage({user}){
  }
  useEffect(()=>{
   const handler=event=>{
-   if(activePopout||inspectorOpen||isEditableOrModalTarget(event.target))return;
+   if(activePopout)return;
    const mod=event.ctrlKey||event.metaKey,key=String(event.key||"").toLowerCase();
+   if(inspectorOpen){
+    if((key==="delete"||key==="backspace")&&!isEditableTarget(event.target)&&canManage&&(selectedNodes.length||selectedLink)){
+     event.preventDefault();deleteSelectedTopology();
+    }
+    return;
+   }
+   if(isEditableOrModalTarget(event.target))return;
    if(mod&&key==="z"){event.preventDefault();event.shiftKey?redoTopologyEdit():undoTopologyEdit();return;}
    if(mod&&key==="y"){event.preventDefault();redoTopologyEdit();return;}
    if(mod&&key==="a"){event.preventDefault();selectAllNodes();return;}
    if(mod&&key==="c"){event.preventDefault();copyTopology();return;}
    if(mod&&key==="v"){event.preventDefault();pasteTopology();return;}
-   if(key==="delete"||key==="backspace"){if(canManage&&(selectedNodes.length||selectedLink)){event.preventDefault();deleteSelectedTopology();setInspectorOpen(false);}return;}
+   if(key==="delete"||key==="backspace"){if(canManage&&(selectedNodes.length||selectedLink)){event.preventDefault();deleteSelectedTopology();}return;}
    if(key==="+"||key==="="){event.preventDefault();zoomCanvas(0.8);return;}
    if(key==="-"){event.preventDefault();zoomCanvas(1.25);return;}
    if(key==="0"||key==="f"){if(!mod){event.preventDefault();fitCanvas();}return;}
@@ -793,7 +803,7 @@ export default function TopologyStudioPage({user}){
    }
   };
   window.addEventListener("keydown",handler);return()=>window.removeEventListener("keydown",handler);
- },[nodes,selectedNodes,selectedLink,selectedNode,historyVersion,stampItem,portSelection,linkMode,marqueeMode,marqueeBox,snapToGrid,isNativePresentation,presentationDraft,activePresentation,activePopout,inspectorOpen]);
+ },[nodes,selectedNodes,selectedLink,selectedNode,canManage,historyVersion,stampItem,portSelection,linkMode,marqueeMode,marqueeBox,snapToGrid,isNativePresentation,presentationDraft,activePresentation,activePopout,inspectorOpen]);
 
  const hasUnsavedEdits=()=>{
   if(presentationDirty)return true;
@@ -840,9 +850,10 @@ export default function TopologyStudioPage({user}){
   if(!canManage||!profileId)return;
   const sample=makeDemoTopologyDefinition();
   setEditorDefinition(sample);
+  setSelectedNodes([]);setSelectedNode("");setSelectedLink("");setLinkEditForm(null);setPortSelection(null);setInspectorOpen(false);
   const presentation=createDefaultPresentation(sample);
   setPresentationDraft(presentation);setPresentationDirty(false);
-  setViewport(fitPresentationViewport(resolveTopologyPresentation(sample,presentation).nodes));
+  setViewport(applyContainerAspect(fitPresentationViewport(resolveTopologyPresentation(sample,presentation).nodes)));
   setNotice("Loaded a 5-node / 4-link sample into the local draft. It is not saved, provider-mapped or deployed; validate and save a revision when ready.");
   appendSessionLog("INFO","Loaded the local five-node demonstration topology");
  }
@@ -903,7 +914,7 @@ export default function TopologyStudioPage({user}){
   const next=removeTopologySelection(definitionRef.current,[id],"");
   setEditorDefinition(next);
   setSelectedNodes(value=>value.filter(item=>item!==id));
-  if(selectedNode===id)setSelectedNode("");
+  if(selectedNode===id){setSelectedNode("");setInspectorOpen(false);}
   if(selectedLink&&!next.links.some(item=>item.id===selectedLink)){setSelectedLink("");setLinkEditForm(null);}
  }
  function updateNode(id,patch){
@@ -983,8 +994,17 @@ export default function TopologyStudioPage({user}){
    };
   });
  }
+ function applyContainerAspect(vp){
+  const ratio=containerAspectRef.current||VIEWPORT_RATIO;
+  const nextHeight=vp.width*ratio;
+  if(Math.abs(vp.height-nextHeight)<0.5)return vp;
+  const centerY=vp.y+vp.height/2;
+  const nextY=isNativePresentation?centerY-nextHeight/2:clamp(centerY-nextHeight/2,0,Math.max(0,10000-nextHeight));
+  return {...vp,y:nextY,height:nextHeight};
+ }
  function zoomCanvas(factor,anchorX=0.5,anchorY=0.5){
-  setViewport(value=>isNativePresentation?zoomPresentationViewport(value,factor,anchorX,anchorY):zoomTopologyViewport(value,factor,anchorX,anchorY));
+  const ratio=containerAspectRef.current||VIEWPORT_RATIO;
+  setViewport(value=>applyContainerAspect(isNativePresentation?zoomPresentationViewport(value,factor,anchorX,anchorY):zoomTopologyViewport(value,factor,anchorX,anchorY,ratio)));
   if(isNativePresentation)setPresentationDirty(true);
  }
  function zoomCanvasAtPointer(event){
@@ -1002,8 +1022,35 @@ export default function TopologyStudioPage({user}){
   svg.addEventListener("wheel",handler,{passive:false});
   return ()=>svg.removeEventListener("wheel",handler);
  },[profileId]);
+ useEffect(()=>{
+  const el=dropzoneRef.current;
+  if(!el)return undefined;
+  const syncAspect=()=>{
+   const rect=el.getBoundingClientRect();
+   if(rect.width>40&&rect.height>40){
+    const ratio=rect.height/rect.width;
+    containerAspectRef.current=ratio;
+    setViewport(current=>{
+     const nextHeight=current.width*ratio;
+     if(Math.abs(current.height-nextHeight)<0.5)return current;
+     const centerY=current.y+current.height/2;
+     const nextY=isNativePresentation?centerY-nextHeight/2:clamp(centerY-nextHeight/2,0,Math.max(0,10000-nextHeight));
+     return {...current,y:nextY,height:nextHeight};
+    });
+   }
+  };
+  syncAspect();
+  if(typeof ResizeObserver==="function"){
+   const observer=new ResizeObserver(()=>syncAspect());
+   observer.observe(el);
+   return ()=>observer.disconnect();
+  }
+  window.addEventListener("resize",syncAspect);
+  return ()=>window.removeEventListener("resize",syncAspect);
+ },[profileId,paletteOpen,isNativePresentation]);
  function fitCanvas(){
-  setViewport(isNativePresentation?fitPresentationViewport(renderNodes):fitTopologyViewport(nodes));
+  const ratio=containerAspectRef.current||VIEWPORT_RATIO;
+  setViewport(applyContainerAspect(isNativePresentation?fitPresentationViewport(renderNodes):fitTopologyViewport(nodes,ratio)));
   if(isNativePresentation)setPresentationDirty(true);
  }
  function onCanvasPointerMove(event){
@@ -1363,13 +1410,13 @@ export default function TopologyStudioPage({user}){
        <StatusBadge value={!activeLabId?"NOT CONFIGURED":providerBinding.error||(providerBinding.loading&&!providerBinding.data)?"UNKNOWN":binding?"CONFIGURED":"NOT CONFIGURED"}/>
       </div>
      </div>
-     <div className={"topology-canvas-dropzone"+(paletteDropActive?" is-drop-active":"")} onDragOver={allowPaletteDrop}
+     <div ref={dropzoneRef} className={"topology-canvas-dropzone"+(paletteDropActive?" is-drop-active":"")} onDragOver={allowPaletteDrop}
       onDragLeave={event=>{if(event.currentTarget===event.target)setPaletteDropActive(false);}} onDrop={dropPaletteNode}>
-      <svg ref={canvasRef} tabIndex="0" viewBox={viewport.x+" "+viewport.y+" "+viewport.width+" "+viewport.height} role="application" aria-label="Interactive topology canvas; vendor-aware native layout and placement edits are stored separately from canonical network intent." style={{display:"block",width:"100%",minWidth:0,height:"100%",touchAction:"none",cursor:stampItem?"crosshair":linkMode?"crosshair":panning?"grabbing":"grab"}}
+      <svg ref={canvasRef} tabIndex="0" viewBox={viewport.x+" "+viewport.y+" "+viewport.width+" "+viewport.height} preserveAspectRatio="xMidYMid meet" role="application" aria-label="Interactive topology canvas; vendor-aware native layout and placement edits are stored separately from canonical network intent." style={{display:"block",width:"100%",minWidth:0,height:"100%",touchAction:"none",cursor:stampItem?"crosshair":linkMode?"crosshair":panning?"grabbing":"grab"}}
        onPointerDown={startCanvasPan} onPointerMove={onCanvasPointerMove} onPointerUp={finishCanvasInteraction} onPointerCancel={finishCanvasInteraction}>
        <defs><pattern id="topology-grid" width={presentationModel.grid.size||25} height={presentationModel.grid.size||25} patternUnits="userSpaceOnUse"><path d={"M "+(presentationModel.grid.size||25)+" 0 L 0 0 0 "+(presentationModel.grid.size||25)} fill="none" stroke="currentColor" strokeOpacity=".08" strokeWidth="1"/></pattern></defs>
-       <rect data-canvas-background="true" x={viewport.x} y={viewport.y} width={viewport.width} height={viewport.height} fill={presentationModel.canvas.background||"var(--background)"}/>
-       {presentationModel.grid.enabled?<rect x={viewport.x} y={viewport.y} width={viewport.width} height={viewport.height} fill="url(#topology-grid)" pointerEvents="none"/>:null}
+       <rect data-canvas-background="true" x={viewport.x-viewport.width} y={viewport.y-viewport.height} width={viewport.width*3} height={viewport.height*3} fill={presentationModel.canvas.background||"var(--background)"}/>
+       {presentationModel.grid.enabled?<rect x={viewport.x-viewport.width} y={viewport.y-viewport.height} width={viewport.width*3} height={viewport.height*3} fill="url(#topology-grid)" pointerEvents="none"/>:null}
        {[...presentationModel.drawings].sort((a,b)=>(a.z_index||0)-(b.z_index||0)).filter(item=>presentationLayerVisible(item,presentationModel.layers)).map(item=>{
         const style=item.style||{},stroke=style.stroke||"var(--primary)",fill=style.fill||"none",strokeWidth=style.stroke_width||2,opacity=style.opacity??1;
         if(item.kind==="RECTANGLE")return <rect key={item.id} x={item.canvasX} y={item.canvasY} width={item.width||0} height={item.height||0} rx="2" stroke={stroke} fill={fill} strokeWidth={strokeWidth} opacity={opacity} pointerEvents="none"/>;
@@ -1424,7 +1471,7 @@ export default function TopologyStudioPage({user}){
          onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();setSelectedNodes(current=>current.includes(node.id)?current:[node.id]);setSelectedNode(node.id);setSelectedLink("");setInspectorOpen(true);}}}
          style={{cursor:locked?"not-allowed":linkMode?"crosshair":"grab",outline:"none"}} opacity={matches?1:0.22}>
          {isSelected||isHovered||(nodeSearch.trim()&&matches)?<circle cx="0" cy="-6" r="27" fill={isSelected?"color-mix(in srgb,var(--primary) 16%,transparent)":"color-mix(in srgb,var(--ring) 10%,transparent)"} stroke={nodeSearch.trim()&&matches?"var(--warning)":isSelected?"var(--primary)":"var(--ring)"} strokeWidth={isSelected?2.2:1.5} strokeDasharray={isSelected?undefined:"4 3"}/>:null}
-         <DeviceNodeGlyph nodeType={node.node_type} vendor={node.vendor} operatingSystem={node.operating_system} image={node.image} name={node.name} x={0} y={-6} scale={1.18} selected={selectedNode===node.id}/>
+         <DeviceNodeGlyph nodeType={node.node_type} vendor={node.vendor} operatingSystem={node.operating_system} image={node.image} name={node.name} x={0} y={-6} scale={1.18} selected={isSelected}/>
          <rect x={-labelWidth/2} y="18" width={labelWidth} height="20" rx="6" fill={isSelected?"var(--primary)":"var(--card)"} fillOpacity={isSelected?0.96:0.94} stroke={isSelected?"var(--primary)":"var(--border)"} strokeWidth="1"/>
          <text x="0" y="31.5" textAnchor="middle" fill={isSelected?"#ffffff":"var(--foreground)"} fontSize="11.5" fontWeight="680">{labelText}</text>
          {showLiveObservations&&liveObservedNodeStates?.[node.id]?<g className="topology-live-badge" transform="translate(20 -22)" pointerEvents="none"><circle r="5" fill={String(liveObservedNodeStates[node.id]?.status||liveObservedNodeStates[node.id]||"").toUpperCase()==="STARTED"?"#16a34a":"#d97706"} stroke="var(--background)" strokeWidth="1.5"/></g>:null}

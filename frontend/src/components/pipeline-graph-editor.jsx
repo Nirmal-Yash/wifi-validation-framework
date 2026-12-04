@@ -174,7 +174,7 @@ export default function PipelineGraphEditor({value,onChange,readOnly=false,execu
   setZoom(ZOOM_STEPS[next]);
  }
  function fitGraph(){
-  const scale=Math.min(1,Math.max(0.55,Math.min(760/Math.max(1,graph.width),360/Math.max(1,graph.height))));
+  const scale=Math.min(1,Math.max(0.55,Math.min(820/Math.max(1,graph.width),420/Math.max(1,graph.height))));
   setZoom(Number(scale.toFixed(2)));
  }
  function handleViewportKeyDown(event){
@@ -240,18 +240,37 @@ export default function PipelineGraphEditor({value,onChange,readOnly=false,execu
    <div className="pipeline-graph-stage" style={{width:Math.round(graph.width*zoom),height:Math.round(graph.height*zoom)}}>
     <div className="pipeline-graph-canvas" style={{width:graph.width,height:graph.height,transform:`scale(${zoom})`}}>
      <svg className="pipeline-graph-edges" width={graph.width} height={graph.height} aria-hidden="true">
-      <defs><marker id="pipeline-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="currentColor"/></marker></defs>
+      <defs>
+       <marker id="pipeline-arrow-success" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,1 L8,4.5 L0,8 z" fill="var(--nr-positive,#059669)"/></marker>
+       <marker id="pipeline-arrow-failure" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,1 L8,4.5 L0,8 z" fill="var(--nr-negative,#dc2626)"/></marker>
+       <marker id="pipeline-arrow-completed" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,1 L8,4.5 L0,8 z" fill="var(--nr-accent)"/></marker>
+       <marker id="pipeline-arrow-default" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,1 L8,4.5 L0,8 z" fill="currentColor"/></marker>
+      </defs>
       {graph.edges.map(edge=>{
        const from=graph.positions[edge.from],to=graph.positions[edge.to];
-       const x1=from.x+from.width,y1=from.y+from.height/2,x2=to.x,y2=to.y+to.height/2;
-       const middle=(x1+x2)/2;
+       const outSpread=(edge.outIndex-(edge.outCount-1)/2)*16;
+       const inSpread=(edge.inIndex-(edge.inCount-1)/2)*16;
+       const x1=from.x+from.width,y1=from.y+from.height/2+outSpread;
+       const x2=to.x-6,y2=to.y+to.height/2+inSpread;
+       const dx=Math.max(48,Math.abs(x2-x1)*0.48);
+       const d="M "+x1+" "+y1+" C "+(x1+dx)+" "+y1+", "+(x2-dx)+" "+y2+", "+x2+" "+y2;
+       const outcomeLower=String(edge.outcome||"completed").toLowerCase();
        const isSelectedEdge=activeEdge?.from===edge.from&&activeEdge?.to===edge.to;
-       return <path key={edge.from+"-"+edge.to} d={"M "+x1+" "+y1+" C "+middle+" "+y1+", "+middle+" "+y2+", "+x2+" "+y2} className={"pipeline-edge-path is-"+edge.outcome.toLowerCase()+(isSelectedEdge?" is-selected":"")} markerEnd="url(#pipeline-arrow)"/>;
+       return <g key={edge.from+"-"+edge.to}>
+        <path d={d} className="pipeline-edge-hit" onClick={()=>{setSelectedEdge({from:edge.from,to:edge.to});selectNode(edge.to);}}/>
+        <path d={d} className={"pipeline-edge-path is-"+outcomeLower+(isSelectedEdge?" is-selected":"")} markerEnd={`url(#pipeline-arrow-${["success","failure","completed"].includes(outcomeLower)?outcomeLower:"default"})`}/>
+       </g>;
       })}
      </svg>
      {graph.edges.map(edge=>{
       const from=graph.positions[edge.from],to=graph.positions[edge.to];
-      const x=(from.x+from.width+to.x)/2,y=(from.y+from.height/2+to.y+to.height/2)/2;
+      const outSpread=(edge.outIndex-(edge.outCount-1)/2)*16;
+      const inSpread=(edge.inIndex-(edge.inCount-1)/2)*16;
+      const x1=from.x+from.width,y1=from.y+from.height/2+outSpread;
+      const x2=to.x-6,y2=to.y+to.height/2+inSpread;
+      const dx=Math.max(48,Math.abs(x2-x1)*0.48);
+      const x=0.125*x1+0.375*(x1+dx)+0.375*(x2-dx)+0.125*x2;
+      const y=0.5*(y1+y2);
       const isSelectedEdge=activeEdge?.from===edge.from&&activeEdge?.to===edge.to;
       return <button key={"chip-"+edge.from+"-"+edge.to} type="button" className={"pipeline-edge-chip is-"+edge.outcome.toLowerCase()+(isSelectedEdge?" is-selected":"")} style={{left:x,top:y}} onClick={()=>{setSelectedEdge({from:edge.from,to:edge.to});selectNode(edge.to);}} aria-label={`${edge.from} to ${edge.to} (${edge.outcome})`} aria-pressed={isSelectedEdge}>{edge.outcome}</button>;
      })}
@@ -260,19 +279,23 @@ export default function PipelineGraphEditor({value,onChange,readOnly=false,execu
       const execStep=execByKey.get(step.key);
       const isConnectSource=connectMode&&connectSource===step.key;
       const isSelected=selected?.key===step.key;
-      return <button key={step.key} type="button" className={"pipeline-graph-node"+(isSelected?" is-selected":"")+(isConnectSource?" is-connect-source":"")+statusClassName(execStep?.status)} style={{left:pos.x,top:pos.y,width:pos.width,height:pos.height}} onClick={()=>handleNodeClick(step.key)} aria-pressed={isSelected}>
-       <span className="pipeline-node-header">
-        <span className="pipeline-node-type">{step.type.replaceAll("_"," ")}</span>
-        {execStep?<StatusBadge value={execStep.status}/>:null}
-       </span>
-       <strong>{step.name||step.key}</strong>
-       <span className="pipeline-node-key">{step.key}</span>
-       <span className="pipeline-node-dependencies">
-        {execStep
-         ? `attempts ${execStep.attempt_count}/${execStep.max_attempts}`
-         : (step.depends_on||[]).length?((step.depends_on||[]).length+" prerequisite(s)"):"Start node"}
-       </span>
-      </button>;
+      return <div key={step.key} className="pipeline-node-slot" style={{left:pos.x,top:pos.y,width:pos.width,height:pos.height}}>
+       <span className={"pipeline-port pipeline-port--in"+((step.depends_on||[]).length?" is-connected":"")} aria-hidden="true"/>
+       <button type="button" className={"pipeline-graph-node"+(isSelected?" is-selected":"")+(isConnectSource?" is-connect-source":"")+statusClassName(execStep?.status)} onClick={()=>handleNodeClick(step.key)} aria-pressed={isSelected}>
+        <span className="pipeline-node-header">
+         <span className="pipeline-node-type">{step.type.replaceAll("_"," ")}</span>
+         {execStep?<StatusBadge value={execStep.status}/>:null}
+        </span>
+        <strong>{step.name||step.key}</strong>
+        <span className="pipeline-node-key">{step.key}</span>
+        <span className="pipeline-node-dependencies">
+         {execStep
+          ? `attempts ${execStep.attempt_count}/${execStep.max_attempts}`
+          : (step.depends_on||[]).length?((step.depends_on||[]).length+" prerequisite(s)"):"Start node"}
+        </span>
+       </button>
+       {!readOnly?<button type="button" className={"pipeline-port pipeline-port--out"+(isConnectSource?" is-armed":"")} aria-label={`Connect from ${step.key}`} title={`Link edge from ${step.key}`} onClick={event=>{event.stopPropagation();setGraphError("");setConnectMode(true);setConnectSource(step.key);selectNode(step.key);}}>+</button>:null}
+      </div>;
      })}
     </div>
    </div>

@@ -26,13 +26,19 @@ export const nonSelectableChromeProps={
  onCut:event=>{event.preventDefault();},
 };
 
-export function isEditableOrModalTarget(target){
- if(typeof document!=="undefined"&&document.querySelector?.('[role="dialog"],[role="alertdialog"]'))return true;
+export function isEditableTarget(target){
  if(!target)return false;
  const tag=String(target.tagName||"").toLowerCase();
- if(["input","textarea","select","option","button"].includes(tag)||target.isContentEditable)return true;
+ if(["input","textarea","select","option"].includes(tag)||target.isContentEditable)return true;
  if(typeof target.closest==="function"){
-  if(target.closest('[role="dialog"],[role="menu"],[data-radix-popper-content-wrapper]'))return true;
+  if(target.closest('[role="menu"],[data-radix-popper-content-wrapper]'))return true;
  }
+ return false;
+}
+
+export function isEditableOrModalTarget(target){
+ if(typeof document!=="undefined"&&document.querySelector?.('[role="dialog"],[role="alertdialog"]'))return true;
+ if(isEditableTarget(target))return true;
+ if(typeof target?.closest==="function"&&target.closest('[role="dialog"]'))return true;
  return false;
 }

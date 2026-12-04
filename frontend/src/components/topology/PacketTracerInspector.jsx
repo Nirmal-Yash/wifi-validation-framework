@@ -113,6 +113,7 @@ export default function PacketTracerInspector({
         {[selectedNodeRecord.vendor,selectedNodeRecord.operating_system,selectedNodeRecord.image].filter(Boolean).join(" · ")||"Logical device"} · ID <code>{selectedNodeRecord.id}</code>
        </SheetDescription>
       </div>
+      {canManage?<Button type="button" size="sm" variant="destructive" aria-label="Delete selected node" onClick={()=>{removeNode(selectedNode);onOpenChange(false);}}><Trash2 size={14}/>Delete</Button>:null}
      </div>
     </SheetHeader>
 
@@ -280,12 +281,17 @@ export default function PacketTracerInspector({
     </Tabs>
    </>:selectedLinkRecord&&linkEditForm?<>
     <SheetHeader>
-     <div className="flex flex-wrap items-center gap-2">
-      <Network size={18}/>
-      <SheetTitle>Link Inspector</SheetTitle>
-      <StatusBadge value={selectedLinkMappingStatus}/>
+     <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0 flex-1">
+       <div className="flex flex-wrap items-center gap-2">
+        <Network size={18}/>
+        <SheetTitle>Link Inspector</SheetTitle>
+        <StatusBadge value={selectedLinkMappingStatus}/>
+       </div>
+       <SheetDescription>Link ID <code>{selectedLinkRecord.id}</code> · Provider ID <code>{selectedLinkProviderId}</code></SheetDescription>
+      </div>
+      {canManage?<Button type="button" size="sm" variant="destructive" aria-label="Delete selected link" onClick={()=>{removeLink(selectedLink);onOpenChange(false);}}><Trash2 size={14}/>Delete</Button>:null}
      </div>
-     <SheetDescription>Link ID <code>{selectedLinkRecord.id}</code> · Provider ID <code>{selectedLinkProviderId}</code></SheetDescription>
     </SheetHeader>
     <div className="pt-inspector-shell mt-3">
      <div className="topology-inspector-grid">

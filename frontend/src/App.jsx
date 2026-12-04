@@ -82,7 +82,7 @@ export default function App(){
   setSetupRequired(false);
   await login(username,password);
  };
- if(route.name==="account-access")return <Suspense fallback={<LoadingState label="Loading module…"/>}><AccountAccessPage mode={route.mode}/></Suspense>;
+ if(route.name==="account-access")return <Suspense fallback={<div className="boot-screen"><LoadingState variant="detail" label="Loading account setup…"/></div>}><AccountAccessPage mode={route.mode}/></Suspense>;
  if(status==="checking")return <div className="boot-screen"><LoadingState variant="inline" label="Restoring secure Runner session…"/></div>;
  if(status==="anonymous"||status==="authenticating"){
   const unavailable=sessionNotice?.includes("API is unavailable");
@@ -119,5 +119,5 @@ export default function App(){
   case"docs":page=<DocsPage user={user}/>;break;
   default:page=<NotFound/>;break;
  }
- return <AppShell user={user} routeName={route.name} onLogout={logout}><Suspense fallback={<LoadingState label="Loading module…"/>}>{page}</Suspense></AppShell>;
+ return <AppShell user={user} routeName={route.name} onLogout={logout}><Suspense fallback={<LoadingState variant="detail" label="Loading workspace module…"/>}>{page}</Suspense></AppShell>;
 }

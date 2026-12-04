@@ -90,7 +90,7 @@ export default function DashboardPage({user}){
     <div className="nr-ops-domain-nav" role="tablist" aria-label="Operational domains">
      {[["all","All domains",Layers],["scope","Scope & Health",ShieldCheck],["inventory","Inventory & Pipelines",Database],["evidence","Evidence & Actions",FileText]].map(([id,label,Icon])=><button key={id} type="button" role="tab" aria-selected={opsDomain===id} className={"nr-ops-domain-btn"+(opsDomain===id?" is-active":"")} onClick={()=>setOpsDomain(id)}><Icon size={14} aria-hidden="true"/><span>{label}</span></button>)}
     </div>
-    <div className="operations-detail-grid">
+    <div className="operations-detail-grid" key={opsDomain}>
      {(opsDomain==="all"||opsDomain==="scope")?<><div className="operations-detail-panel">
       <h3>Project and Lab scope</h3>
       <div className="operations-detail-row"><span><strong>{operations.data.scope?.project?.name||"Selected Project"}</strong><small>{operations.data.scope?.project?.project_id||projectId}</small></span><StatusBadge value={operations.data.scope?.project?.status}/></div>

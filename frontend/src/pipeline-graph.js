@@ -127,6 +127,7 @@ export function validatePipelineGraph(inputSteps) {
 export function layoutPipelineGraph(inputSteps) {
   const steps = normalizePipelineSteps(inputSteps);
   const byKey = new Map(steps.map(step => [step.key, step]));
+  const stepIndex = new Map(steps.map((step, index) => [step.key, index]));
   const layers = new Map();
   const visiting = new Set();
 
@@ -150,24 +151,82 @@ export function layoutPipelineGraph(inputSteps) {
     rowsByLayer.get(layer).push(step);
   });
 
-  const positions = {};
+  const NODE_WIDTH = 228;
+  const NODE_HEIGHT = 104;
+  const COL_STRIDE = 340;
+  const ROW_STRIDE = 148;
+  const PAD_X = 44;
+  const PAD_Y = 42;
+
   const orderedLayers = [...rowsByLayer.keys()].sort((a, b) => a - b);
+  const rowIndexByKey = new Map();
   orderedLayers.forEach(layer => {
-    rowsByLayer.get(layer).forEach((step, row) => {
-      positions[step.key] = { x: 36 + layer * 270, y: 38 + row * 142, width: 228, height: 104 };
-    });
+    const layerSteps = rowsByLayer.get(layer);
+    if (layer > 0) {
+      layerSteps.sort((a, b) => {
+        const parentsA = (a.depends_on || []).map(dep => rowIndexByKey.get(dep.step_key)).filter(Number.isFinite);
+        const parentsB = (b.depends_on || []).map(dep => rowIndexByKey.get(dep.step_key)).filter(Number.isFinite);
+        const avgA = parentsA.length ? parentsA.reduce((sum, val) => sum + val, 0) / parentsA.length : (stepIndex.get(a.key) || 0);
+        const avgB = parentsB.length ? parentsB.reduce((sum, val) => sum + val, 0) / parentsB.length : (stepIndex.get(b.key) || 0);
+        return avgA - avgB || (stepIndex.get(a.key) || 0) - (stepIndex.get(b.key) || 0);
+      });
+    }
+    layerSteps.forEach((step, row) => rowIndexByKey.set(step.key, row));
   });
+
   const maxLayer = Math.max(0, ...orderedLayers);
   const maxRows = Math.max(1, ...[...rowsByLayer.values()].map(rows => rows.length));
+  const positions = {};
+  orderedLayers.forEach(layer => {
+    const layerSteps = rowsByLayer.get(layer);
+    const verticalOffset = ((maxRows - layerSteps.length) * ROW_STRIDE) / 2;
+    layerSteps.forEach((step, row) => {
+      positions[step.key] = {
+        x: PAD_X + layer * COL_STRIDE,
+        y: Math.round(PAD_Y + verticalOffset + row * ROW_STRIDE),
+        width: NODE_WIDTH,
+        height: NODE_HEIGHT,
+      };
+    });
+  });
+
+  const rawEdges = steps.flatMap(step => (step.depends_on || []).map(dependency => ({
+    from: dependency.step_key,
+    to: step.key,
+    outcome: dependency.outcome,
+  })).filter(edge => positions[edge.from] && positions[edge.to]));
+
+  const outGroups = new Map();
+  const inGroups = new Map();
+  for (const edge of rawEdges) {
+    if (!outGroups.has(edge.from)) outGroups.set(edge.from, []);
+    outGroups.get(edge.from).push(edge);
+    if (!inGroups.has(edge.to)) inGroups.set(edge.to, []);
+    inGroups.get(edge.to).push(edge);
+  }
+  for (const group of outGroups.values()) {
+    group.sort((a, b) => positions[a.to].y - positions[b.to].y || a.to.localeCompare(b.to));
+  }
+  for (const group of inGroups.values()) {
+    group.sort((a, b) => positions[a.from].y - positions[b.from].y || a.from.localeCompare(b.from));
+  }
+  const edges = rawEdges.map(edge => {
+    const outList = outGroups.get(edge.from) || [edge];
+    const inList = inGroups.get(edge.to) || [edge];
+    return {
+      ...edge,
+      outIndex: Math.max(0, outList.indexOf(edge)),
+      outCount: outList.length,
+      inIndex: Math.max(0, inList.indexOf(edge)),
+      inCount: inList.length,
+    };
+  });
+
   return {
     steps,
     positions,
-    width: 36 + (maxLayer + 1) * 270,
-    height: 38 + maxRows * 142,
-    edges: steps.flatMap(step => (step.depends_on || []).map(dependency => ({
-      from: dependency.step_key,
-      to: step.key,
-      outcome: dependency.outcome,
-    })).filter(edge => positions[edge.from] && positions[edge.to])),
+    width: PAD_X * 2 + maxLayer * COL_STRIDE + NODE_WIDTH,
+    height: PAD_Y * 2 + (maxRows - 1) * ROW_STRIDE + NODE_HEIGHT,
+    edges,
   };
 }

@@ -32,7 +32,7 @@
   padding: 8px 12px 10px;
 }
 .content-body--dashboard {
-  padding: 14px var(--nr-page-gutter) 14px;
+  padding: 18px var(--nr-page-gutter) 18px;
 }
 .sidebar-group {
   margin-block: 5px 14px;
@@ -88,11 +88,22 @@
   font-size: 13.5px;
 }
 .page-content {
-  animation: nr-page-in .22s ease-out both;
+  animation: nr-page-in .24s cubic-bezier(.22,1,.36,1) both;
 }
 @keyframes nr-page-in {
-  from { opacity: .72; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+[role="tabpanel"][data-state="active"],
+.operations-detail-grid,
+.dashboard-page > .stat-grid,
+.dashboard-page > .dashboard-grid,
+.dashboard-page > .panel {
+  animation: nr-panel-in .22s cubic-bezier(.22,1,.36,1) both;
+}
+@keyframes nr-panel-in {
+  from { opacity: 0; transform: translate3d(0, 5px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 .app-footer {
   padding-inline: var(--nr-page-gutter);
@@ -756,13 +767,28 @@ svg[role="application"] g[role="button"]:focus-visible line {
 .topology-page--onboarding > .panel:not(.topology-scope-panel):not(.topology-native-import-panel):not(.topology-onboarding-panel) { order:10; }
 
 /* ---- Shadcn Sheet slide animations ---- */
-@keyframes nr-sheet-in-right { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: translateX(0); } }
-@keyframes nr-sheet-in-left { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: translateX(0); } }
-@keyframes nr-sheet-in-bottom { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
-.nr-sheet-overlay { animation: overlay-in .18s ease both; }
-.nr-sheet-right { animation: nr-sheet-in-right .22s cubic-bezier(.16,1,.3,1) both; }
-.nr-sheet-left { animation: nr-sheet-in-left .22s cubic-bezier(.16,1,.3,1) both; }
-.nr-sheet-bottom { animation: nr-sheet-in-bottom .22s cubic-bezier(.16,1,.3,1) both; }
+@keyframes nr-sheet-in-right {
+ from { opacity: .45; transform: translate3d(100%, 0, 0); }
+ to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes nr-sheet-in-left {
+ from { opacity: .45; transform: translate3d(-100%, 0, 0); }
+ to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes nr-sheet-in-bottom {
+ from { opacity: .45; transform: translate3d(0, 100%, 0); }
+ to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.nr-sheet-overlay {
+ animation: overlay-in .24s cubic-bezier(.22,1,.36,1) both;
+ will-change: opacity;
+}
+.nr-sheet-content {
+ will-change: transform, opacity;
+}
+.nr-sheet-right { animation: nr-sheet-in-right .32s cubic-bezier(.22,1,.36,1) both; }
+.nr-sheet-left { animation: nr-sheet-in-left .32s cubic-bezier(.22,1,.36,1) both; }
+.nr-sheet-bottom { animation: nr-sheet-in-bottom .3s cubic-bezier(.22,1,.36,1) both; }
 
 /* ---- Hierarchical OperationModeBar & Step Flow ---- */
 .nr-mode-shell {
@@ -876,8 +902,9 @@ svg[role="application"] g[role="button"]:focus-visible line {
  display:flex;
  flex-direction:column;
  gap:8px;
- min-height:calc(100vh - 96px);
- min-height:calc(100dvh - 96px);
+ height:calc(100vh - 96px);
+ height:calc(100dvh - 96px);
+ min-height:580px;
 }
 .topology-studio-topbar {
  display:flex;
@@ -885,6 +912,7 @@ svg[role="application"] g[role="button"]:focus-visible line {
  justify-content:space-between;
  gap:8px;
  flex-wrap:wrap;
+ flex-shrink:0;
  padding:6px 10px;
  border:1px solid var(--border);
  border-radius:11px;
@@ -936,10 +964,10 @@ svg[role="application"] g[role="button"]:focus-visible line {
  display:grid;
  grid-template-columns:236px minmax(0,1fr);
  flex:1 1 auto;
- min-height:540px;
- height:calc(100vh - 166px);
- height:calc(100dvh - 166px);
+ min-height:0;
+ height:auto;
  gap:8px;
+ transition:grid-template-columns .2s cubic-bezier(.22,1,.36,1);
 }
 .topology-studio-workspace.is-palette-collapsed {
  grid-template-columns:44px minmax(0,1fr);
@@ -1050,7 +1078,10 @@ svg[role="application"] g[role="button"]:focus-visible line {
  overflow:hidden;
 }
 .topology-canvas-stage .topology-canvas-dropzone {
+ display:flex;
  flex:1 1 auto;
+ width:100%;
+ height:100%;
  min-height:0;
  border:0;
  border-radius:0;
@@ -1058,7 +1089,8 @@ svg[role="application"] g[role="button"]:focus-visible line {
 .topology-canvas-stage svg[role="application"] {
  width:100%;
  height:100%;
- min-height:480px;
+ min-height:0;
+ flex:1 1 auto;
  display:block;
 }
 .topology-canvas-hud-top {
@@ -1278,8 +1310,14 @@ svg[role="application"] g[role="button"]:focus-visible line {
  .pt-config-split { grid-template-columns:1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
- .nr-sheet-overlay, .nr-sheet-right, .nr-sheet-left, .nr-sheet-bottom, .topology-hovercard { animation:none !important; }
- .nr-mode-tab, .nr-step-item, .topology-palette-card { transition:none !important; }
+ .nr-sheet-overlay, .nr-sheet-right, .nr-sheet-left, .nr-sheet-bottom, .topology-hovercard,
+ [role="tabpanel"][data-state="active"], .operations-detail-grid, .dashboard-page > *, .nr-loading-shell {
+  animation-name: fade-in !important;
+  animation-duration: .12s !important;
+  transform: none !important;
+ }
+ .nr-skeleton::after { animation:none !important; }
+ .nr-mode-tab, .nr-step-item, .topology-palette-card, .topology-studio-workspace { transition:none !important; }
 }
 
 /* Custom NetRegress chevron emblem (transparent, theme-adaptive contrast) */
@@ -1298,6 +1336,24 @@ svg[role="application"] g[role="button"]:focus-visible line {
  display:grid;
  gap:12px;
  min-width:0;
+ animation: nr-panel-in .2s cubic-bezier(.22,1,.36,1) both;
+}
+.nr-skeleton {
+ position:relative;
+ overflow:hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+ .nr-skeleton::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  transform:translate3d(-100%, 0, 0);
+  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--card) 58%,transparent),transparent);
+  animation: nr-skeleton-shimmer 1.45s cubic-bezier(.4,0,.2,1) infinite;
+ }
+}
+@keyframes nr-skeleton-shimmer {
+ 100% { transform: translate3d(100%, 0, 0); }
 }
 .nr-loading-caption {
  display:inline-flex;
@@ -1356,8 +1412,32 @@ svg[role="application"] g[role="button"]:focus-visible line {
 .nr-ops-domain-btn.is-active svg {
  color:var(--primary);
 }
+.operations-detail-grid {
+ display:grid;
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ gap:14px;
+ margin-top:16px;
+}
 .operations-detail-panel {
+ min-width:0;
+ padding:16px 18px;
+ border:1px solid var(--border);
+ border-radius:11px;
+ background:var(--card);
  transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease;
+}
+.operations-detail-panel h3 {
+ margin:0 0 10px;
+ font-size:14.5px;
+ font-weight:750;
+ color:var(--foreground);
+}
+.operations-detail-panel h3 + h3,
+.operations-detail-panel .operations-detail-row + h3,
+.operations-detail-panel .muted + h3 {
+ margin-top:16px;
+ padding-top:12px;
+ border-top:1px solid var(--border);
 }
 .operations-detail-panel:hover {
  border-color:color-mix(in srgb,var(--ring) 45%,var(--border));
@@ -1703,19 +1783,21 @@ svg[role="application"] g[role="button"]:focus-visible line {
  .nr-docs-nav { position:static; }
 }
 
-/* Zero-scroll desktop Dashboard Executive Summary & user-convenient placement */
-.dashboard-page { gap:12px; }
-.dashboard-hero--compact { padding:14px 18px; }
-.dashboard-hero--compact .dashboard-hero-kicker { margin-bottom:5px; }
+/* Zero-scroll desktop Dashboard Executive Summary & consistent sub-view spacing */
+.dashboard-page { gap:14px; }
+.dashboard-hero--compact { padding:16px 22px; flex-shrink:0; }
+.dashboard-hero--compact .dashboard-hero-kicker { margin-bottom:6px; }
 .dashboard-hero--compact h2 { font-size:clamp(20px,1.8vw,25px); }
-.dashboard-hero--compact p { margin-top:4px; font-size:13px; line-height:1.4; }
-.dashboard-hero--compact .hero-metadata { margin-top:8px; }
-.dashboard-page .stat-card-content { padding:12px 14px; }
+.dashboard-hero--compact p { margin-top:5px; font-size:13px; line-height:1.45; }
+.dashboard-hero--compact .hero-metadata { margin-top:9px; }
+.dashboard-page .nr-mode-shell { flex-shrink:0; }
+.dashboard-page .stat-card-content { padding:12px 15px; }
 .dashboard-page .stat-value { margin-top:6px; font-size:24px; min-height:24px; }
 .dashboard-page .stat-hint { margin-top:4px; }
 .dashboard-page .stat-footnote { margin-top:4px; }
-.dashboard-page .panel-heading { padding:13px 16px 0; }
-.dashboard-page .panel-content { padding:11px 16px 14px; }
+.dashboard-page .panel-heading { padding:16px 18px 0; }
+.dashboard-page .panel-content { padding:14px 18px 18px; }
+.dashboard-page .operations-detail-row { min-height:36px; padding:7px 0; }
 .readiness-check-list--compact {
  display:grid;
  grid-template-columns:repeat(2,minmax(0,1fr));
@@ -1744,6 +1826,9 @@ svg[role="application"] g[role="button"]:focus-visible line {
   min-height:0;
   display:flex;
   flex-direction:column;
+ }
+ .content-body--dashboard .dashboard-page--summary .stat-grid {
+  flex-shrink:0;
  }
  .content-body--dashboard .dashboard-page--summary .dashboard-grid {
   flex:1 1 auto;
