@@ -546,7 +546,7 @@ export default function NetworkIntentPage({user}) {
 
   {intentMode==="compile"?<>
   <Section title="Revision history" subtitle="Published intent revisions are immutable. Rollback creates a new DRAFT revision rather than rewriting history." actions={<Button size="sm" variant="outline" onClick={()=>revisions.reload()} disabled={!profileId}><RefreshCw size={14}/>Refresh</Button>}>
-   {!profileId?<EmptyState title="Select or create a profile" message="Choose a Network Intent profile to inspect its revision history."/>:revisions.loading&&!revisions.data?<LoadingState label="Loading Network Intent revisions…"/>:revisions.error?<ErrorState error={revisions.error} onRetry={revisions.reload}/>:<DataTable caption="Network Intent revision history" rows={revisionRows} rowKey={item=>item.revision_id} columns={[
+   {!profileId?<EmptyState title="Select or create a profile" message="Choose a Network Intent profile to inspect its revision history."/>:revisions.loading&&!revisions.data?<LoadingState variant="table" label="Loading Network Intent revisions…"/>:revisions.error?<ErrorState error={revisions.error} onRetry={revisions.reload}/>:<DataTable caption="Network Intent revision history" rows={revisionRows} rowKey={item=>item.revision_id} columns={[
     {key:"revision_number",label:"Revision",render:item=><strong>#{item.revision_number}</strong>},
     {key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>},
     {key:"topology_revision_id",label:"Topology revision",render:item=><code>{item.topology_revision_id}</code>},

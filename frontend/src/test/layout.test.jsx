@@ -116,6 +116,7 @@ describe("shared application shell",()=>{
   renderShell(<AppShell user={{username:"owner",role:"OWNER",permissions:["workspace.read"]}} routeName="dashboard" onLogout={vi.fn()}>
    <h2>Dashboard content</h2>
   </AppShell>);
+  expect(await screen.findByRole("option",{name:"Lab A"})).toBeTruthy();
   const toggleBtn=await screen.findByRole("button",{name:"Switch to dark theme"});
   fireEvent.click(toggleBtn);
   expect(document.documentElement.dataset.theme).toBe("dark");

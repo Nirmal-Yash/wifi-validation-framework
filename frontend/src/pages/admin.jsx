@@ -106,7 +106,7 @@ function TokenNotice({title,token,onDismiss}){
   else if(archivePrompt.kind==="lab")await toggleLabStatus(archivePrompt.item,"ARCHIVED",cascadeArchive);
  };
 
- if(organizations.loading&&!organizations.data)return <LoadingState label="Loading workspace administration…"/>;
+ if(organizations.loading&&!organizations.data)return <LoadingState variant="cards" label="Loading workspace administration…"/>;
  if(organizations.error&&!organizations.data)return <ErrorState error={organizations.error} onRetry={organizations.reload}/>;
  return <div className="page-stack">
   <div className="page-actions-row"><span className="context-caption">Hierarchical workspace ownership: Organization → Project → Labs & Access</span><span className="role-chip">{user?.role}</span></div>
@@ -283,7 +283,7 @@ export function AdministrationPage({user}){
   try{const checkpoint=await mutation.run(()=>api.createSecurityAuditCheckpoint());setLastAction("Cryptographic audit checkpoint recorded: "+checkpoint.checkpoint_id);notify({title:"Audit checkpoint recorded",description:`Sealed ledger checkpoint ${checkpoint.checkpoint_id}.`,tone:"success",category:"SECURITY"});await securityPosture.reload();}
   catch{}
  };
- if(canReadUsers&&users.loading&&!users.data)return <LoadingState label="Loading account administration…"/>;
+ if(canReadUsers&&users.loading&&!users.data)return <LoadingState variant="cards" label="Loading account administration…"/>;
  const modes=[
   ...(canReadUsers?[{id:"accounts",label:"Accounts & Invitations",description:"Directory & lifecycle",icon:Users,badge:(users.data?.items||[]).length}]:[]),
   ...(canReadRoles?[{id:"rbac",label:"RBAC & Permissions",description:"Scoped role matrix",icon:KeyRound,badge:(roles.data?.items||[]).length}]:[]),

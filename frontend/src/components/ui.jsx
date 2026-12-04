@@ -7,7 +7,7 @@ import {Card,CardContent,CardDescription,CardHeader,CardTitle} from "@/component
 import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from "@/components/ui/dialog";
 import {DetailPageSkeleton,PanelSkeleton,Skeleton,StatGridSkeleton,TableSkeleton} from "@/components/ui/skeleton";
 import {Table,TableBody,TableCell,TableHead,TableHeader,TableRow} from "@/components/ui/table";
-import {classifyTone,formatBytes,formatDate,formatNumber,humanizeStatus,metricMean,toFiniteNumber,validSamples} from "@/utils";
+import {classifyTone,downloadBlobFile,formatBytes,formatDate,formatNumber,humanizeStatus,metricMean,toFiniteNumber,validSamples} from "@/utils";
 
 export {Button,Card,CardContent,CardDescription,CardHeader,CardTitle,DetailPageSkeleton,PanelSkeleton,Skeleton,StatGridSkeleton,TableSkeleton};
 const statusVariant={success:"success",warning:"warning",danger:"destructive",info:"info",neutral:"secondary"};
@@ -90,14 +90,7 @@ export function ArtifactLink({artifact}){
   setError("");
   try{
    const result=await api.downloadArtifact(artifact.artifact_id);
-   const url=URL.createObjectURL(result.blob);
-   const link=document.createElement("a");
-   link.href=url;
-   link.download=result.filename||artifact.display_name||"netregress-artifact";
-   document.body.appendChild(link);
-   link.click();
-   link.remove();
-   window.setTimeout(()=>URL.revokeObjectURL(url),60000);
+   downloadBlobFile(result.blob,result.filename||artifact.display_name||"netregress-artifact");
   }catch(err){
    setError(err?.message||"Download failed");
   }finally{

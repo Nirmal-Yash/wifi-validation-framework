@@ -107,7 +107,7 @@ export function CredentialsPage({user}){
    </form>
   </Section>:null}
   {mode==="directory"?<Section title="Managed credentials" subtitle="Verification uses configured device connection details and rejects untrusted SSH host keys." actions={<Button size="sm" variant="outline" onClick={()=>records.reload()}><RefreshCw size={14}/>Refresh</Button>}>
-   {!projectId?<EmptyState title="Select a Project" message="A Project is required to view credentials."/>:records.loading?<LoadingState label="Loading credential metadata…"/>:records.error?<ErrorState error={records.error} onRetry={records.reload}/>:<DataTable caption="Managed credentials" columns={columns} rows={records.data?.items||[]} rowKey={row=>row.credential_id} emptyTitle="No credentials yet" emptyMessage="Attach a credential to a configured device to get started."/>}
+   {!projectId?<EmptyState title="Select a Project" message="A Project is required to view credentials."/>:records.loading?<LoadingState variant="table" label="Loading credential metadata…"/>:records.error?<ErrorState error={records.error} onRetry={records.reload}/>:<DataTable caption="Managed credentials" columns={columns} rows={records.data?.items||[]} rowKey={row=>row.credential_id} emptyTitle="No credentials yet" emptyMessage="Attach a credential to a configured device to get started."/>}
   </Section>:null}
  </div>;
 }
@@ -353,7 +353,7 @@ export function ConfigurationPage({user}){
     <AdvancedJsonEditor label="Schema JSON" value={schemaForm.definition} onChange={definition=>setSchemaForm({...schemaForm,definition})} rows={7}/>
     <div className="form-actions"><Button type="submit" disabled={mutation.loading||!projectId}>Register schema v1</Button></div>
    </form>
-   {schemas.loading?<LoadingState label="Loading configuration schemas…"/>:schemas.error?<ErrorState error={schemas.error} onRetry={schemas.reload}/>:schemas.data?.items?.length?<DataTable caption="Registered configuration schemas" columns={[{key:"schema_id",label:"Schema"},{key:"version",label:"Version"},{key:"name",label:"Name"},{key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>}]} rows={schemas.data.items} rowKey={item=>item.schema_record_id}/>:<EmptyState title="No registered schemas" message="Register a configuration schema to define which values a profile can contain."/>}
+   {schemas.loading?<LoadingState variant="table" label="Loading configuration schemas…"/>:schemas.error?<ErrorState error={schemas.error} onRetry={schemas.reload}/>:schemas.data?.items?.length?<DataTable caption="Registered configuration schemas" columns={[{key:"schema_id",label:"Schema"},{key:"version",label:"Version"},{key:"name",label:"Name"},{key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>}]} rows={schemas.data.items} rowKey={item=>item.schema_record_id}/>:<EmptyState title="No registered schemas" message="Register a configuration schema to define which values a profile can contain."/>}
   </Section>:null}
   {configMode==="schemas"&&canManageConfigs?<Section title="Create a profile" subtitle="Project, Lab and configured Device scopes feed the existing deterministic resolver.">
    <form className="form-grid" onSubmit={createProfile}>
@@ -378,7 +378,7 @@ export function ConfigurationPage({user}){
     <AdvancedJsonEditor label="Configuration values (JSON)" value={valuesText} onChange={setValuesText} rows={8} hint="Never include passwords, tokens, PSKs or private keys. Attach them through the credential vault."/>
     <div className="form-actions"><Button type="submit" disabled={mutation.loading||!selectedProfile}>Create draft revision</Button></div>
    </form>:null}
-   {revisions.loading?<LoadingState label="Loading revision history…"/>:revisions.error?<ErrorState error={revisions.error} onRetry={revisions.reload}/>:<DataTable caption="Configuration revision history" columns={revisionColumns} rows={revisions.data?.items||[]} rowKey={item=>item.revision_id} emptyTitle="No revisions" emptyMessage="Create the first draft revision for this profile."/>}
+   {revisions.loading?<LoadingState variant="table" label="Loading revision history…"/>:revisions.error?<ErrorState error={revisions.error} onRetry={revisions.reload}/>:<DataTable caption="Configuration revision history" columns={revisionColumns} rows={revisions.data?.items||[]} rowKey={item=>item.revision_id} emptyTitle="No revisions" emptyMessage="Create the first draft revision for this profile."/>}
    <div className="button-row">
     {canPublishConfigs?<Button disabled={!selectedProfile||!revisionId||mutation.loading} onClick={publish}><ShieldCheck size={14}/>Publish selected revision</Button>:null}
     {canPublishConfigs?<Button variant="outline" disabled={!selectedProfile||!revisionId||mutation.loading} onClick={applyRevision}><UploadCloud size={14}/>Assign selected revision</Button>:null}
@@ -440,7 +440,7 @@ export function ConfigurationPage({user}){
      <p><StatusBadge value={deploymentRecord.status}/> {deploymentRecord.result?.verified_fields?.length||0} settings verified by read-back</p>
      <div className="context-caption">Configuration SHA-256 · {deploymentRecord.configuration_hash}</div>
     </div>:null}
-    {deploymentHistory.loading?<LoadingState label="Loading device deployment history…"/>:deploymentHistory.error?<ErrorState error={deploymentHistory.error} onRetry={deploymentHistory.reload}/>:<DataTable caption="Device deployment history" columns={[
+    {deploymentHistory.loading?<LoadingState variant="table" label="Loading device deployment history…"/>:deploymentHistory.error?<ErrorState error={deploymentHistory.error} onRetry={deploymentHistory.reload}/>:<DataTable caption="Device deployment history" columns={[
      {key:"deployment_id",label:"Deployment",render:item=><code>{item.deployment_id}</code>},
      {key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>},
      {key:"revision_id",label:"Revision"},
@@ -456,7 +456,7 @@ export function ConfigurationPage({user}){
     <div className="form-actions"><Button variant="outline" onClick={resolveEffective} disabled={!projectId||mutation.loading}>Preview effective configuration</Button></div>
    </div>
    {preview?<div className="config-preview"><div className="config-preview-meta"><strong>Resolved configuration</strong><span>SHA-256 · {preview.configuration_hash}</span></div><pre>{JSON.stringify({values:preview.values,provenance:preview.provenance,assignments:preview.assignments},null,2)}</pre></div>:null}
-   {assignments.loading?<LoadingState label="Loading configuration assignments…"/>:assignments.error?<ErrorState error={assignments.error} onRetry={assignments.reload}/>:<DataTable caption="Configuration assignments" columns={[{key:"target_type",label:"Target"},{key:"target_id",label:"Target ID"},{key:"profile_id",label:"Profile"},{key:"revision_id",label:"Revision"},{key:"assigned_at",label:"Assigned",render:item=>new Date(item.assigned_at).toLocaleString()}]} rows={assignments.data?.items||[]} rowKey={item=>item.assignment_id} emptyTitle="No assignments" emptyMessage="Assign a published revision to a Project, Lab or Device."/>}
+   {assignments.loading?<LoadingState variant="table" label="Loading configuration assignments…"/>:assignments.error?<ErrorState error={assignments.error} onRetry={assignments.reload}/>:<DataTable caption="Configuration assignments" columns={[{key:"target_type",label:"Target"},{key:"target_id",label:"Target ID"},{key:"profile_id",label:"Profile"},{key:"revision_id",label:"Revision"},{key:"assigned_at",label:"Assigned",render:item=>new Date(item.assigned_at).toLocaleString()}]} rows={assignments.data?.items||[]} rowKey={item=>item.assignment_id} emptyTitle="No assignments" emptyMessage="Assign a published revision to a Project, Lab or Device."/>}
   </Section>
   </>:null}
   <PreflightConfirmDialog

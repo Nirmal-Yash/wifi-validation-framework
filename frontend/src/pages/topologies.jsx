@@ -8,6 +8,7 @@ import {api} from "@/api";
 import {useWorkspace} from "@/components/workspace-context";
 import {useAsyncLoader,useMutation} from "@/hooks";
 import {canPerform} from "@/permissions";
+import {downloadBlobFile} from "@/utils";
 import {isEditableOrModalTarget,nonSelectableChromeProps} from "@/lib/clipboard-guard";
 import {autoLayoutTopology,copyTopologySelection,createTopologyHistory,moveTopologyNodes,pasteTopologySelection,removeTopologySelection} from "@/topology-editor";
 import {canvasPointToPresentation,createDefaultPresentation,fitPresentationViewport,movePresentationNodes,presentationLayerLocked,presentationLayerVisible,presentationLinkPath,presentationPortPoint,resolveTopologyPresentation,updatePresentationNodePosition,zoomPresentationViewport} from "@/topology-presentation";
@@ -380,11 +381,7 @@ export default function TopologyStudioPage({user}){
   setPacketTracerBusy(true);setError("");setNotice("");
   try{
    const result=await api.exportPacketTracerRevision(profileId,sourceId,revisionId);
-   const url=window.URL.createObjectURL(result.blob);
-   const anchor=document.createElement("a");
-   anchor.href=url;anchor.download=result.filename||"packet-tracer-export.pkt";
-   document.body.appendChild(anchor);anchor.click();anchor.remove();
-   window.URL.revokeObjectURL(url);
+   downloadBlobFile(result.blob,result.filename||"packet-tracer-export.pkt");
    setNotice("Packet Tracer .pkt export generated and codec-read-back verified. Reopening in the Packet Tracer desktop application has not been verified by this environment.");
   }catch(exc){
    setError(exc.message||"Packet Tracer export failed.");
@@ -443,11 +440,7 @@ export default function TopologyStudioPage({user}){
    payload.set("target_template",conversionTemplateFile);
    if(conversionMapping.trim())payload.set("mapping_json",conversionMapping.trim());
    const result=await api.convertNativeTopology(payload);
-   const url=window.URL.createObjectURL(result.blob);
-   const anchor=document.createElement("a");
-   anchor.href=url;anchor.download=result.filename||"native-topology-conversion";
-   document.body.appendChild(anchor);anchor.click();anchor.remove();
-   window.URL.revokeObjectURL(url);
+   downloadBlobFile(result.blob,result.filename||"native-topology-conversion");
    setConversionSourceFile(null);setConversionTemplateFile(null);
    setConversionReport(result.report||null);
    await nativeOperations.reload().catch(()=>null);
@@ -480,9 +473,7 @@ export default function TopologyStudioPage({user}){
  async function downloadNativeConfiguration(snapshotId){
   try{
    const result=await api.downloadNativeConfigurationSnapshot(profileId,snapshotId);
-   const url=window.URL.createObjectURL(result.blob);
-   const anchor=document.createElement("a");anchor.href=url;anchor.download=result.filename||"native-configuration.txt";
-   document.body.appendChild(anchor);anchor.click();anchor.remove();window.URL.revokeObjectURL(url);
+   downloadBlobFile(result.blob,result.filename||"native-configuration.txt");
   }catch(exc){setError(exc.message||"Native configuration download failed.");}
  }
  async function createNativeReconciliation(){
@@ -515,11 +506,7 @@ export default function TopologyStudioPage({user}){
   setNativeBusy(true);setError("");setNotice("");
   try{
    const result=await api.exportNativeTopologyArtifact(profileId,sourceId,revisionId,presentation.presentation_id);
-   const url=window.URL.createObjectURL(result.blob);
-   const anchor=document.createElement("a");
-   anchor.href=url;anchor.download=result.filename||"native-topology-export";
-   document.body.appendChild(anchor);anchor.click();anchor.remove();
-   window.URL.revokeObjectURL(url);
+   downloadBlobFile(result.blob,result.filename||"native-topology-export");
    await nativeOperations.reload().catch(()=>null);
    setNotice("Native project serialized and source-integrity checked. The originating GNS3, CML or EVE-NG application reopen is still an external acceptance test.");
   }catch(exc){

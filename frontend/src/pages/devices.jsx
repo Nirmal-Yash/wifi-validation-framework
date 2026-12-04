@@ -206,7 +206,7 @@ export default function DevicesPage({user}){
    {!labItems.length?<InlineNotice tone="warning">Create an active Lab before registering devices.</InlineNotice>:null}
   </Section>:null}
   {mode==="directory"?<Section title="Devices" subtitle={(devices.data?.items?.length||0)+" record(s) in the selected scope"}>
-   {devices.loading?<LoadingState label="Loading devices…"/>:devices.error?<ErrorState error={devices.error} onRetry={devices.reload}/>:null}
+   {devices.loading?<LoadingState variant="table" label="Loading devices…"/>:devices.error?<ErrorState error={devices.error} onRetry={devices.reload}/>:null}
    <DataTable caption="Managed device inventory" rows={devices.data?.items||[]} rowKey={item=>item.device_id} columns={[
     {key:"name",label:"Device",render:item=><div className="run-table-identity"><strong>{item.name}</strong><span className="muted mono">{item.device_key}</span><code className="table-secondary" title={item.device_id}>{item.device_id}</code></div>},
     {key:"device_type",label:"Type & Status",render:item=><div className="stack" style={{gap:4}}><StatusBadge value={item.device_type}/>{item.status&&item.status!=="ACTIVE"?<StatusBadge value={item.status}/>:null}</div>},

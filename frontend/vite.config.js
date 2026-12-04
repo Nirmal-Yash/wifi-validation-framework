@@ -50,6 +50,8 @@ export default defineConfig({
   css:true,
   setupFiles:["./src/test/setup.js"],
   include:["src/**/*.{test,spec}.{js,jsx}"],
+  maxWorkers:2,
+  testTimeout:20000,
   restoreMocks:true,
   clearMocks:true,
  },

@@ -226,7 +226,7 @@ export default function PipelinesPage({user}){
   </>:null}
   {pipelineMode==="executions"?<>
   <Section title="Execution history" subtitle={executionRows.length+" persisted execution(s) for this pipeline."} actions={pipelineId&&canExecute?<Button size="sm" onClick={enqueue} disabled={!publishedRevision||mutation.loading}>Queue published revision</Button>:null}>
-   {executions.loading&&!executions.data?<LoadingState label="Loading executions…"/>:executions.error?<ErrorState error={executions.error} onRetry={executions.reload}/>:null}
+   {executions.loading&&!executions.data?<LoadingState variant="table" label="Loading executions…"/>:executions.error?<ErrorState error={executions.error} onRetry={executions.reload}/>:null}
    <DataTable caption="Pipeline execution history" rows={executionRows} rowKey={item=>item.execution_id} columns={[
     {key:"execution_id",label:"Execution",render:item=><button className="link-button mono" onClick={()=>setExecutionId(item.execution_id)}>{item.execution_id}</button>},
     {key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>},

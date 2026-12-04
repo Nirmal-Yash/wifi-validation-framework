@@ -107,3 +107,20 @@ export const humanizeStatus = (value) => {
   if (value === null || value === undefined || value === "") return "Not recorded";
   return String(value).replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 };
+
+/**
+ * Trigger a browser download for an API-fetched Blob and revoke the object URL cleanly.
+ */
+export const downloadBlobFile = (blob, filename = "netregress-download") => {
+  if (!blob || typeof document === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename || "netregress-download";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+};

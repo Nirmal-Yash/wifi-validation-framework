@@ -6,7 +6,7 @@ import {useNotifications} from "@/components/notifications";
 import {ResourceSelect} from "@/components/resource-controls";
 import {useWorkspaceOptional} from "@/components/workspace-context";
 import {useAsyncLoader,useMutation} from "../hooks";
-import {formatBytes,formatDate} from "../utils";
+import {downloadBlobFile,formatBytes,formatDate} from "../utils";
 import {canAdmin,canPerform} from "../permissions";
 import {Button,ConfirmDialog,DataTable,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "../components/ui";
 export function ArtifactsPage(){
@@ -16,18 +16,11 @@ export function ArtifactsPage(){
   try{
    setDownloadError("");
    const result=await api.downloadArtifact(id);
-   const url=URL.createObjectURL(result.blob);
-   const link=document.createElement("a");
-   link.href=url;
-   link.download=result.filename||"netregress-artifact";
-   document.body.appendChild(link);
-   link.click();
-   link.remove();
-   window.setTimeout(()=>URL.revokeObjectURL(url),60000);
+   downloadBlobFile(result.blob,result.filename||"netregress-artifact");
   }catch(error){setDownloadError(error?.message||"Artifact download failed.");}
  };
  const loader=useAsyncLoader(()=>api.artifacts({run_id:filters.run_id,artifact_type:filters.artifact_type,page:filters.page,limit:50}),[filters.run_id,filters.artifact_type,filters.page]);
- if(loader.loading&&!loader.data)return<LoadingState label="Loading artifacts…"/>;
+ if(loader.loading&&!loader.data)return<LoadingState variant="table" label="Loading artifacts…"/>;
  if(loader.error&&!loader.data)return<ErrorState error={loader.error} onRetry={loader.reload}/>;
  const data=loader.data;
  return<div className="page-stack">
@@ -60,7 +53,7 @@ export function LabHealthPage(){
 }
 export function ReadinessPage(){
  const loader=useAsyncLoader(()=>api.readiness(),[],{refreshMs:30000});
- if(loader.loading&&!loader.data)return<LoadingState label="Checking Runner readiness…"/>;
+ if(loader.loading&&!loader.data)return<LoadingState variant="table" label="Checking Runner readiness…"/>;
  if(loader.error&&!loader.data)return<ErrorState error={loader.error} onRetry={loader.reload}/>;
  const data=loader.data;
  return<div className="page-stack"><div className="page-actions-row"><span className="context-caption">Runtime readiness is not REAL_LAB certification</span><StatusBadge value={data?.status}/></div><InlineNotice tone={data?.status==="ready"?"success":"warning"}>{data?.summary}</InlineNotice><Section title="Readiness checks"><DataTable rows={data?.checks||[]} rowKey={row=>row.check_id} columns={[{key:"check_id",label:"Check"},{key:"status",label:"Status",render:row=><StatusBadge value={row.status}/>},{key:"message",label:"Message"}]} emptyTitle="No readiness checks" emptyMessage="The Runner returned no structured readiness checks."/></Section></div>;
@@ -96,7 +89,7 @@ export function BaselinesPage({user}={}){
   }
   catch{setConfirm(false);}
  };
- if(loader.loading&&!loader.data)return<LoadingState label="Loading baselines…"/>;
+ if(loader.loading&&!loader.data)return<LoadingState variant="table" label="Loading baselines…"/>;
  if(loader.error&&!loader.data)return<ErrorState error={loader.error} onRetry={loader.reload}/>;
  return<div className="page-stack"><div className="page-actions-row"><span className="context-caption">Owner/Admin permission required · API authorization remains authoritative</span></div>
   {mutation.error?<InlineNotice tone="danger">{mutation.error.message}</InlineNotice>:mutation.success?<InlineNotice tone="success">Baseline promoted successfully.</InlineNotice>:null}

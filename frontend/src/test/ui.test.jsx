@@ -1,7 +1,8 @@
 import React from "react";
-import {render,screen} from "@testing-library/react";
-import {describe,expect,it} from "vitest";
-import {MetricSampleTable,StatusBadge} from "../components/ui";
+import {fireEvent,render,screen,waitFor} from "@testing-library/react";
+import {describe,expect,it,vi} from "vitest";
+import {api} from "../api";
+import {ArtifactLink,MetricSampleTable,StatusBadge} from "../components/ui";
 import {mean,summarizeRunOutcomes,validSamples} from "../utils";
 
 describe("StatusBadge",()=>{
@@ -59,5 +60,28 @@ describe("Metric sample representation",()=>{
     expect(validSamples(samples).map(sample=>Number(sample.value))).toEqual([2,4.5]);
     expect(mean([2,null,"",NaN,"4"])).toBe(3);
     expect(mean([null,"",NaN])).toBeNull();
+  });
+});
+
+describe("ArtifactLink",()=>{
+  it("downloads verified artifacts via authenticated api.downloadArtifact blob flow",async()=>{
+    const spy=vi.spyOn(api,"downloadArtifact").mockResolvedValue({
+      blob:new Blob(["pcap-bytes"]),
+      filename:"capture.pcap",
+    });
+    const origCreate=URL.createObjectURL;
+    const origRevoke=URL.revokeObjectURL;
+    URL.createObjectURL=vi.fn(()=>"blob:mock-url");
+    URL.revokeObjectURL=vi.fn();
+    try{
+      render(<ArtifactLink artifact={{artifact_id:"art-99",display_name:"capture.pcap",downloadable:true}}/>);
+      fireEvent.click(screen.getByRole("button",{name:"Download"}));
+      await waitFor(()=>expect(spy).toHaveBeenCalledWith("art-99"));
+      expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+    }finally{
+      spy.mockRestore();
+      URL.createObjectURL=origCreate;
+      URL.revokeObjectURL=origRevoke;
+    }
   });
 });

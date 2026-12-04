@@ -152,7 +152,7 @@ describe("visual topology studio editing workflow",()=>{
   expect(form.get("scope_type")).toBe("PROJECT");
   expect(form.get("file").name).toBe("lab.pkt");
   expect(await screen.findByText(/new immutable native source and a DRAFT topology revision/)).toBeTruthy();
- },10000);
+ });
 
  it("exposes accessible icon canvas controls, hover details and keyboard guidance",async()=>{
   renderPage();
@@ -198,7 +198,7 @@ describe("visual topology studio editing workflow",()=>{
   await waitFor(()=>expect(screen.getAllByRole("button",{name:/Select node/})).toHaveLength(2));
   fireEvent.keyDown(window,{key:"z",ctrlKey:true,shiftKey:true});
   await waitFor(()=>expect(screen.getAllByRole("button",{name:/Select node/})).toHaveLength(4));
- },10000);
+ });
 
  it("selects and edits a visual link in Link Inspector without editing topology JSON",async()=>{
   renderPage();
