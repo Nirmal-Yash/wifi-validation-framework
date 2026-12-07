@@ -77,6 +77,8 @@ on:
       - "scripts/netregress_sbom_gate.py"
       - "packaging/netregress-backend.spec"
       - "requirements-desktop-build.txt"
+      - "requirements-desktop-build.lock"
+      - "src-tauri/Cargo.lock"
   workflow_dispatch:
 
 permissions:
@@ -235,6 +237,7 @@ jobs:
           tests/test_platform_foundation.py
           tests/test_product_resources.py
           tests/test_project_scope_persistence.py
+          tests/test_audit_remediations.py
           ci_tests/test_release_gate.py
       - name: Repeat Linux locking, process and recovery reliability contracts
         run: python scripts/ci_reliability_gate.py --iterations 2 --timeout 600

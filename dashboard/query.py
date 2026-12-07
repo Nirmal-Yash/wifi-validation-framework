@@ -625,20 +625,30 @@ class DashboardQueryService:
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='infrastructure_reconciliations'"
                 ).fetchone())
                 if has_ws_table:
-                    ws_params = [project_id] + ([lab_id] if lab_id else [])
-                    ws_filter = "project_id=? AND lab_id=?" if lab_id else "project_id=?"
-                    ws_rows = connection.execute(
-                        f"SELECT workspace_id, status FROM opentofu_workspaces WHERE {ws_filter}",
-                        tuple(ws_params),
-                    ).fetchall()
+                    if lab_id:
+                        ws_rows = connection.execute(
+                            "SELECT workspace_id, status FROM opentofu_workspaces WHERE project_id=? AND lab_id=?",
+                            (project_id, lab_id),
+                        ).fetchall()
+                    else:
+                        ws_rows = connection.execute(
+                            "SELECT workspace_id, status FROM opentofu_workspaces WHERE project_id=?",
+                            (project_id,),
+                        ).fetchall()
                     if ws_rows:
                         if has_rec_table:
-                            rec_filter = "project_id=? AND lab_id=?" if lab_id else "project_id=?"
-                            latest_rec = connection.execute(
-                                f"""SELECT status, drift_count, created_at FROM infrastructure_reconciliations
-                                   WHERE {rec_filter} ORDER BY created_at DESC, reconciliation_id DESC LIMIT 1""",
-                                tuple(ws_params),
-                            ).fetchone()
+                            if lab_id:
+                                latest_rec = connection.execute(
+                                    """SELECT status, drift_count, created_at FROM infrastructure_reconciliations
+                                       WHERE project_id=? AND lab_id=? ORDER BY created_at DESC, reconciliation_id DESC LIMIT 1""",
+                                    (project_id, lab_id),
+                                ).fetchone()
+                            else:
+                                latest_rec = connection.execute(
+                                    """SELECT status, drift_count, created_at FROM infrastructure_reconciliations
+                                       WHERE project_id=? ORDER BY created_at DESC, reconciliation_id DESC LIMIT 1""",
+                                    (project_id,),
+                                ).fetchone()
                             if latest_rec is not None:
                                 infra_resources = {
                                     "status": str(latest_rec["status"] or "OBSERVED").upper(),
