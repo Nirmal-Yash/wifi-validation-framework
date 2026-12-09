@@ -33,6 +33,10 @@ PUBLIC_API_HANDLERS = frozenset({
     "accept_invitation",
     "complete_password_reset",
     "list_native_topology_codecs",
+    "list_public_oidc_providers",
+    "oidc_authorize",
+    "oidc_callback",
+    "servicenow_integration_webhook",
 })
 SAFE_SQL_INTERP_NAMES = frozenset({"placeholders", "table", "baseline_table", "where_clause", "scope_sql", "clauses"})
 

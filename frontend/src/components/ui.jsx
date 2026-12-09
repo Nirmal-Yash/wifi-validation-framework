@@ -13,10 +13,15 @@ export {Button,Card,CardContent,CardDescription,CardHeader,CardTitle,DetailPageS
 const statusVariant={success:"success",warning:"warning",danger:"destructive",info:"info",neutral:"secondary"};
 const statusIcon={success:CheckCircle2,warning:AlertTriangle,danger:AlertCircle,info:CircleDot,neutral:CircleDot};
 
-export function StatusBadge({value,className=""}){
+export function ScopeChip({label="Global",scoped=false,className=""}){
+ return <span className={`nr-scope-chip ${scoped?"is-scoped":""} ${className}`.trim()}>{label}</span>;
+}
+
+export function StatusBadge({value,kind="",className=""}){
  if(value===null||value===undefined||value==="")return <Badge variant="secondary" className={className}>Not recorded</Badge>;
  const tone=classifyTone(value),Icon=statusIcon[tone]||CircleDot;
- return <Badge variant={statusVariant[tone]||"secondary"} className={className}><Icon size={12} aria-hidden="true"/>{humanizeStatus(value)}</Badge>;
+ const tokenClass=kind?`nr-badge-${kind}-${String(value).toLowerCase().replace(/[^a-z0-9]+/g,"-")}`:"";
+ return <Badge variant={statusVariant[tone]||"secondary"} className={`${tokenClass} ${className}`.trim()}><Icon size={12} aria-hidden="true"/>{humanizeStatus(value)}</Badge>;
 }
 export function StatCard({label,value,hint,icon,footnote,tone="default"}){
  return <Card className={"stat-card "+tone}><CardContent className="stat-card-content">
@@ -48,8 +53,9 @@ export function OutcomeBreakdown({items=[]}){
  const buckets=[{key:"VALIDATED",label:"Validated",value:count("VALIDATED"),tone:"success"},{key:"VALIDATED_WITH_WARNINGS",label:"Validated with warnings",value:count("VALIDATED_WITH_WARNINGS"),tone:"warning"},{key:"REJECTED",label:"Rejected",value:count("REJECTED"),tone:"danger"},{key:"UNVALIDATED",label:"Unvalidated",value:count("UNVALIDATED"),tone:"muted"},{key:"UNCLASSIFIED",label:"Unclassified / no business outcome",value:Math.max(0,items.length-known),tone:"neutral"}];
  return <div className="outcome-breakdown"><div className="outcome-total"><strong>{items.length}</strong><span>recent Runs included</span></div>{items.length?<div className="outcome-bars" role="list" aria-label="Business outcome distribution">{buckets.map(item=>{const percent=items.length?item.value/items.length*100:0;return <div className="outcome-row" role="listitem" key={item.key}><div className="outcome-row-meta"><span className={"outcome-dot "+item.tone}/><span className="outcome-label">{item.label}</span><strong>{item.value}</strong><span className="outcome-percent">{Math.round(percent)}%</span></div><div className="progress-track" role="progressbar" aria-label={item.label} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={item.value}><span className={"progress-fill "+item.tone+" progress-width-"+Math.round(percent)}/></div></div>;})}</div>:<EmptyState title="No Runs to classify" message="Persisted business outcomes will appear here after validation Runs are recorded."/>}</div>;
 }
-export function ConfirmDialog({open,title,message,confirmLabel="Confirm",danger=false,onCancel,onConfirm,loading=false}){
- return <Dialog open={open} onOpenChange={value=>{if(!value&&!loading)onCancel?.();}}><DialogContent><DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{message}</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={onCancel} disabled={loading}>Cancel</Button><Button variant={danger?"destructive":"default"} onClick={onConfirm} loading={loading}>{confirmLabel}</Button></DialogFooter></DialogContent></Dialog>;
+export function ConfirmDialog({open,title,message,impact="",requireReason=false,reasonLabel="Reason / comment",confirmLabel="Confirm",danger=false,onCancel,onConfirm,loading=false}){
+ const [reason,setReason]=useState("");
+ return <Dialog open={open} onOpenChange={value=>{if(!value&&!loading){setReason("");onCancel?.();}}}><DialogContent><DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{message}</DialogDescription></DialogHeader>{impact?<InlineNotice tone="warning">{impact}</InlineNotice>:null}{requireReason?<Field label={reasonLabel} required><input value={reason} onChange={e=>setReason(e.target.value)} placeholder="Provide audit justification…"/></Field>:null}<DialogFooter><Button variant="outline" onClick={()=>{setReason("");onCancel?.();}} disabled={loading}>Cancel</Button><Button variant={danger?"destructive":"default"} disabled={loading||(requireReason&&!reason.trim())} loading={loading} onClick={()=>onConfirm?.(reason.trim())}>{confirmLabel}</Button></DialogFooter></DialogContent></Dialog>;
 }
 export function KeyValueGrid({items=[]}){return <dl className="key-grid">{items.map(item=><div className="key-item" key={item.label}><dt>{item.label}</dt><dd>{item.value??"Not recorded"}</dd></div>)}</dl>;}
 export function DataTable({columns=[],rows=[],rowKey,onRowClick,caption="Data table",emptyTitle,emptyMessage}){

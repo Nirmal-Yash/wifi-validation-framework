@@ -32,11 +32,19 @@
     "longDescription": "NetRegress is a local-first Wi-Fi validation Runner with secure workspace administration, topology management, validation pipelines, Run evidence and regression intelligence.",
     "icon": ["icons/icon.png"],
     "resources": {
-      "../desktop-dist/netregress-backend": "backend/netregress-backend"
+      "../desktop-dist/netregress-backend": "backend/netregress-backend",
+      "../scripts/install-deps.sh": "setup/install-deps.sh"
     },
     "linux": {
       "deb": {
-        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0"]
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0",
+          "libayatana-appindicator3-1",
+          "librsvg2-2",
+          "openssh-client",
+          "ca-certificates"
+        ]
       }
     }
   }

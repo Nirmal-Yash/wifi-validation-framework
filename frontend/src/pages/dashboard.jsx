@@ -21,6 +21,8 @@ export default function DashboardPage({user}){
  const runs=useAsyncLoader(()=>api.runs({limit:8,project_id:projectId,...(labId?{lab:labId}:{})}),[projectId,labId],{enabled:Boolean(projectId),refreshMs:10000});
  const operations=useAsyncLoader(()=>api.operationsOverview(projectId,labId||undefined),[projectId,labId],{enabled:Boolean(projectId),refreshMs:30000});
  const readiness=useAsyncLoader(()=>api.readiness(),[],{refreshMs:30000});
+ const secDrifts=useAsyncLoader(()=>projectId&&typeof api.driftRecords==="function"?api.driftRecords(projectId,{severity:"SECURITY",status:"OPEN"}):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId)});
+ const pendingChanges=useAsyncLoader(()=>projectId&&typeof api.changeRequests==="function"?api.changeRequests(projectId,{status:"READY_FOR_APPROVAL"}):Promise.resolve({items:[]}),[projectId],{enabled:Boolean(projectId)});
  const items=runs.data?.items||[];
  const summary=summarizeRunOutcomes(items);
  const total=runs.data?.total??0;
@@ -82,6 +84,30 @@ export default function DashboardPage({user}){
     <StatCard label="Drift MTTD" value={operations.data.soc_metrics.mttd_seconds!=null?`${operations.data.soc_metrics.mttd_seconds}s`:"—"} hint="Mean time to detect drift" icon={<Activity size={16}/>}/>
    </div>
   </Section>:null}
+  {projectId&&((secDrifts.data?.items||[]).length||(pendingChanges.data?.items||[]).length)?<Section title="Attention required" subtitle="Open Security drifts and ChangeRequests awaiting approval." actions={<Button variant="ghost" size="sm" onClick={()=>navigate("/changes")}>All changes <ArrowUpRight size={13}/></Button>}>
+   <div className="dashboard-grid">
+    <div>
+     <strong>Open Security Drifts ({(secDrifts.data?.items||[]).slice(0,5).length})</strong>
+     <div className="mt-2 space-y-1.5">
+      {(secDrifts.data?.items||[]).slice(0,5).map(d=><div key={d.drift_id} className="flex items-center justify-between rounded border p-2 text-xs">
+       <button type="button" className="text-link font-medium" onClick={()=>navigate(`/drift/${encodeURIComponent(d.drift_id)}`)}>{d.device_id} · {d.drift_id}</button>
+       <StatusBadge value={d.severity} kind="drift"/>
+      </div>)}
+      {!(secDrifts.data?.items||[]).length?<p className="muted text-xs">Zero open security drifts.</p>:null}
+     </div>
+    </div>
+    <div>
+     <strong>Pending Peer Approvals ({(pendingChanges.data?.items||[]).slice(0,3).length})</strong>
+     <div className="mt-2 space-y-1.5">
+      {(pendingChanges.data?.items||[]).slice(0,3).map(c=><div key={c.change_id} className="flex items-center justify-between rounded border p-2 text-xs">
+       <button type="button" className="text-link font-medium" onClick={()=>navigate(`/changes/${encodeURIComponent(c.change_id)}`)}>{c.title}</button>
+       <StatusBadge value={c.status} kind="change"/>
+      </div>)}
+      {!(pendingChanges.data?.items||[]).length?<p className="muted text-xs">No ChangeRequests waiting approval.</p>:null}
+     </div>
+    </div>
+   </div>
+  </Section>:null}
   </>:null}
 
   {mode==="operations"?<Section title="Network operations" subtitle={projectId?"Persisted Project/Lab state · source timestamps shown where available":"Select a Project to inspect scoped network operations."} actions={operations.isFetching?<span className="muted">Refreshing…</span>:null}>
@@ -96,7 +122,7 @@ export default function DashboardPage({user}){
      <StatCard label="Pipelines" value={operations.data.pipelines?.access==="RESTRICTED"?"Restricted":(operations.data.pipelines?.total??0)} hint={operations.data.pipelines?.access==="RESTRICTED"?"Pipeline read permission required":(operations.data.pipelines?.queued||0)+" queued · "+(operations.data.pipelines?.running||0)+" running · "+(operations.data.pipelines?.cancelling||0)+" cancelling"} footnote={operations.data.pipelines?.access==="RESTRICTED"?undefined:"Source updated "+formatDate(operations.data.pipelines?.source_updated_at)} icon={<Play size={17}/>} />
     </div>
     <div className="nr-ops-domain-nav" role="tablist" aria-label="Operational domains">
-     {[["all","All domains",Layers],["scope","Scope & Health",ShieldCheck],["inventory","Inventory & Pipelines",Database],["evidence","Evidence & Actions",FileText]].map(([id,label,Icon])=><button key={id} type="button" role="tab" aria-selected={opsDomain===id} className={"nr-ops-domain-btn"+(opsDomain===id?" is-active":"")} onClick={()=>setOpsDomain(id)}><Icon size={14} aria-hidden="true"/><span>{label}</span></button>)}
+     {[["all","All domains",Layers],["scope","Scope & Health",ShieldCheck],["inventory","Inventory & Pipelines",Database],["evidence","Evidence & Actions",FileText]].map(([id,label,Icon])=><button key={id} type="button" role="tab" aria-selected={opsDomain===id} className={"nr-ops-domain-btn"+(opsDomain===id?" is-active":"")} onClick={()=>{setOpsDomain(id);workspace.setOpsDomainFocus?.(id==="scope"?"security":id==="inventory"?"infrastructure":id==="evidence"?"network":"all");}}><Icon size={14} aria-hidden="true"/><span>{label}</span></button>)}
     </div>
     <div className="operations-detail-grid" key={opsDomain}>
      {(opsDomain==="all"||opsDomain==="scope")?<><div className="operations-detail-panel">

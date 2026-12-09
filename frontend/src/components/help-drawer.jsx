@@ -247,6 +247,61 @@ const ROUTE_GUIDES = {
       "Launch the 4-step Interactive Welcome Tour at any time.",
     ],
   },
+  changes: {
+    title: "ChangeRequests & Governance Gates",
+    summary: "Create traceable change carriers across topology, configuration, intent, firmware, and infrastructure.",
+    steps: [
+      "Create a ChangeRequest scoped to a Lab and target revision or firmware version.",
+      "Run a covering validation Run to automatically advance VALIDATED changes to READY_FOR_APPROVAL.",
+    ],
+  },
+  change: {
+    title: "ChangeRequest Detail & Peer Approval",
+    summary: "Inspect Risk Score breakdown, linked regression runs, traceability timeline, and ServiceNow correlation.",
+    steps: [
+      "Verify covering Runs passed before submitting peer approval with an audit justification comment.",
+      "Use 'View audit trail' to jump directly to immutable SHA-256 chained events for this ChangeRequest.",
+    ],
+  },
+  drift: {
+    title: "Continuous Drift Monitoring",
+    summary: "Compare live device telemetry against approved Config/Intent baselines with severity classification.",
+    steps: [
+      "Investigate SECURITY and FUNCTIONAL drift records immediately; repeated identical hits debounce safely.",
+      "Bulk ignore approved COSMETIC drift with a mandatory audit justification or spin up a remediating ChangeRequest.",
+    ],
+  },
+  "drift-detail": {
+    title: "Drift Diff & Closed-Loop Remediation",
+    summary: "Inspect expected vs observed JSON field diffs, occurrence counts, and automatic system resolution.",
+    steps: [
+      "Use 'Create ChangeRequest to fix' to link remediation directly to regression validation.",
+      "Resolved drift auto-closes with resolved_by='system' when subsequent snapshots match the baseline.",
+    ],
+  },
+  knowledge: {
+    title: "Project Knowledge Vault & ADRs",
+    summary: "Entity-linked Markdown architecture guides, immutable ADRs, runbooks, and new-joiner onboarding.",
+    steps: [
+      "Browse Runbooks & Architecture docs or switch to Architecture Decision Records (ADRs).",
+      "Search across published knowledge and run evidence via FTS5 or Ctrl+K Global Search.",
+    ],
+  },
+  "knowledge-doc": {
+    title: "Immutable Knowledge Document & ADR",
+    summary: "Author draft Markdown revisions using the 5-heading ADR template and publish immutable snapshots.",
+    steps: [
+      "Published revisions cannot be mutated (enforced by SQLite trigger) and are indexed into FTS5 automatically.",
+      "Stale banners warn whenever a linked Topology's SHA-256 advances past the documented revision.",
+    ],
+  },
+  audit: {
+    title: "Tamper-Evident Audit Ledger",
+    summary: "Browse SHA-256 hash-chained audit events, seal checkpoints, and export compliance reports.",
+    steps: [
+      "Verify the top chain integrity banner before exporting filtered CSV or JSON compliance packages.",
+    ],
+  },
   docs: {
     title: "Production Engineering Manual",
     summary: "Architecture overview, `.env` deployment runbooks, native codecs, RBAC matrix, and recovery SOPs.",

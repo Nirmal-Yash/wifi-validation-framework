@@ -26,6 +26,11 @@ class ApiContext:
     deploy_readiness: Any
     project_knowledge: Any
     evidence_search: Any
+    oidc_identity: Any
+    integration_outbox: Any
+    firmware_compatibility: Any
+    user_layouts: Any
+    establish_user_session: Callable[..., Any]
     ok: Callable[[Any], Any]
     error: Callable[..., Any]
     require_permission: Callable[..., Any]

@@ -107,6 +107,8 @@ jobs:
           file desktop-dist/netregress-backend
           # Fail before Tauri packaging if runtime-only migration imports were omitted.
           desktop-dist/netregress-backend --check-desktop-runtime
+          desktop-dist/netregress-backend --healthcheck
+          bash -n scripts/install-deps.sh
 
       - name: Set up Node.js 22.22.2
         uses: actions/setup-node@v7
@@ -180,6 +182,15 @@ jobs:
       - name: Build and bundle the desktop application
         working-directory: src-tauri
         run: cargo tauri build --bundles deb,appimage --ci
+
+      - name: Verify Debian package system dependencies
+        run: |
+          deb_file="$(find src-tauri/target/release/bundle -name '*.deb' | head -n 1)"
+          test -n "${deb_file}"
+          deps="$(dpkg-deb -f "${deb_file}" Depends)"
+          echo "Debian package Depends: ${deps}"
+          echo "${deps}" | grep -q "libwebkit2gtk-4.1-0"
+          echo "${deps}" | grep -q "libgtk-3-0"
 
       - name: Create package checksums
         run: |

@@ -47,6 +47,19 @@
   --nr-caution: var(--warning);
   --nr-negative: var(--danger);
 
+  --nr-status-draft: #64748b;
+  --nr-status-validating: #0284c7;
+  --nr-status-ready: #d97706;
+  --nr-status-approved: #16a34a;
+  --nr-status-deployed: #15803d;
+  --nr-status-rejected: #dc2626;
+  --nr-drift-cosmetic: #64748b;
+  --nr-drift-functional: #d97706;
+  --nr-drift-security: #dc2626;
+  --nr-firmware-compatible: #16a34a;
+  --nr-firmware-warning: #d97706;
+  --nr-firmware-incompatible: #dc2626;
+
   --nr-z-sidebar: 30;
   --nr-z-overlay: 60;
   --nr-z-dialog: 80;
@@ -55,6 +68,18 @@
   --nr-motion-slow: 240ms;
 }
 :root[data-theme="dark"] {
+  --nr-status-draft: #94a3b8;
+  --nr-status-validating: #38bdf8;
+  --nr-status-ready: #fbbf24;
+  --nr-status-approved: #4ade80;
+  --nr-status-deployed: #22c55e;
+  --nr-status-rejected: #f87171;
+  --nr-drift-cosmetic: #94a3b8;
+  --nr-drift-functional: #fbbf24;
+  --nr-drift-security: #f87171;
+  --nr-firmware-compatible: #4ade80;
+  --nr-firmware-warning: #fbbf24;
+  --nr-firmware-incompatible: #f87171;
   --nr-shadow-soft: 0 8px 28px rgba(0, 0, 0, 0.18);
   --nr-shadow-raised: 0 14px 42px rgba(0, 0, 0, 0.28);
 }

@@ -427,9 +427,18 @@ class RunService:
             raise DomainValidationError(
                 "caller-supplied Run outcome cannot override persisted test/evidence facts"
             )
-        return self._finish(
+        completed = self._finish(
             run_id, RunLifecycle.COMPLETED, derived_outcome, "RUN_COMPLETED", None
         )
+        db = getattr(self.run_repository, "database", None)
+        if db is not None and derived_outcome is BusinessOutcome.VALIDATED:
+            try:
+                from lib.services.change_request import ChangeRequestService
+
+                ChangeRequestService(db).advance_on_run_outcome(run_id, derived_outcome.value)
+            except Exception:
+                pass
+        return completed
 
     def _latest_attempt_results(self, run_id: str) -> tuple[TestResult, ...]:
         """Return results only from the most recent persisted Attempt."""

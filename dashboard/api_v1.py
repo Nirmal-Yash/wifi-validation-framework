@@ -89,8 +89,12 @@ from lib.services.deploy_readiness import DeployReadinessService
 from lib.services.drift_detection import DriftDetectionService
 from lib.services.evidence_search import EvidenceSearchService
 from lib.services.feature_flags import FeatureFlagError, FeatureFlagService
+from lib.services.firmware_compatibility import FirmwareCompatibilityPolicy
+from lib.services.integration_outbox import IntegrationOutboxService
+from lib.services.oidc_identity import OidcIdentityService
 from lib.services.project_knowledge import ProjectKnowledgeService
 from lib.services.topology_device_sync import TopologyDeviceSyncService
+from lib.services.user_layout import UserTopologyLayoutService
 from lib.services.credential_vault import (
     CredentialVaultError, CredentialVaultNotFound, CredentialVaultPolicyError,
     CredentialVaultService,
@@ -182,6 +186,10 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
     deploy_readiness=DeployReadinessService(query.database)
     project_knowledge=ProjectKnowledgeService(query.database)
     evidence_search=EvidenceSearchService(query.database)
+    oidc_identity=OidcIdentityService(query.database,credential_vault=credential_vault)
+    integration_outbox=IntegrationOutboxService(query.database,credential_vault=credential_vault)
+    firmware_compatibility=FirmwareCompatibilityPolicy(query.database)
+    user_layouts=UserTopologyLayoutService(query.database)
     change_orchestration=ChangeOrchestrationService(
         database=query.database,
         identity=identity,
@@ -236,6 +244,21 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             "projects":user_projects,
             "project_permissions":project_permissions,
         }
+
+    def establish_user_session(username:str,*,wildcard:bool|None=None):
+        user_row=identity.get_user(username)
+        if user_row is None or user_row["status"]!="ACTIVE":
+            return None
+        resolved_wildcard=wildcard if wildcard is not None else (user_row.get("workspace_scope","MEMBERSHIP")=="WILDCARD")
+        session.clear()
+        session_id=identity.create_session(username)
+        profile=identity_profile(username,wildcard=resolved_wildcard)
+        if profile is None:
+            return None
+        session["netregress_user"]={**profile,"session_id":session_id}
+        session["netregress_last_activity"]=time.time()
+        session.permanent=True
+        return {**session["netregress_user"],"csrf_token":CsrfService.token(session)}
 
     def _resolve_device_crosswalk(target_device_id:str,*,project_id:str|None=None,lab_id:str|None=None):
         """Resolve a managed Device ID (`dev_...`) or Runner YAML key against inventory and `configs/devices.yaml`."""
@@ -4476,6 +4499,11 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         deploy_readiness=deploy_readiness,
         project_knowledge=project_knowledge,
         evidence_search=evidence_search,
+        oidc_identity=oidc_identity,
+        integration_outbox=integration_outbox,
+        firmware_compatibility=firmware_compatibility,
+        user_layouts=user_layouts,
+        establish_user_session=establish_user_session,
         ok=ok,
         error=error,
         require_permission=require_permission,

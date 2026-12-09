@@ -116,11 +116,17 @@ export function OperationsPage({user}){
  const workspace=useWorkspaceOptional();
  const activeProjectId=workspace?.activeProjectId||"";
  const {notify}=useNotifications();
- const mutation=useMutation(),[opsMode,setOpsMode]=useState("firmware"),[confirm,setConfirm]=useState(null),[firmware,setFirmware]=useState({run_id:"",device_id:"",image_path:"",version:"",reason:"",compatible_models:"",expected_sha256:"",signature_path:""}),[rollback,setRollback]=useState({device_id:"",run_id:"",expected_version:"",reason:""}),[waiver,setWaiver]=useState({scope:"RELEASE",target_id:"",issue_code:"",reason:"",expires_at:""});
+ const mutation=useMutation(),[opsMode,setOpsMode]=useState("firmware"),[confirm,setConfirm]=useState(null),[flagPrompt,setFlagPrompt]=useState(null),[firmware,setFirmware]=useState({run_id:"",device_id:"",image_path:"",version:"",reason:"",compatible_models:"",expected_sha256:"",signature_path:""}),[rollback,setRollback]=useState({device_id:"",run_id:"",expected_version:"",reason:""}),[waiver,setWaiver]=useState({scope:"RELEASE",target_id:"",issue_code:"",reason:"",expires_at:""});
+ const[epForm,setEpForm]=useState({connector_type:"SERVICENOW",name:"",base_url:"",allowed_host:"",allow_private_egress:false});
  const administrator=canAdmin(user,activeProjectId||null);
+ const canSystem=canPerform(user,"system.manage")||administrator;
+ const canIntegrations=canPerform(user,"integrations.manage",activeProjectId||null);
  const canFirmware=canPerform(user,"firmware.manage",activeProjectId||null);
  const devicesLoader=useAsyncLoader(()=>activeProjectId&&typeof api.devices==="function"?api.devices(activeProjectId,undefined,"ACTIVE"):Promise.resolve({items:[]}),[activeProjectId],{enabled:Boolean(activeProjectId&&canFirmware)});
  const runsLoader=useAsyncLoader(()=>activeProjectId&&typeof api.runs==="function"?api.runs({project_id:activeProjectId,limit:30}):Promise.resolve({items:[]}),[activeProjectId],{enabled:Boolean(activeProjectId&&canFirmware)});
+ const flagsLoader=useAsyncLoader(()=>typeof api.featureFlags==="function"&&canSystem?api.featureFlags(activeProjectId):Promise.resolve({items:[]}),[activeProjectId,canSystem],{enabled:Boolean(canSystem)});
+ const endpointsLoader=useAsyncLoader(()=>typeof api.integrationEndpoints==="function"&&canSystem?api.integrationEndpoints(activeProjectId):Promise.resolve({items:[]}),[activeProjectId,canSystem],{enabled:Boolean(canSystem&&opsMode==="integrations")});
+ const outboxLoader=useAsyncLoader(()=>typeof api.integrationOutbox==="function"&&canSystem?api.integrationOutbox(activeProjectId):Promise.resolve({items:[]}),[activeProjectId,canSystem],{enabled:Boolean(canSystem&&opsMode==="integrations")});
  const deviceRows=devicesLoader.data?.items||[];
  const runRows=runsLoader.data?.items||[];
  const waiverLoader=useAsyncLoader(()=>administrator?api.waivers():Promise.resolve({items:[]}),[administrator],{enabled:administrator});
@@ -129,6 +135,25 @@ export function OperationsPage({user}){
  const flash=event=>{event.preventDefault();setConfirm("flash");};
  const rollbackRun=event=>{event.preventDefault();setConfirm("rollback");};
  const createWaiver=event=>{event.preventDefault();setConfirm("waiver");};
+ const createEndpoint=async event=>{
+  event.preventDefault();
+  try{
+   await mutation.run(()=>api.createIntegrationEndpoint({...epForm,project_id:activeProjectId||undefined}));
+   setEpForm({connector_type:"SERVICENOW",name:"",base_url:"",allowed_host:"",allow_private_egress:false});
+   await endpointsLoader.reload();
+   notify({title:"Integration endpoint registered",description:"Allowlisted outbound enterprise connector created cleanly.",tone:"success",category:"SECURITY"});
+  }catch{}
+ };
+ const toggleFeatureFlag=async()=>{
+  if(!flagPrompt)return;
+  try{
+   const next=!flagPrompt.enabled;
+   await mutation.run(()=>api.updateFeatureFlag(flagPrompt.flag_key,{enabled:next,project_id:flagPrompt.scope_type==="PROJECT"?flagPrompt.scope_id:undefined}));
+   setFlagPrompt(null);
+   await flagsLoader.reload();
+   notify({title:"Feature flag updated",description:`${flagPrompt.flag_key} is now ${next?"ENABLED":"DISABLED"}.`,tone:next?"info":"warning",category:"SECURITY"});
+  }catch{setFlagPrompt(null);}
+ };
  const executeConfirmed=async()=>{
   try{
    if(confirm==="flash"){
@@ -155,6 +180,8 @@ export function OperationsPage({user}){
    onModeChange={setOpsMode}
    modes={[
     {id:"firmware",label:"Firmware & Rollback",description:"Validated image flash & explicit rollback",icon:Cpu},
+    {id:"flags",label:"Feature Flags",description:"Runtime regression, firmware & drift policy gates",icon:ShieldAlert,badge:canSystem?(flagsLoader.data?.items||[]).length:null,disabled:!canSystem},
+    {id:"integrations",label:"ITSM / SIEM Outbox",description:"ServiceNow, Splunk HEC, Catalyst & webhook queue",icon:RefreshCw,badge:canSystem?(endpointsLoader.data?.items||[]).length:null,disabled:!canSystem},
     {id:"waivers",label:"Release Waivers",description:"Scoped, time-limited release governance overrides",icon:ShieldAlert,badge:administrator?(waiverLoader.data?.items||[]).length:null,disabled:!administrator},
     {id:"sync",label:"Offline Sync Queue",description:"Outbound Runner sync envelopes",icon:RefreshCw,badge:administrator?(syncQueueLoader.data?.items||[]).length:null,disabled:!administrator},
    ]}
@@ -175,12 +202,43 @@ export function OperationsPage({user}){
    </form>:<InlineNotice tone="info">Firmware rollback requires firmware.manage permission.</InlineNotice>}
   </Section>
   </>:null}
+  {canSystem&&opsMode==="flags"?<Section title="Governance feature flags" subtitle="Toggle high-risk enforcement gates with immediate audit trail recording.">
+   <DataTable caption="Feature flags" rows={flagsLoader.data?.items||[]} rowKey={f=>`${f.flag_key}:${f.scope_type}:${f.scope_id}`} columns={[
+    {key:"flag_key",label:"Flag Key",render:f=><code>{f.flag_key}</code>},
+    {key:"scope_type",label:"Scope",render:f=>`${f.scope_type}${f.scope_id&&f.scope_id!=="*"?" · "+f.scope_id:""}`},
+    {key:"enabled",label:"State",render:f=><StatusBadge value={f.enabled?"ENABLED":"DISABLED"}/>},
+    {key:"description",label:"Impact"},
+    {key:"updated_by",label:"Changed by",render:f=>f.updated_by||"default"},
+    {key:"action",label:"Control",render:f=><Button size="sm" variant={f.enabled?"outline":"default"} onClick={()=>setFlagPrompt(f)}>{f.enabled?"Disable":"Enable"}</Button>},
+   ]} emptyTitle="No feature flags" emptyMessage="Feature flags unavailable."/>
+  </Section>:null}
+  {canSystem&&opsMode==="integrations"?<>
+   <Section title="Register enterprise integration endpoint" subtitle="Strict HTTPS & host-allowlisted ServiceNow, Splunk HEC, Catalyst Center, PagerDuty, and Slack connectors.">
+    {canIntegrations?<form className="form-grid" onSubmit={createEndpoint}>
+     <Field label="Connector"><select value={epForm.connector_type} onChange={e=>setEpForm({...epForm,connector_type:e.target.value})}>{["SERVICENOW","SPLUNK_HEC","CATALYST_CENTER","PAGERDUTY","SLACK"].map(t=><option key={t}>{t}</option>)}</select></Field>
+     <Field label="Name" required><input value={epForm.name} onChange={e=>setEpForm({...epForm,name:e.target.value})} required placeholder="e.g. Acme ServiceNow Prod"/></Field>
+     <Field label="Base URL" required><input value={epForm.base_url} onChange={e=>setEpForm({...epForm,base_url:e.target.value})} required placeholder="https://acme.service-now.com"/></Field>
+     <Field label="Allowed Host" required><input value={epForm.allowed_host} onChange={e=>setEpForm({...epForm,allowed_host:e.target.value})} required placeholder="acme.service-now.com"/></Field>
+     <div className="form-actions form-grid-span-all"><Button type="submit" loading={mutation.loading}>Register endpoint</Button></div>
+    </form>:<InlineNotice tone="info">Endpoint registration requires integrations.manage permission.</InlineNotice>}
+   </Section>
+   <Section title="Configured endpoints & transactional outbox" actions={canIntegrations?<Button size="sm" variant="outline" loading={mutation.loading} onClick={async()=>{await mutation.run(()=>api.processIntegrationOutbox({project_id:activeProjectId||undefined}));await outboxLoader.reload();}}>Flush Outbox Now</Button>:null}>
+    <DataTable caption="Integration endpoints" rows={endpointsLoader.data?.items||[]} rowKey={e=>e.endpoint_id} columns={[
+     {key:"name",label:"Endpoint"},{key:"connector_type",label:"Type",render:e=><StatusBadge value={e.connector_type}/>},{key:"allowed_host",label:"Allowlisted Host"},{key:"enabled",label:"Status",render:e=><StatusBadge value={e.enabled?"ACTIVE":"DISABLED"}/>},
+    ]} emptyTitle="No external connectors" emptyMessage="Register ServiceNow, Splunk HEC, Catalyst Center, or Webhook endpoints above."/>
+    <div className="mt-4"><DataTable caption="Integration outbox" rows={outboxLoader.data?.items||[]} rowKey={o=>o.outbox_id} columns={[
+     {key:"event_type",label:"Event"},{key:"entity_id",label:"Entity"},{key:"status",label:"Status",render:o=><StatusBadge value={o.status}/>},{key:"attempt_count",label:"Attempts"},{key:"last_error",label:"Error",render:o=>o.last_error||"—"},
+     {key:"act",label:"Action",render:o=>["RETRYING","DEAD_LETTER"].includes(o.status)&&canIntegrations?<Button size="sm" variant="outline" onClick={async()=>{await api.retryIntegrationOutbox(o.outbox_id);await outboxLoader.reload();}}>Retry</Button>:"—"},
+    ]} emptyTitle="Outbox empty" emptyMessage="All enterprise domain events have been delivered cleanly."/></div>
+   </Section>
+  </>:null}
   {administrator&&opsMode==="waivers"?<>
   <Section title="Release waiver" subtitle="Owner/Admin only. Waivers should be narrowly scoped, justified and time-limited."><form className="form-grid" onSubmit={createWaiver}><Field label="Scope"><select value={waiver.scope} onChange={e=>update(setWaiver,waiver,"scope",e.target.value)}><option>TEST</option><option>RUN</option><option>REGRESSION</option><option>RELEASE</option></select></Field><Field label="Target ID"><input value={waiver.target_id} onChange={e=>update(setWaiver,waiver,"target_id",e.target.value)} required/></Field><Field label="Issue code"><input value={waiver.issue_code} onChange={e=>update(setWaiver,waiver,"issue_code",e.target.value)} required/></Field><Field label="Expires at"><input type="datetime-local" value={waiver.expires_at} onChange={e=>update(setWaiver,waiver,"expires_at",e.target.value)}/></Field><Field label="Reason"><textarea value={waiver.reason} onChange={e=>update(setWaiver,waiver,"reason",e.target.value)} required/></Field><div className="form-actions"><Button type="submit" loading={mutation.loading}>Create waiver</Button></div></form></Section>
   <Section title="Active release waivers" subtitle="Only active, non-expired waiver records are listed."><DataTable caption="Active release waivers" rows={waiverLoader.data?.items||[]} rowKey={item=>item.waiver_id} columns={[{key:"scope",label:"Scope"},{key:"target_id",label:"Target"},{key:"issue_code",label:"Issue"},{key:"reason",label:"Reason"},{key:"created_by",label:"Created by"},{key:"expires_at",label:"Expires",render:item=>formatDate(item.expires_at)}]} emptyTitle="No active waivers" emptyMessage="No active waiver records are available."/></Section>
   </>:null}
   {administrator&&opsMode==="sync"?<Section title="Offline synchronization queue" subtitle="Read-only Runner-local queue status. Local Runs remain authoritative until an outbound HTTPS acknowledgement is persisted."><div className="metric-summary-strip">{Object.entries(syncQueueLoader.data?.summary||{}).map(([state,count])=><span key={state}>{state.replaceAll("_"," ")}: <strong>{count}</strong></span>)}</div>{syncQueueLoader.loading?<InlineNotice>Loading local queue…</InlineNotice>:null}{syncQueueLoader.error?<InlineNotice tone="danger">{syncQueueLoader.error.message}</InlineNotice>:null}<DataTable caption="Recent offline sync envelopes" rows={syncQueueLoader.data?.items||[]} rowKey={item=>item.envelope_id} columns={[{key:"state",label:"State",render:item=><StatusBadge value={item.state}/>},{key:"run_id",label:"Run"},{key:"attempt_count",label:"Attempts"},{key:"next_attempt_at",label:"Next retry",render:item=>formatDate(item.next_attempt_at)},{key:"updated_at",label:"Updated",render:item=>formatDate(item.updated_at)},{key:"last_error",label:"Last error",render:item=>item.last_error||"—"}]} emptyTitle="No offline envelopes" emptyMessage="No terminal Run snapshots are queued for synchronization."/><InlineNotice tone="warning">Synchronization is operator-triggered and outbound-only. Configure NETREGRESS_SYNC_URL and NETREGRESS_SYNC_TOKEN, then run <code>python scripts/netregress_sync.py</code>. This view does not mutate Run results or upload raw evidence.</InlineNotice></Section>:null}
-  <InlineNotice tone="warning">Firmware flash, rollback and release waivers change device state or release posture. The UI requires a second confirmation; the API independently enforces role, CSRF and idempotency controls.</InlineNotice>
+  <InlineNotice tone="warning">Firmware flash, rollback, feature flags and release waivers change device state or release posture. The UI requires confirmation; the API independently enforces role, CSRF and idempotency controls.</InlineNotice>
+  <ConfirmDialog open={Boolean(flagPrompt)} title={`${flagPrompt?.enabled?"Disable":"Enable"} ${flagPrompt?.flag_key}?`} message={flagPrompt?.description||"Toggle governance policy enforcement flag."} impact={flagPrompt?.flag_key==="regression_gate_enforce"&&flagPrompt?.enabled?"Disabling REGRESSION_GATE allows deployments without a passing covering regression Run.":"Changes take effect immediately across all API mutations and are written to immutable audit_events."} danger={Boolean(flagPrompt?.enabled)} confirmLabel={flagPrompt?.enabled?"Disable flag":"Enable flag"} loading={mutation.loading} onCancel={()=>setFlagPrompt(null)} onConfirm={toggleFeatureFlag}/>
   <ConfirmDialog open={Boolean(confirm)} title={confirm==="flash"?"Confirm firmware operation":confirm==="rollback"?"Confirm firmware rollback":"Confirm release waiver"} message={confirm==="flash"?"The Runner will validate the image path, digest, signature policy and device compatibility before the firmware operation. Proceed only with explicit authorization.":confirm==="rollback"?"Rollback changes the target device firmware. Confirm the device, Run and authorization reason before proceeding.":"This waiver changes release-governance state. Verify scope, issue code, expiry and justification."} confirmLabel={confirm==="flash"?"Start firmware operation":confirm==="rollback"?"Execute rollback":"Create waiver"} danger={confirm!=="waiver"} loading={mutation.loading} onCancel={()=>setConfirm(null)} onConfirm={executeConfirmed}/>
  </div>;
 }

@@ -24,7 +24,7 @@ def test_fresh_database_is_created_only_through_single_alembic_head(tmp_path):
     status = DatabaseMigrationManager(path).check()
 
     assert status.current_revision == status.head_revision
-    assert status.current_revision == "20261202_30"
+    assert status.current_revision == "20261209_32"
     assert status.is_up_to_date
     assert status.schema.is_clean
 
@@ -35,7 +35,7 @@ def test_fresh_database_is_created_only_through_single_alembic_head(tmp_path):
         authority = connection.execute(
             "SELECT value FROM schema_meta WHERE key='migration_authority'"
         ).fetchone()[0]
-        assert version == "40"
+        assert version == "42"
         assert authority == "alembic"
 
 
@@ -135,7 +135,7 @@ def test_pre_alembic_v11_database_is_backed_up_upgraded_and_preserved(tmp_path):
 
     result = manager.upgrade()
 
-    assert result.current_revision == result.head_revision == "20261202_30"
+    assert result.current_revision == result.head_revision == "20261209_32"
     assert result.is_up_to_date
     assert result.last_backup is not None
     assert result.last_backup.is_file()
@@ -159,7 +159,7 @@ def test_pre_alembic_v11_database_is_backed_up_upgraded_and_preserved(tmp_path):
         ).fetchone() is not None
         assert connection.execute(
             "SELECT value FROM schema_meta WHERE key='version'"
-        ).fetchone()[0] == "40"
+        ).fetchone()[0] == "42"
 
 
 def test_schema_drift_is_reported_without_silent_repair(tmp_path):
@@ -327,6 +327,14 @@ def test_existing_20260924_02_database_gets_forward_schema_reconciliation(tmp_pa
         ):
             connection.execute(f"DROP TRIGGER {trigger}")
         for index in (
+            "idx_firmware_compat_matrix_scope",
+            "idx_integration_outbox_pending",
+            "idx_integration_endpoints_scope",
+            "idx_user_topology_layouts_rev",
+            "idx_user_identities_username",
+            "idx_oidc_auth_states_provider",
+            "idx_change_requests_scope_status",
+            "idx_drift_records_device_detected_status",
             "idx_project_doc_revisions_doc",
             "idx_project_documents_scope",
             "idx_drift_records_device",
@@ -339,6 +347,13 @@ def test_existing_20260924_02_database_gets_forward_schema_reconciliation(tmp_pa
         ):
             connection.execute(f"DROP INDEX {index}")
         for table in (
+            "firmware_compatibility_matrix",
+            "integration_outbox",
+            "integration_endpoints",
+            "user_topology_layouts",
+            "user_identities",
+            "oidc_auth_states",
+            "oidc_providers",
             "evidence_fts",
             "project_document_revisions",
             "project_documents",
@@ -624,7 +639,7 @@ def test_existing_20260924_02_database_gets_forward_schema_reconciliation(tmp_pa
         connection.commit()
 
     status = DatabaseMigrationManager(path).upgrade()
-    assert status.current_revision == status.head_revision == "20261202_30"
+    assert status.current_revision == status.head_revision == "20261209_32"
     assert status.is_up_to_date
     with sqlite3.connect(path) as connection:
         assert connection.execute(
@@ -632,7 +647,7 @@ def test_existing_20260924_02_database_gets_forward_schema_reconciliation(tmp_pa
         ).fetchone() is not None
         assert connection.execute(
             "SELECT value FROM schema_meta WHERE key='version'"
-        ).fetchone()[0] == "40"
+        ).fetchone()[0] == "42"
 
 
 def test_database_operator_cli_commands(tmp_path):

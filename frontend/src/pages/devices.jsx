@@ -6,7 +6,8 @@ import {useAsyncLoader,useMutation} from "@/hooks";
 import {canPerform} from "@/permissions";
 import {OperationModeBar} from "@/components/operation-mode";
 import {useNotifications} from "@/components/notifications";
-import {AdvancedJsonEditor,CapabilitiesEditor,CredentialSelect,ScopeIndicator} from "@/components/resource-controls";
+import {AdvancedJsonEditor,CapabilitiesEditor,CredentialSelect,ResourceSelect,ScopeIndicator} from "@/components/resource-controls";
+import {navigate} from "@/router";
 import {Button,ConfirmDialog,DataTable,EmptyState,ErrorState,Field,InlineNotice,LoadingState,Section,StatusBadge} from "@/components/ui";
 import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from "@/components/ui/dialog";
 
@@ -52,6 +53,9 @@ export default function DevicesPage({user}){
   [projectId,labId,statusFilter],{enabled:Boolean(projectId),queryKey:"device-inventory-list"});
  const credentials=useAsyncLoader(()=>projectId&&typeof api.credentials==="function"?api.credentials(projectId):Promise.resolve({items:[]}),
   [projectId],{enabled:Boolean(projectId),queryKey:"device-inventory-credentials"});
+ const matrixLoader=useAsyncLoader(()=>projectId&&typeof api.firmwareMatrix==="function"?api.firmwareMatrix(projectId):Promise.resolve({items:[]}),
+  [projectId],{enabled:Boolean(projectId),queryKey:"device-firmware-matrix"});
+ const[matrixForm,setMatrixForm]=useState({vendor:"Cisco",hardware_model:"",firmware_version:"",support_tier:"RECOMMENDED"});
  const mutation=useMutation();
  const {notify}=useNotifications();
  const projectItems=projects.data?.items||[];
@@ -162,6 +166,7 @@ export default function DevicesPage({user}){
   <div className="module-intro"><div className="module-intro-icon"><RouterLucide size={18}/></div><div><strong>Managed device inventory</strong><p>Devices are owned by a Project and Lab. Secrets remain in the OS credential vault; the database stores only an opaque credential reference.</p></div></div>
   <OperationModeBar activeMode={mode} onModeChange={setMode} label="Device inventory modes" modes={[
    {id:"directory",label:"Inventory Directory",description:"Devices & actions",icon:RouterLucide,badge:(devices.data?.items||[]).length},
+   {id:"firmware",label:"Firmware Matrix",description:"Compatibility tiers & upgrade checks",icon:RouterLucide,badge:(matrixLoader.data?.items||[]).length},
    ...(canManage?[{id:"credentials",label:"Vault Linking",description:"Bind opaque credential IDs",icon:KeyRound}]:[]),
    ...(canRead?[{id:"observations",label:"Interface Observations",description:"Read-only SSH counters",icon:Activity}]:[]),
   ]}/>
@@ -212,6 +217,11 @@ export default function DevicesPage({user}){
     {key:"device_type",label:"Type & Status",render:item=><div className="stack" style={{gap:4}}><StatusBadge value={item.device_type}/>{item.status&&item.status!=="ACTIVE"?<StatusBadge value={item.status}/>:null}</div>},
     {key:"host",label:"Endpoint",render:item=><span className="mono">{item.host}:{item.port}</span>},
     {key:"vendor",label:"Hardware & Lab",render:item=><div className="run-table-identity"><span>{(item.vendor||"—")+(item.model?" · "+item.model:"")}</span><span className="muted">{labNameById[item.lab_id]||item.lab_id.slice(0,12)}</span></div>},
+    {key:"firmware_version",label:"Firmware",render:item=>{
+     const compat=Array.isArray(item.compatible_firmware_versions)&&item.compatible_firmware_versions.length;
+     const isOk=!item.firmware_version||!compat||item.compatible_firmware_versions.includes(item.firmware_version);
+     return <div className="stack" style={{gap:4}}><span>{item.firmware_version||"—"}</span>{item.firmware_version?<StatusBadge value={isOk?(compat?"COMPATIBLE":"UNDECLARED"):"INCOMPATIBLE"} kind="firmware"/>:null}</div>;
+    }},
     {key:"credential_id",label:"Vault reference",render:item=>item.credential_id?<code title={item.credential_id}>{item.credential_id}</code>:"Not linked"},
     {key:"actions",label:"Actions",render:item=>{
      const isArchived=(item.status||"ACTIVE")==="ARCHIVED";
@@ -245,6 +255,19 @@ export default function DevicesPage({user}){
    ]} emptyTitle="No counter samples" emptyMessage="The source has not returned any validated interface counters."/>
    <InlineNotice tone="info">Counters are source-observed values. Rates require at least two time-separated samples and are not inferred from a single snapshot. Virtual interface counters are not physical RF certification.</InlineNotice>
   </Section>:<EmptyState title="Select a device to inspect" message="Click History or Observe on any device in the Inventory Directory."/>):null}
+  {mode==="firmware"?<Section title="Firmware Compatibility Matrix" subtitle="Hardware-model firmware tiers evaluated before Configuration publish and Deployment.">
+   {canManage?<form className="form-grid" onSubmit={async e=>{e.preventDefault();await mutation.run(()=>api.importFirmwareMatrix({project_id:projectId,entries:[matrixForm]}));setMatrixForm({vendor:"Cisco",hardware_model:"",firmware_version:"",support_tier:"RECOMMENDED"});await matrixLoader.reload();}}>
+    <Field label="Vendor" required><input value={matrixForm.vendor} onChange={e=>setMatrixForm({...matrixForm,vendor:e.target.value})} required/></Field>
+    <Field label="Hardware Model" required><input value={matrixForm.hardware_model} onChange={e=>setMatrixForm({...matrixForm,hardware_model:e.target.value})} required placeholder="e.g. C9300-48P"/></Field>
+    <Field label="Firmware Version" required><input value={matrixForm.firmware_version} onChange={e=>setMatrixForm({...matrixForm,firmware_version:e.target.value})} required placeholder="e.g. 17.12.1"/></Field>
+    <Field label="Support Tier"><select value={matrixForm.support_tier} onChange={e=>setMatrixForm({...matrixForm,support_tier:e.target.value})}>{["RECOMMENDED","SUPPORTED","DEPRECATED","UNSUPPORTED"].map(t=><option key={t}>{t}</option>)}</select></Field>
+    <div className="form-actions form-grid-span-all"><Button type="submit" loading={mutation.loading}>Add compatibility entry</Button>{typeof api.createChangeRequest==="function"?<Button type="button" variant="outline" onClick={async()=>{const cr=await mutation.run(()=>api.createChangeRequest({project_id:projectId,lab_id:labId||labItems[0]?.lab_id,title:`Simulate firmware upgrade to ${matrixForm.firmware_version||"target"}`,change_type:"FIRMWARE",target_firmware_version:matrixForm.firmware_version||undefined}));navigate(`/changes/${encodeURIComponent(cr.change_id)}`);}}>Simulate upgrade regression</Button>:null}</div>
+   </form>:null}
+   <div className="mt-4"><DataTable caption="Project firmware compatibility matrix" rows={matrixLoader.data?.items||[]} rowKey={m=>m.matrix_id} columns={[
+    {key:"vendor",label:"Vendor"},{key:"hardware_model",label:"Model"},{key:"firmware_version",label:"Firmware"},
+    {key:"support_tier",label:"Tier",render:m=><StatusBadge value={m.support_tier} kind="firmware"/>},{key:"source",label:"Source"},
+   ]} emptyTitle="No matrix entries yet" emptyMessage="Import vendor/model entries manually or sync Catalyst Center from Operations."/></div>
+  </Section>:null}
   {mode==="credentials"&&canManage?<Section title="Link an OS-vault credential" subtitle="Select the target Device and choose an active vault credential registered for that Device.">
    <form className="form-grid" onSubmit={linkCredential}>
     <Field label="Device"><select value={selectedDeviceId} onChange={event=>{setSelectedDeviceId(event.target.value);setCredentialReference("");}} required><option value="">Select device</option>{activeDevices.map(item=><option key={item.device_id} value={item.device_id}>{item.name} · {item.vendor||item.device_type} · {item.host}</option>)}</select></Field>

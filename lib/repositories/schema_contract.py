@@ -170,7 +170,7 @@ EXPECTED_TABLE_COLUMNS = {
         "status", "topology_profile_id", "topology_revision_id", "topology_content_sha256",
         "intent_profile_id", "intent_revision_id", "configuration_profile_id",
         "configuration_revision_id", "target_firmware_version", "created_by", "created_at",
-        "approved_by", "approved_at", "deployed_at", "updated_at",
+        "approved_by", "approved_at", "deployed_at", "updated_at", "approval_comment", "metadata_json",
     ),
     "feature_flags": (
         "flag_key", "scope_type", "scope_id", "enabled", "config_json", "updated_by", "updated_at",
@@ -179,7 +179,7 @@ EXPECTED_TABLE_COLUMNS = {
         "drift_id", "project_id", "lab_id", "device_id", "observation_id",
         "config_revision_id", "intent_revision_id", "expected_hash", "observed_hash",
         "drift_fields_json", "severity", "status", "detected_at",
-        "resolved_at", "resolved_by", "resolution_note",
+        "resolved_at", "resolved_by", "resolution_note", "occurrence_count", "ignored",
     ),
     "project_documents": (
         "doc_id", "project_id", "topology_profile_id", "device_id", "doc_type",
@@ -192,6 +192,34 @@ EXPECTED_TABLE_COLUMNS = {
     ),
     "evidence_fts": (
         "entity_type", "entity_id", "project_id", "run_id", "device_id", "title", "body",
+    ),
+    "oidc_providers": (
+        "provider_id", "provider_type", "display_name", "issuer_url", "client_id",
+        "client_secret_credential_id", "tenant_id", "allowed_domains_json",
+        "default_role_id", "scopes", "enabled", "created_at", "updated_at", "created_by",
+    ),
+    "oidc_auth_states": (
+        "state_id", "provider_id", "code_verifier", "nonce", "redirect_uri", "expires_at", "consumed_at",
+    ),
+    "user_identities": (
+        "identity_id", "username", "provider_id", "issuer", "subject", "email", "last_login_at", "created_at",
+    ),
+    "user_topology_layouts": (
+        "layout_id", "username", "topology_revision_id", "positions_json", "viewport_json", "updated_at",
+    ),
+    "integration_endpoints": (
+        "endpoint_id", "project_id", "connector_type", "name", "base_url", "allowed_host",
+        "credential_id", "mtls_cert_credential_id", "allow_private_egress", "config_json",
+        "enabled", "created_by", "created_at", "updated_at",
+    ),
+    "integration_outbox": (
+        "outbox_id", "endpoint_id", "project_id", "event_type", "entity_type", "entity_id",
+        "idempotency_key", "payload_json", "status", "attempt_count", "next_attempt_at",
+        "delivered_at", "last_error", "created_at",
+    ),
+    "firmware_compatibility_matrix": (
+        "matrix_id", "project_id", "vendor", "hardware_model", "firmware_version",
+        "support_tier", "notes", "source", "created_by", "created_at", "updated_at",
     ),
 }
 
@@ -435,6 +463,14 @@ EXPECTED_INDEXES = (
     "idx_drift_records_device",
     "idx_project_documents_scope",
     "idx_project_doc_revisions_doc",
+    "idx_oidc_auth_states_provider",
+    "idx_user_identities_username",
+    "idx_user_topology_layouts_rev",
+    "idx_drift_records_device_detected_status",
+    "idx_change_requests_scope_status",
+    "idx_integration_endpoints_scope",
+    "idx_integration_outbox_pending",
+    "idx_firmware_compat_matrix_scope",
 )
 
 EXPECTED_FOREIGN_KEYS = {
@@ -586,6 +622,13 @@ EXPECTED_FOREIGN_KEYS = {
     ("drift_records", "device_id", "devices", "device_id"),
     ("project_documents", "project_id", "projects", "project_id"),
     ("project_document_revisions", "doc_id", "project_documents", "doc_id"),
+    ("oidc_auth_states", "provider_id", "oidc_providers", "provider_id"),
+    ("user_identities", "username", "users", "username"),
+    ("user_identities", "provider_id", "oidc_providers", "provider_id"),
+    ("user_topology_layouts", "username", "users", "username"),
+    ("user_topology_layouts", "topology_revision_id", "topology_revisions", "revision_id"),
+    ("integration_outbox", "endpoint_id", "integration_endpoints", "endpoint_id"),
+    ("firmware_compatibility_matrix", "project_id", "projects", "project_id"),
 }
 
 
@@ -707,9 +750,9 @@ def inspect_sqlite_schema(
                 f"schema_meta.alembic_revision is {metadata.get('alembic_revision')!r}; "
                 f"expected {head_revision!r}"
             )
-        if metadata.get("version") != "40":
+        if metadata.get("version") != "42":
             metadata_errors.append(
-                f"schema_meta.version is {metadata.get('version')!r}; expected '40'"
+                f"schema_meta.version is {metadata.get('version')!r}; expected '42'"
             )
     else:
         metadata_errors.append("schema_meta table is missing")

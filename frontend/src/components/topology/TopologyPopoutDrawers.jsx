@@ -54,7 +54,7 @@ export default function TopologyPopoutDrawers({
  presentationRevisions,presentationRevisionRows,savePresentationSnapshot,publishPresentationSnapshot,restorePresentationViewport,presentationDirty,activePresentationRevision,definitionRef,
  nativeReconciliations,nativeReconciliationSourceRows,nativeReconciliationSource,setNativeReconciliationSourceId,nativeReconciliationPresentation,createNativeReconciliation,nativeReconciliationBusy,nativeReconciliationRows,selectedNativeReconciliation,setSelectedNativeReconciliationId,nativeOperations,nativeOperationRows,
  // Provider & Console
- activeLabId,providerBinding,binding,bindingForm,setBindingForm,saveProviderBinding,providerBusy,providerCredentials,credentialRows,deviceRows,providerError,loadProviderCatalog,providerCatalog,makeApplyPlan,refreshReconciliation,providerPlan,confirmApply,setConfirmApply,applyPublishedTopology,reconciliation,selectedProviderNodeId,inspectSelectedProviderInterfaces,providerInterfaces,operateNode,lastApply,applyHistory,sessionLogs,api,runProvider,
+ activeLabId,providerBinding,binding,bindingForm,setBindingForm,saveProviderBinding,providerBusy,providerCredentials,credentialRows,deviceRows,providerError,loadProviderCatalog,providerCatalog,makeApplyPlan,refreshReconciliation,providerPlan,confirmApply,setConfirmApply,applyPublishedTopology,reconciliation,selectedProviderNodeId,inspectSelectedProviderInterfaces,providerInterfaces,operateNode,lastApply,applyHistory,sessionLogs,api,runProvider,driftRows=[],
 }){
  const close=()=>setActivePopout("");
 
@@ -307,6 +307,15 @@ export default function TopologyPopoutDrawers({
        <div className="operations-detail-row"><span>Missing links</span><strong>{reconciliation.missing_links.join(", ")||"None"}</strong></div>
        {selectedProviderNodeId?<Button type="button" variant="outline" onClick={inspectSelectedProviderInterfaces} loading={providerBusy}>Inspect selected node interfaces</Button>:null}
       </>:<p className="muted">No reconciliation result has been retrieved for this revision.</p>}
+      <div className="border-t border-border pt-3 space-y-2">
+       <div className="operations-detail-row"><span>Health &amp; Drift ({driftRows.length} open)</span><StatusBadge value={driftRows.length?"DRIFTED":"HEALTHY"} kind="status"/></div>
+       {driftRows.length?<DataTable caption="Open Lab Drift Records" rows={driftRows} rowKey={d=>d.drift_id} columns={[
+        {key:"device_id",label:"Device",render:d=><code>{d.device_id}</code>},
+        {key:"severity",label:"Severity",render:d=><StatusBadge value={d.severity} kind="drift"/>},
+        {key:"fields",label:"Fields",render:d=>(d.drift_fields||[]).map(f=>f.field).join(", ")||"—"},
+        {key:"status",label:"Status",render:d=><StatusBadge value={d.status}/>},
+       ]} emptyTitle="No open drift" emptyMessage="All observed devices match baselines."/>:<EmptyState title="All synced nodes healthy" message="Zero open drift records in this Lab scope."/>}
+      </div>
      </TabsContent>
      <TabsContent value="logs" className="space-y-2">
       {sessionLogs.length?sessionLogs.map(entry=><div className="topology-console-log" key={entry.id}><time>{new Date(entry.at).toLocaleTimeString()}</time><StatusBadge value={entry.level}/><span>{entry.message}</span></div>):<EmptyState title="No session activity" message="Editor actions appear here during this session."/>}

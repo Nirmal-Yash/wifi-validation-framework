@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import secrets
 from typing import Any, Mapping
 
@@ -148,11 +149,124 @@ class ChangeRequestService:
                 "FROM pipeline_executions WHERE change_request_id = ? ORDER BY created_at DESC LIMIT 50",
                 (change_id,),
             ).fetchall()
-        data = dict(row)
-        data["linked_runs"] = [dict(r) for r in runs]
-        data["linked_deployments"] = [dict(d) for d in deployments]
-        data["linked_pipelines"] = [dict(p) for p in pipelines]
+            data = dict(row)
+            try:
+                data["metadata"] = json.loads(data.pop("metadata_json", "{}") or "{}")
+            except ValueError:
+                data["metadata"] = {}
+            data["linked_runs"] = [dict(r) for r in runs]
+            data["linked_deployments"] = [dict(d) for d in deployments]
+            data["linked_pipelines"] = [dict(p) for p in pipelines]
+            data["risk_score"] = self._compute_risk_dict(connection, data, runs)
         return data
+
+    def _compute_risk_dict(self, connection: Any, change: Mapping[str, Any], runs: list[Any]) -> dict[str, Any]:
+        score = 0
+        factors: list[str] = []
+        if not runs:
+            score += 20
+            factors.append("No regression run linked yet (+20)")
+        else:
+            rejected = sum(1 for r in runs if str(r["outcome"] or "") in {"REJECTED", "UNVALIDATED"})
+            if rejected:
+                delta = min(40, rejected * 25)
+                score += delta
+                factors.append(f"{rejected} non-validated/rejected linked run(s) (+{delta})")
+
+        open_drifts = connection.execute(
+            "SELECT severity, COUNT(*) AS cnt FROM drift_records WHERE project_id = ? AND lab_id = ? AND status = 'OPEN' GROUP BY severity",
+            (change["project_id"], change["lab_id"]),
+        ).fetchall()
+        for dr in open_drifts:
+            sev = str(dr["severity"])
+            cnt = int(dr["cnt"])
+            if sev == "SECURITY":
+                score += min(40, cnt * 25)
+                factors.append(f"{cnt} open SECURITY drift record(s)")
+            elif sev == "FUNCTIONAL":
+                score += min(25, cnt * 10)
+                factors.append(f"{cnt} open FUNCTIONAL drift record(s)")
+
+        if change.get("target_firmware_version"):
+            from lib.services.firmware_compatibility import FirmwareCompatibilityPolicy
+
+            fw_policy = FirmwareCompatibilityPolicy(self.database)
+            devs = connection.execute(
+                "SELECT * FROM devices WHERE project_id = ? AND lab_id = ? AND status = 'ACTIVE'",
+                (change["project_id"], change["lab_id"]),
+            ).fetchall()
+            blocked = 0
+            for dev in devs:
+                ev = fw_policy.evaluate_device(dict(dev), str(change["target_firmware_version"]))
+                if ev["status"] == "BLOCK":
+                    blocked += 1
+            if blocked:
+                score += 35
+                factors.append(f"{blocked} device(s) incompatible with firmware {change['target_firmware_version']} (+35)")
+
+        bounded = min(100, max(0, score))
+        level = "CRITICAL" if bounded >= 75 else "HIGH" if bounded >= 45 else "MEDIUM" if bounded >= 20 else "LOW"
+        return {"score": bounded, "level": level, "factors": factors}
+
+    def get_timeline(self, change_id: str) -> list[dict[str, Any]]:
+        item = self.get(change_id)
+        events: list[dict[str, Any]] = [{
+            "step": "CREATED",
+            "title": "ChangeRequest created",
+            "actor": item["created_by"],
+            "timestamp": item["created_at"],
+            "status": "INFO",
+            "link": f"/changes/{change_id}",
+        }]
+        for run in item["linked_runs"]:
+            events.append({
+                "step": "REGRESSION_RUN",
+                "title": f"Regression Run {run['display_id']}",
+                "status": run["outcome"] or run["lifecycle"],
+                "timestamp": run["created_at"],
+                "entity_type": "RUN",
+                "entity_id": run["run_id"],
+                "link": f"/runs/{run['run_id']}",
+            })
+        for dep in item["linked_deployments"]:
+            events.append({
+                "step": "DEPLOYMENT",
+                "title": f"Config Deployment {dep['deployment_id']}",
+                "status": dep["status"],
+                "timestamp": dep.get("completed_at") or dep["created_at"],
+                "entity_type": "DEPLOYMENT",
+                "entity_id": dep["deployment_id"],
+            })
+        with self.database.connection() as conn:
+            audit_rows = conn.execute(
+                "SELECT audit_id, actor_username, action, occurred_at FROM audit_events WHERE resource_type='CHANGE_REQUEST' AND resource_id=? ORDER BY occurred_at ASC",
+                (change_id,),
+            ).fetchall()
+            drift_rows = conn.execute(
+                "SELECT drift_id, severity, status, detected_at FROM drift_records WHERE project_id=? AND lab_id=? ORDER BY detected_at DESC LIMIT 10",
+                (item["project_id"], item["lab_id"]),
+            ).fetchall()
+        for aud in audit_rows:
+            events.append({
+                "step": "AUDIT",
+                "title": aud["action"],
+                "actor": aud["actor_username"],
+                "status": "RECORDED",
+                "timestamp": aud["occurred_at"],
+                "link": f"/audit?resource_id={change_id}",
+            })
+        for drf in drift_rows:
+            events.append({
+                "step": "DRIFT",
+                "title": f"{drf['severity']} Drift {drf['drift_id']}",
+                "status": drf["status"],
+                "timestamp": drf["detected_at"],
+                "entity_type": "DRIFT_RECORD",
+                "entity_id": drf["drift_id"],
+                "link": f"/drift/{drf['drift_id']}",
+            })
+        events.sort(key=lambda e: str(e.get("timestamp") or ""))
+        return events
 
     def transition(
         self,
@@ -160,12 +274,19 @@ class ChangeRequestService:
         *,
         status: str,
         actor: str,
+        comment: str | None = None,
         require_peer_approval: bool = True,
+        require_comment: bool = False,
     ) -> dict[str, Any]:
+        import json
+
         next_status = str(status or "").strip().upper()
         if next_status not in _STATUSES:
             raise ChangeRequestError("unsupported ChangeRequest status")
         clean_actor = self._text(actor, "actor", maximum=128)
+        clean_comment = str(comment or "").strip()[:2000] or None
+        if require_comment and next_status in {"APPROVED", "REJECTED"} and not clean_comment:
+            raise ChangeRequestError("approval or rejection requires a review comment")
         now = self._now()
         with self.database.transaction(immediate=True) as connection:
             row = connection.execute(
@@ -189,8 +310,8 @@ class ChangeRequestService:
                 if require_peer_approval and str(row["created_by"]) == clean_actor:
                     raise ChangeRequestConflict("ChangeRequest approval requires a different authorized actor than creator")
                 connection.execute(
-                    "UPDATE change_requests SET status=?, approved_by=?, approved_at=?, updated_at=? WHERE change_id=?",
-                    (next_status, clean_actor, now, now, change_id),
+                    "UPDATE change_requests SET status=?, approved_by=?, approved_at=?, approval_comment=?, updated_at=? WHERE change_id=?",
+                    (next_status, clean_actor, now, clean_comment, now, change_id),
                 )
             elif next_status == "DEPLOYED":
                 connection.execute(
@@ -199,13 +320,80 @@ class ChangeRequestService:
                 )
             else:
                 connection.execute(
-                    "UPDATE change_requests SET status=?, updated_at=? WHERE change_id=?",
-                    (next_status, now, change_id),
+                    "UPDATE change_requests SET status=?, approval_comment=COALESCE(?, approval_comment), updated_at=? WHERE change_id=?",
+                    (next_status, clean_comment, now, change_id),
                 )
             self._audit(connection, clean_actor, f"CHANGE_REQUEST_{next_status}", change_id, {
-                "from_status": current, "to_status": next_status,
+                "project_id": row["project_id"],
+                "from_status": current,
+                "to_status": next_status,
+                "comment": clean_comment or "",
             })
+            if next_status in {"READY_FOR_APPROVAL", "DEPLOYED"}:
+                from lib.services.integration_outbox import IntegrationOutboxService
+
+                IntegrationOutboxService.enqueue_in_tx(
+                    connection,
+                    project_id=row["project_id"],
+                    event_type=f"CHANGE_{next_status}",
+                    entity_type="CHANGE_REQUEST",
+                    entity_id=change_id,
+                    payload={
+                        "change_id": change_id,
+                        "title": row["title"],
+                        "change_type": row["change_type"],
+                        "status": next_status,
+                        "actor": clean_actor,
+                    },
+                    idempotency_key=f"CHANGE_{next_status}:{change_id}:{now}",
+                )
         return self.get(change_id)
+
+    def advance_on_run_outcome(self, run_id: str, outcome: str) -> dict[str, Any] | None:
+        """Advance a DRAFT/VALIDATING ChangeRequest to READY_FOR_APPROVAL when a linked Run validates."""
+        if str(outcome or "").upper() != "VALIDATED":
+            return None
+        with self.database.connection() as conn:
+            row = conn.execute(
+                "SELECT change_request_id FROM runs WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+        change_id = row["change_request_id"] if row is not None else None
+        if not change_id:
+            return None
+        current = self.get(str(change_id))
+        if current["status"] in {"DRAFT", "VALIDATING"}:
+            return self.transition(
+                str(change_id),
+                status="READY_FOR_APPROVAL",
+                actor="regression-gate",
+                comment=f"Automatically marked READY_FOR_APPROVAL from validated Run {run_id}",
+            )
+        return current
+
+    def sync_external_approval(
+        self,
+        correlation_id: str,
+        *,
+        approved: bool,
+        comment: str,
+        actor: str = "servicenow-sync",
+    ) -> dict[str, Any]:
+        """Apply signed inbound ITSM approval/rejection webhook onto linked ChangeRequest."""
+        with self.database.connection() as conn:
+            row = conn.execute(
+                "SELECT change_id FROM change_requests WHERE change_id = ? OR json_extract(metadata_json, '$.servicenow_sys_id') = ? OR metadata_json LIKE ?",
+                (correlation_id, correlation_id, f'%"servicenow_sys_id"%"{correlation_id}"%'),
+            ).fetchone()
+        if row is None:
+            raise ChangeRequestNotFound(f"No matching ChangeRequest for external correlation {correlation_id}")
+        return self.transition(
+            str(row["change_id"]),
+            status="APPROVED" if approved else "REJECTED",
+            actor=actor,
+            comment=comment or ("Approved in external ITSM" if approved else "Rejected in external ITSM"),
+            require_peer_approval=False,
+        )
 
     def link_run(self, change_id: str, run_id: str) -> None:
         with self.database.transaction(immediate=True) as connection:

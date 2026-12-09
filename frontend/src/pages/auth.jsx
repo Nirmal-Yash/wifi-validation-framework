@@ -1,5 +1,6 @@
-import React,{useState} from "react";
+import React,{useEffect,useState} from "react";
 import {Activity,Eye,EyeOff,LockKeyhole,ShieldCheck,Wifi} from "lucide-react";
+import {api} from "@/api";
 import {Button,Field,InlineNotice} from "@/components/ui";
 import { NetRegressLogo } from "@/components/brand-logo";
 import {restrictedClipboardProps} from "@/lib/clipboard-guard";
@@ -11,6 +12,22 @@ export default function LoginPage({onLogin,onBootstrap,setupRequired=false,notic
  const[showPassword,setShowPassword]=useState(false);
  const[error,setError]=useState(null);
  const[loading,setLoading]=useState(false);
+ const[oidcProviders,setOidcProviders]=useState([]);
+ useEffect(()=>{
+  let active=true;
+  if(!setupRequired&&typeof api?.oidcProviders==="function"){
+   api.oidcProviders().then(res=>{if(active)setOidcProviders(res?.items||[]);}).catch(()=>{});
+  }
+  return()=>{active=false;};
+ },[setupRequired]);
+ const startOidc=async providerId=>{
+  setError(null);setLoading(true);
+  try{
+   const redirectUri=`${window.location.origin}/api/v1/auth/oidc/${encodeURIComponent(providerId)}/callback`;
+   const res=await api.startOidcAuthorize(providerId,{redirect_uri:redirectUri});
+   if(res?.authorization_url)window.location.assign(res.authorization_url);
+  }catch(err){setError(err);setLoading(false);}
+ };
  const submit=async event=>{
   event.preventDefault();setLoading(true);setError(null);
   try{
@@ -48,6 +65,14 @@ export default function LoginPage({onLogin,onBootstrap,setupRequired=false,notic
      {error?<InlineNotice tone="danger">{error.message||"Authentication failed."}</InlineNotice>:null}
      <Button className="login-submit" type="submit" loading={loading} disabled={!username.trim()||!password||(setupRequired&&(password.length<12||password!==confirmPassword||!onBootstrap))}>{setupRequired?"Create Owner account":"Sign in securely"} <LockKeyhole size={15}/></Button>
     </form>
+    {!setupRequired&&oidcProviders.length?<div className="mt-4 space-y-2 border-t pt-3" aria-label="Enterprise Single Sign-On">
+     <div className="text-xs font-medium text-muted-foreground">Or continue with Enterprise SSO (OIDC PKCE)</div>
+     <div className="grid gap-2">
+      {oidcProviders.map(idp=><Button key={idp.provider_id} type="button" variant="outline" className="w-full" disabled={loading} onClick={()=>startOidc(idp.provider_id)}>
+       Sign in with {idp.display_name} ({idp.provider_type==="ENTRA_ID"?"Microsoft Entra ID":idp.provider_type==="GOOGLE"?"Google":idp.provider_type})
+      </Button>)}
+     </div>
+    </div>:null}
     <div className="login-security"><ShieldCheck size={15}/><span>Protected by a server-validated session, secure transport controls and server-enforced role permissions.</span></div>
     <p className="login-setup-help">{setupRequired?"The Owner account is stored in this local workspace. Your password is never included in the app bundle.":"Use your assigned local Runner account. Contact your workspace Owner if access is unavailable."}</p>
    </div>

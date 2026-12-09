@@ -45,7 +45,7 @@ describe("shared application shell",()=>{
   await waitFor(()=>expect(summary.textContent).toContain("Project A"));
   expect(summary.textContent).toContain("Organization A");
   expect(await screen.findByText("GNS3 · bound · health unknown")).toBeTruthy();
-  expect(screen.getByRole("button",{name:"Search pages and workspace"})).toBeTruthy();
+  expect(screen.getByRole("button",{name:"Search pages, evidence, and entities"})).toBeTruthy();
  });
  it("updates Project and Lab choices when Organization changes",async()=>{
   api.workspaceOrganizations.mockResolvedValue({items:[
@@ -69,7 +69,7 @@ describe("shared application shell",()=>{
   renderShell(<AppShell user={{username:"viewer",role:"VIEWER",permissions:["workspace.read","topology.read"]}} routeName="dashboard" onLogout={vi.fn()}>
    <h2>Page content</h2>
   </AppShell>);
-  fireEvent.click(screen.getByRole("button",{name:"Search pages and workspace"}));
+  fireEvent.click(screen.getByRole("button",{name:"Search pages, evidence, and entities"}));
   const input=screen.getByRole("searchbox",{name:"Search NetRegress"});
   fireEvent.change(input,{target:{value:"topology"}});
   expect(await screen.findByRole("option",{name:/Topology studio/})).toBeTruthy();

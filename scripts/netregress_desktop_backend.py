@@ -57,9 +57,70 @@ def _check_desktop_runtime() -> int:
     return 0
 
 
+def _healthcheck_runtime() -> int:
+    """Run offline pre-launch self-diagnosis before Tauri opens the main window."""
+    import importlib
+    import json
+    import socket
+
+    checks: list[dict[str, object]] = []
+    ready = True
+
+    required_modules = (
+        "flask",
+        "werkzeug",
+        "cryptography",
+        "alembic",
+        "sqlalchemy",
+        "dashboard.app",
+        "lib.services.doctor",
+    )
+    missing_modules: list[str] = []
+    for mod in required_modules:
+        try:
+            importlib.import_module(mod)
+        except Exception as exc:
+            missing_modules.append(f"{mod}: {exc}")
+    if missing_modules:
+        ready = False
+        checks.append({"check_id": "python_modules", "status": "FAIL", "detail": "; ".join(missing_modules)})
+    else:
+        checks.append({"check_id": "python_modules", "status": "PASS", "detail": f"{len(required_modules)} runtime modules import cleanly"})
+
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        finally:
+            sock.close()
+        checks.append({"check_id": "loopback_bind", "status": "PASS", "detail": f"127.0.0.1 ephemeral bind verified (port {port})"})
+    except OSError as exc:
+        ready = False
+        checks.append({"check_id": "loopback_bind", "status": "FAIL", "detail": str(exc)})
+
+    try:
+        from lib.services.doctor import RunnerDoctor
+
+        doc_report = RunnerDoctor(ROOT).run(check_dashboard=False, include_lab_tools=False)
+        for item in doc_report.checks:
+            if item.check_id.startswith("python") or item.check_id.startswith("database") or item.check_id.startswith("runtime"):
+                checks.append({"check_id": f"doctor:{item.check_id}", "status": item.status, "detail": item.message})
+                if item.status == "FAIL":
+                    ready = False
+    except Exception as exc:
+        ready = False
+        checks.append({"check_id": "runner_doctor", "status": "FAIL", "detail": str(exc)})
+
+    print(json.dumps({"ready": ready, "checks": checks}, indent=2))
+    return 0 if ready else 1
+
+
 def main() -> int:
     if sys.argv[1:] == ["--check-desktop-runtime"]:
         return _check_desktop_runtime()
+    if sys.argv[1:] == ["--healthcheck"]:
+        return _healthcheck_runtime()
 
     child_result = _dispatch_frozen_child(sys.argv[1:])
     if child_result is not None:

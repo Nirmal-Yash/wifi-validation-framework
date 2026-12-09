@@ -2910,6 +2910,201 @@ paths:
         "200": {description: Live onboarding checklist}
         "403": {description: Caller lacks `knowledge.read`}
         "404": {description: Project not found}
+  /audit-events:
+    get:
+      operationId: listAuditEvents
+      summary: Query immutable audit_events and cryptographic hash-chain status (`audit.read`)
+      responses:
+        "200": {description: Filtered audit events and integrity summary}
+        "400": {description: Invalid filter arguments}
+        "403": {description: Caller lacks `audit.read`}
+  /audit-events/export:
+    get:
+      operationId: exportAuditEvents
+      summary: Export tamper-evident audit trail in CSV or JSON format (`audit.export`)
+      responses:
+        "200": {description: Downloadable audit export}
+        "400": {description: Invalid format}
+        "403": {description: Caller lacks `audit.export`}
+  /auth/oidc/providers:
+    get:
+      operationId: listPublicOidcProviders
+      security: []
+      summary: List enabled public OIDC Identity Providers for login UI
+      responses:
+        "200": {description: Enabled public OIDC providers}
+  /auth/oidc/{provider_id}/authorize:
+    post:
+      operationId: startOidcAuthorize
+      security: []
+      parameters:
+        - {name: provider_id, in: path, required: true, schema: {type: string}}
+      summary: Start PKCE OIDC authorization flow
+      responses:
+        "200": {description: Authorization redirect URL and state}
+        "400": {description: OIDC configuration error}
+        "404": {description: Provider not found}
+  /auth/oidc/{provider_id}/callback:
+    get:
+      operationId: completeOidcCallback
+      security: []
+      parameters:
+        - {name: provider_id, in: path, required: true, schema: {type: string}}
+      summary: Complete PKCE OIDC callback, verify RS256 ID token against JWKS, and issue session
+      responses:
+        "200": {description: Authenticated session profile}
+        "400": {description: Missing parameters}
+        "401": {description: Token verification failed}
+        "404": {description: Provider not found}
+  /admin/oidc/providers:
+    get:
+      operationId: listAdminOidcProviders
+      summary: List configured OIDC providers (`users.read`)
+      responses:
+        "200": {description: OIDC provider configurations}
+        "403": {description: Forbidden}
+    post:
+      operationId: createAdminOidcProvider
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      summary: Register an Entra ID or Google OIDC provider (`users.manage`)
+      responses:
+        "201": {description: Provider registered}
+        "400": {description: Invalid provider payload}
+        "403": {description: Forbidden}
+  /changes/{change_id}/timeline:
+    get:
+      operationId: getChangeTimeline
+      parameters:
+        - {name: change_id, in: path, required: true, schema: {type: string}}
+      summary: Chronological ChangeRequest lifecycle timeline (`changes.read`)
+      responses:
+        "200": {description: Change timeline items}
+        "403": {description: Forbidden}
+        "404": {description: ChangeRequest not found}
+  /drift/{drift_id}:
+    get:
+      operationId: getDriftRecord
+      parameters:
+        - {name: drift_id, in: path, required: true, schema: {type: string}}
+      summary: Inspect single drift record and diff fields (`devices.read`)
+      responses:
+        "200": {description: Drift record}
+        "403": {description: Forbidden}
+        "404": {description: Drift record not found}
+  /drift/reconcile:
+    post:
+      operationId: reconcileLabDrift
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      summary: Run scheduled/manual drift reconciliation for active lab snapshots (`drift.manage`)
+      responses:
+        "200": {description: Reconciliation summary}
+        "400": {description: Missing project_id}
+        "403": {description: Forbidden}
+  /firmware/matrix:
+    get:
+      operationId: listFirmwareMatrix
+      summary: List Project firmware compatibility matrix (`devices.read`)
+      responses:
+        "200": {description: Compatibility matrix entries}
+        "400": {description: Missing project_id}
+        "403": {description: Forbidden}
+  /firmware/matrix/import:
+    post:
+      operationId: importFirmwareMatrix
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      summary: Bulk import vendor/model firmware compatibility entries (`devices.manage`)
+      responses:
+        "200": {description: Imported entries}
+        "400": {description: Invalid matrix payload}
+        "403": {description: Forbidden}
+  /integrations/endpoints:
+    get:
+      operationId: listIntegrationEndpoints
+      summary: List configured ITSM/SIEM/Catalyst integration endpoints (`integrations.read`)
+      responses:
+        "200": {description: Endpoint list}
+        "403": {description: Forbidden}
+    post:
+      operationId: createIntegrationEndpoint
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      summary: Register allowlisted ServiceNow, Splunk HEC, Catalyst Center, or webhook endpoint (`integrations.manage`)
+      responses:
+        "201": {description: Endpoint registered}
+        "400": {description: Invalid or disallowed URL}
+        "403": {description: Forbidden}
+  /integrations/outbox:
+    get:
+      operationId: listIntegrationOutbox
+      summary: List transactional integration outbox deliveries (`integrations.read`)
+      responses:
+        "200": {description: Outbox items}
+        "403": {description: Forbidden}
+  /integrations/outbox/process:
+    post:
+      operationId: processIntegrationOutbox
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      summary: Deliver due pending/retrying outbox items (`integrations.manage`)
+      responses:
+        "200": {description: Batch processing summary}
+        "403": {description: Forbidden}
+  /integrations/outbox/{outbox_id}/retry:
+    post:
+      operationId: retryIntegrationOutboxItem
+      parameters:
+        - {name: outbox_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Retry a failed or dead-letter outbox delivery (`integrations.manage`)
+      responses:
+        "200": {description: Retry batch summary}
+        "403": {description: Forbidden}
+        "404": {description: Outbox item not found}
+  /integrations/catalyst-center/sync:
+    post:
+      operationId: syncCatalystCenter
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      summary: Synchronize Catalyst Center inventory and SWIM compatibility matrix (`integrations.manage`)
+      responses:
+        "200": {description: Sync summary}
+        "400": {description: Invalid payload}
+        "403": {description: Forbidden}
+        "404": {description: Endpoint not found}
+        "502": {description: Upstream Catalyst sync error}
+  /integrations/servicenow/webhook:
+    post:
+      operationId: servicenowIntegrationWebhook
+      security: []
+      summary: Signed HMAC webhook syncing ServiceNow approval/rejection back to ChangeRequest
+      responses:
+        "200": {description: Synced ChangeRequest}
+        "401": {description: Invalid HMAC signature}
+        "403": {description: Webhook unconfigured}
+        "404": {description: Endpoint or ChangeRequest not found}
+  /topologies/revisions/{revision_id}/layout:
+    get:
+      operationId: getTopologyUserLayout
+      parameters:
+        - {name: revision_id, in: path, required: true, schema: {type: string}}
+      summary: Fetch per-user canvas layout offsets (`topology.read`)
+      responses:
+        "200": {description: Per-user canvas positions and viewport}
+        "403": {description: Forbidden}
+    put:
+      operationId: saveTopologyUserLayout
+      parameters:
+        - {name: revision_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Save per-user canvas node offsets (`topology.read`)
+      responses:
+        "200": {description: Saved layout}
+        "403": {description: Forbidden}
+    delete:
+      operationId: resetTopologyUserLayout
+      parameters:
+        - {name: revision_id, in: path, required: true, schema: {type: string}}
+      summary: Discard per-user canvas node offsets (`topology.read`)
+      responses:
+        "200": {description: Layout cleared}
+        "403": {description: Forbidden}
 
 components:
   parameters:

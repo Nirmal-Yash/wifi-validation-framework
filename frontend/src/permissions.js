@@ -12,6 +12,10 @@ export const ROUTE_PERMISSIONS=Object.freeze({
  workspace:["workspace.read"],devices:["devices.read"],topologies:["topology.read"],"network-intent":["network_intent.read"],
  credentials:["credentials.read"],configuration:["configurations.read"],pipelines:["pipelines.read"],infrastructure:["infrastructure.read"],
  administration:["users.read","roles.read","permissions.read","audit.read"],
+ changes:["changes.read"],change:["changes.read"],
+ drift:["devices.read","workspace.read"],"drift-detail":["devices.read","workspace.read"],
+ knowledge:["knowledge.read","workspace.read"],"knowledge-doc":["knowledge.read","workspace.read"],
+ audit:["audit.read"],
  "getting-started":[],docs:[],
 });
 const LEGACY_PERMISSION_ALIAS=Object.freeze({
@@ -35,6 +39,8 @@ const LEGACY_PERMISSION_ALIAS=Object.freeze({
  "infrastructure.read":"view","infrastructure.manage":"admin","infrastructure.approve":"admin","infrastructure.execute":"admin","infrastructure.destroy":"admin","infrastructure.reconcile":"admin",
  "changes.read":"view","changes.manage":"execute","changes.approve":"admin",
  "drift.manage":"execute",
+ "audit.export":"admin",
+ "integrations.read":"view","integrations.manage":"admin",
  "knowledge.read":"view","knowledge.manage":"execute","knowledge.publish":"admin",
 });
 export function canPerform(subject,permission,projectId=null){

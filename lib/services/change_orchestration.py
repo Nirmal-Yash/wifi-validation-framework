@@ -30,6 +30,56 @@ def authorize_resource(
     return require_permission(permission, project_id=project_id, global_scope=global_scope)
 
 
+def authorize_action(
+    identity_store: Any,
+    subject: Mapping[str, Any] | None,
+    action: str,
+    *,
+    resource_type: str | None = None,
+    resource_id: str | None = None,
+    project_id: str | None = None,
+    global_scope: bool = False,
+) -> bool:
+    """Centralized default-deny authorization policy evaluating actor, permission, and resource scope."""
+    if not subject or not isinstance(subject, Mapping):
+        return False
+    username = str(subject.get("username") or "").strip()
+    if not username or not action:
+        return False
+    projects = tuple(subject.get("projects") or ())
+    wildcard = projects == ("*",) or str(subject.get("workspace_scope") or "").upper() == "WILDCARD"
+    if not global_scope and not project_id and not wildcard:
+        return False
+    if identity_store is None:
+        return False
+    allowed = bool(
+        identity_store.authorize(
+            username,
+            action,
+            None if global_scope else project_id,
+            wildcard=wildcard,
+        )
+    )
+    if not allowed or not resource_type or not resource_id or global_scope:
+        return allowed
+    # Resource-scoped check: verify resource belongs to the authorized project when persisted.
+    query_map = {
+        "CHANGE_REQUEST": "SELECT project_id FROM change_requests WHERE change_id = ?",
+        "DRIFT_RECORD": "SELECT project_id FROM drift_records WHERE drift_id = ?",
+        "KNOWLEDGE_DOC": "SELECT project_id FROM project_documents WHERE doc_id = ?",
+        "DEVICE": "SELECT project_id FROM devices WHERE device_id = ?",
+        "RUN": "SELECT project_id FROM runs WHERE run_id = ?",
+    }
+    sql = query_map.get(str(resource_type).upper())
+    if sql is None:
+        return allowed
+    with identity_store.database.connection() as conn:
+        row = conn.execute(sql, (str(resource_id),)).fetchone()
+    if row is None:
+        return allowed
+    return str(row["project_id"] or "") == str(project_id or "")
+
+
 class ChangeOrchestrationError(RuntimeError):
     """Raised when preflight or orchestration blocks an operation."""
 
@@ -141,6 +191,19 @@ class ChangeOrchestrationService:
         )
         if not impact["ready"]:
             blocking = [c for c in impact["checks"] if c["status"] == "BLOCK"]
+            non_fw_blockers = [c for c in blocking if c["code"] != "FIRMWARE_INCOMPATIBLE"]
+            if not non_fw_blockers and any(c["code"] == "FIRMWARE_INCOMPATIBLE" for c in blocking):
+                fw_check = next(c for c in blocking if c["code"] == "FIRMWARE_INCOMPATIBLE")
+                raise ChangeOrchestrationError(
+                    "FIRMWARE_INCOMPATIBLE",
+                    fw_check["detail"],
+                    409,
+                    details={
+                        "target": fw_check.get("target") or {"device_id": device_id},
+                        "remediation": fw_check.get("remediation"),
+                        "trace_id": trace,
+                    },
+                )
             non_reg_blockers = [c for c in blocking if c["code"] != "REGRESSION_REQUIRED"]
             if action == "deploy" and not non_reg_blockers and any(c["code"] == "REGRESSION_REQUIRED" for c in blocking):
                 reg_check = next(c for c in blocking if c["code"] == "REGRESSION_REQUIRED")

@@ -869,6 +869,35 @@ class PreflightReadinessService:
                     checks=checks,
                 )
 
+            if target_rev is not None:
+                try:
+                    rev_values = json.loads(target_rev["values_json"] or "{}")
+                except ValueError:
+                    rev_values = {}
+                target_fw = rev_values.get("target_firmware_version") if isinstance(rev_values, dict) else None
+                if target_fw:
+                    from lib.services.firmware_compatibility import FirmwareCompatibilityPolicy
+
+                    fw_policy = FirmwareCompatibilityPolicy(self.database)
+                    for affected in affected_devices:
+                        dev_row = connection.execute(
+                            "SELECT * FROM devices WHERE device_id = ?",
+                            (affected["device_id"],),
+                        ).fetchone()
+                        if dev_row is None:
+                            continue
+                        res = fw_policy.evaluate_device(dict(dev_row), str(target_fw))
+                        if res["status"] == "BLOCK":
+                            checks.append({
+                                "code": "FIRMWARE_INCOMPATIBLE",
+                                "category": "FIRMWARE",
+                                "status": "BLOCK",
+                                "title": "Target firmware incompatible with device",
+                                "detail": res["reason"],
+                                "remediation": f"Select a compatible firmware version ({res.get('compatible_versions') or []}) or update the compatibility matrix.",
+                                "target": {"device_id": dev_row["device_id"], "supported_versions": res.get("compatible_versions", [])},
+                            })
+
         impact = {
             "affected_labs": affected_labs,
             "affected_devices": affected_devices,

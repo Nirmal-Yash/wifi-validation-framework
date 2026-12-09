@@ -29,6 +29,13 @@ export function routeFor(pathname=window.location.pathname){
   if(path==="/pipelines")return{name:"pipelines"};
   if(path==="/infrastructure")return{name:"infrastructure"};
   if(path==="/administration")return{name:"administration"};
+  if(path==="/changes")return{name:"changes"};
+  if(parts[0]==="changes"&&parts.length===2)return{name:"change",changeId:safeDecode(parts[1])};
+  if(path==="/drift")return{name:"drift"};
+  if(parts[0]==="drift"&&parts.length===2)return{name:"drift-detail",driftId:safeDecode(parts[1])};
+  if(path==="/knowledge")return{name:"knowledge"};
+  if(parts[0]==="knowledge"&&parts.length===2)return{name:"knowledge-doc",docId:safeDecode(parts[1])};
+  if(path==="/audit")return{name:"audit"};
   if(path==="/getting-started")return{name:"getting-started"};
   if(path==="/docs")return{name:"docs"};
   if(path==="/activate")return{name:"account-access",mode:"activate"};

@@ -26,6 +26,13 @@ const BaselinesPage=lazy(()=>import("@/pages/system").then((m)=>({default:m.Base
 const OperationsPage=lazy(()=>import("@/pages/system").then((m)=>({default:m.OperationsPage})));
 const WorkspacePage=lazy(()=>import("@/pages/admin").then((m)=>({default:m.WorkspacePage})));
 const AdministrationPage=lazy(()=>import("@/pages/admin").then((m)=>({default:m.AdministrationPage})));
+const ChangesPage=lazy(()=>import("@/pages/changes"));
+const ChangeDetailPage=lazy(()=>import("@/pages/change"));
+const DriftPage=lazy(()=>import("@/pages/drift"));
+const DriftDetailPage=lazy(()=>import("@/pages/drift-detail"));
+const KnowledgePage=lazy(()=>import("@/pages/knowledge"));
+const KnowledgeDocPage=lazy(()=>import("@/pages/knowledge-doc"));
+const AuditPage=lazy(()=>import("@/pages/audit"));
 const CredentialsPage=lazy(()=>import("@/pages/configuration").then((m)=>({default:m.CredentialsPage})));
 const ConfigurationPage=lazy(()=>import("@/pages/configuration").then((m)=>({default:m.ConfigurationPage})));
 const DevicesPage=lazy(()=>import("@/pages/devices"));
@@ -115,6 +122,13 @@ export default function App(){
   case"pipelines":page=<PipelinesPage user={user}/>;break;
   case"infrastructure":page=<InfrastructurePage user={user}/>;break;
   case"administration":page=<AdministrationPage user={user}/>;break;
+  case"changes":page=<ChangesPage user={user}/>;break;
+  case"change":page=<ChangeDetailPage changeId={route.changeId} user={user}/>;break;
+  case"drift":page=<DriftPage user={user}/>;break;
+  case"drift-detail":page=<DriftDetailPage driftId={route.driftId} user={user}/>;break;
+  case"knowledge":page=<KnowledgePage user={user}/>;break;
+  case"knowledge-doc":page=<KnowledgeDocPage docId={route.docId} user={user}/>;break;
+  case"audit":page=<AuditPage user={user}/>;break;
   case"getting-started":page=<GettingStartedPage user={user}/>;break;
   case"docs":page=<DocsPage user={user}/>;break;
   default:page=<NotFound/>;break;

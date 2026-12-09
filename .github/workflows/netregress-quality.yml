@@ -16,6 +16,9 @@ on:
       - "requirements.txt"
       - "requirements.lock"
       - "scripts/generate_dependency_locks.sh"
+      - "scripts/install-deps.sh"
+      - "scripts/verify_toolchain_alignment.py"
+      - ".node-version"
       - "rust-toolchain.toml"
       - "scripts/netregress_security_audit.py"
       - "scripts/start_dashboard.sh"
@@ -55,6 +58,9 @@ on:
       - "requirements.txt"
       - "requirements.lock"
       - "scripts/generate_dependency_locks.sh"
+      - "scripts/install-deps.sh"
+      - "scripts/verify_toolchain_alignment.py"
+      - ".node-version"
       - "rust-toolchain.toml"
       - "scripts/netregress_security_audit.py"
       - "scripts/start_dashboard.sh"
@@ -99,9 +105,12 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: "22.22.2"
+      - name: Verify toolchain alignment & lockfile integrity
+        run: |
+          python scripts/verify_toolchain_alignment.py
       - name: Install pinned frontend dependencies
         working-directory: frontend
-        run: npm ci --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund && git diff --exit-code package-lock.json
       - name: Audit production frontend dependencies
         working-directory: frontend
         run: npm audit --omit=dev --audit-level=high
@@ -139,6 +148,7 @@ jobs:
           bash -n run_all.sh
           && bash -n scripts/start_dashboard.sh
           && bash -n scripts/generate_dependency_locks.sh
+          && bash -n scripts/install-deps.sh
           && bash -n wifi_lab_reprovision_robust.sh
       - name: Compile Linux lab provisioning services and CLI
         run: >-
@@ -241,6 +251,10 @@ jobs:
           tests/test_phase0_hardening.py
           tests/test_network_security_posture.py
           tests/test_topology_lifecycle_e2e.py
+          tests/test_toolchain_alignment.py
+          tests/test_test_registry.py
+          tests/test_oidc_identity.py
+          tests/test_enterprise_outbox_and_integrations.py
           ci_tests/test_release_gate.py
       - name: Repeat Linux locking, process and recovery reliability contracts
         run: python scripts/ci_reliability_gate.py --iterations 2 --timeout 600

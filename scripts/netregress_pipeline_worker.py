@@ -32,10 +32,14 @@ def main() -> int:
     )
     service = PipelineService(database)
     handlers = build_pipeline_handlers(database, vault)
+    from lib.services.integration_outbox import IntegrationOutboxService
+
+    outbox = IntegrationOutboxService(database, credential_vault=vault)
 
     while True:
         result = service.run_once(args.worker_id, handlers)
-        print(json.dumps(result or {"status": "IDLE"}, sort_keys=True, separators=(",", ":")))
+        outbox_res = outbox.process_batch(limit=20)
+        print(json.dumps({"pipeline": result or {"status": "IDLE"}, "outbox": outbox_res}, sort_keys=True, separators=(",", ":")))
         if args.poll_interval == 0 or args.once:
             return 0
         time.sleep(args.poll_interval)

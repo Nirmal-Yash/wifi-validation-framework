@@ -26,6 +26,7 @@ export function WorkspaceProvider({user,children}){
  const [error,setError]=useState("");
  const [retryKey,setRetryKey]=useState(0);
  const [contextResolved,setContextResolved]=useState(false);
+ const [opsDomainFocus,setOpsDomainFocus]=useState("all");
  const savedSelection=useRef(readSelection(username));
 
  useEffect(()=>{
@@ -140,8 +141,9 @@ export function WorkspaceProvider({user,children}){
   selectedOrganization,selectedProject,selectedLab,retry,
   organizationsLoading,projectsLoading,labsLoading,
   loading:organizationsLoading||projectsLoading||labsLoading,
-  error,selectOrganization,selectProject,selectLab
- }),[organizations,projects,labs,activeOrganizationId,activeProjectId,activeLabId,selectedOrganization,selectedProject,selectedLab,organizationsLoading,projectsLoading,labsLoading,error,retry,selectOrganization,selectProject,selectLab]);
+  error,selectOrganization,selectProject,selectLab,
+  opsDomainFocus,setOpsDomainFocus,
+ }),[organizations,projects,labs,activeOrganizationId,activeProjectId,activeLabId,selectedOrganization,selectedProject,selectedLab,organizationsLoading,projectsLoading,labsLoading,error,retry,selectOrganization,selectProject,selectLab,opsDomainFocus]);
  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }
 

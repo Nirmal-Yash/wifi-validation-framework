@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NetRegress — Runtime Setup & Self-Diagnosis</title>
+  <style>
+    :root { color-scheme: dark light; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 28px; background: #0f172a; color: #e2e8f0; line-height: 1.5; }
+    .card { max-width: 780px; margin: 0 auto; background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 24px; }
+    h1 { margin: 0 0 8px; font-size: 20px; }
+    p { margin: 0 0 16px; color: #94a3b8; font-size: 14px; }
+    .probe { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 8px; background: #0f172a; border: 1px solid #334155; margin-bottom: 8px; gap: 12px; }
+    .probe-status { font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+    .PASS { background: #14532d; color: #86efac; }
+    .FAIL { background: #7f1d1d; color: #fca5a5; }
+    pre { background: #020617; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; border: 1px solid #334155; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+    button { border: 1px solid #475569; background: #2563eb; color: #fff; border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
+    button.secondary { background: #334155; }
+    .status-note { margin-top: 12px; font-size: 13px; color: #93c5fd; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>NetRegress Runtime Self-Diagnosis</h1>
+    <p>One or more system libraries, binaries, or Python sidecar dependencies failed pre-launch checks. Resolve them below and click Retry.</p>
+    <section id="probe-list" aria-live="polite">Loading probe report...</section>
+    <h2>Tier 1 — Recommended System Package Command</h2>
+    <pre id="install-cmd">Detecting package manager...</pre>
+    <h2>Tier 2 — Guided Dependency Script</h2>
+    <pre id="script-cmd">install-deps.sh --check</pre>
+    <div class="actions">
+      <button type="button" id="copy-cmd">Copy install command</button>
+      <button type="button" class="secondary" id="export-diag">Export diagnostics JSON</button>
+      <button type="button" id="retry-btn">Retry Launch Checks</button>
+    </div>
+    <div id="status-note" class="status-note" role="status"></div>
+  </main>
+  <script src="/setup.js"></script>
+</body>
+</html>

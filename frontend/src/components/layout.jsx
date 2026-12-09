@@ -18,40 +18,51 @@ import {
  SidebarHeader,SidebarInset,SidebarMenu,SidebarMenuButton,SidebarMenuItem,
  SidebarProvider,SidebarTrigger,
 } from "@/components/ui/sidebar";
+import {Button,ScopeChip} from "@/components/ui";
 import {ThemeToggle} from "@/components/theme-toggle";
 import {WorkspaceProvider,useWorkspace} from "@/components/workspace-context";
 
+const GLOBAL_ROUTES=new Set(["administration","readiness","getting-started","docs","workspace","audit"]);
+const DOMAIN_NAV_HIGHLIGHTS={
+ wifi:new Set(["topologies","devices","telemetry"]),
+ network:new Set(["topologies","network-intent","configuration"]),
+ security:new Set(["drift","audit","operations","changes"]),
+ infrastructure:new Set(["pipelines","infrastructure","lab-health"]),
+};
+
 const navGroups=[
- {title:"Workspace",items:[
+ {title:"Operate",items:[
   ["dashboard","/","Overview",LayoutDashboard],
-  ["runs","/runs","Validation runs",ClipboardList],
-  ["artifacts","/artifacts","Evidence library",FileArchive],
-  ["readiness","/readiness","System readiness",ShieldCheck],
-  ["workspace","/workspace","Projects & labs",LayoutDashboard],
- ]},
- {title:"Configuration",items:[
-  ["credentials","/credentials","Credentials",KeyRound],
-  ["configuration","/configuration","Configuration profiles",Settings2],
-  ["devices","/devices","Device inventory",Router],
   ["topologies","/topologies","Topology studio",Workflow],
-  ["network-intent","/network-intent","Network intent",Workflow],
+  ["devices","/devices","Device inventory",Router],
+  ["configuration","/configuration","Configuration profiles",Settings2],
+  ["credentials","/credentials","Credentials",KeyRound],
+  ["workspace","/workspace","Projects & labs",LayoutDashboard],
+  ["readiness","/readiness","System readiness",ShieldCheck],
+ ]},
+ {title:"Validate",items:[
+  ["changes","/changes","Changes",FileCheck2],
+  ["runs","/runs","Validation runs",ClipboardList],
   ["pipelines","/pipelines","Pipelines",Workflow],
   ["infrastructure","/infrastructure","Infrastructure",Workflow],
- ]},
- {title:"Quality",items:[
   ["regressions","/regressions","Regression analysis",GitCompare],
   ["performance","/performance","Performance",BarChart3],
+ ]},
+ {title:"Observe",items:[
+  ["drift","/drift","Drift",ShieldCheck],
+  ["audit","/audit","Audit log",ClipboardList],
+  ["network-intent","/network-intent","Network intent",Workflow],
   ["telemetry","/telemetry","WiFi telemetry",Wifi],
   ["lab-health","/lab-health","Lab health",Activity],
+  ["artifacts","/artifacts","Evidence library",FileArchive],
  ]},
- {title:"Administration",items:[
+ {title:"Govern",items:[
+  ["knowledge","/knowledge","Knowledge vault",BookOpen],
+  ["baselines","/baselines","Baselines",FileCheck2],
+  ["operations","/operations","Operations & flags",SlidersHorizontal],
   ["administration","/administration","Users & roles",Users],
  ]},
- {title:"Governance",items:[
-  ["baselines","/baselines","Baselines",FileCheck2],
-  ["operations","/operations","Operations",SlidersHorizontal],
- ]},
- {title:"Manual & Onboarding",items:[
+ {title:"Help",items:[
   ["getting-started","/getting-started","Getting started",Compass],
   ["docs","/docs","Engineering docs",BookOpen],
  ]},
@@ -76,10 +87,17 @@ const pageMeta={
  "network-intent":{section:"Configuration",title:"Network intent",description:"Author versioned vendor-neutral network intent, validate target capabilities and publish intent bound to an immutable topology revision."},
  pipelines:{section:"Operations",title:"Pipelines",description:"Create versioned Project/Lab workflows, queue approved operations, monitor execution and review recovery."},
  infrastructure:{section:"Operations",title:"Infrastructure",description:"Provision approved Lab-scoped infrastructure with isolated OpenTofu state, reviewed plans and reconciliation."},
- baselines:{section:"Governance",title:"Baselines",description:"Promote trusted Run evidence into reusable validation baselines."},
- operations:{section:"Governance",title:"Operations",description:"Perform explicitly authorized firmware and release-governance actions."},
- "getting-started":{section:"Onboarding",title:"Getting started",description:"Interactive onboarding checklist, live workspace verification, and role playbooks."},
- docs:{section:"Documentation",title:"Engineering manual",description:"Production architecture specifications, deployment runbooks, native codecs, and troubleshooting."},
+ baselines:{section:"Govern",title:"Baselines",description:"Promote trusted Run evidence into reusable validation baselines."},
+ operations:{section:"Govern",title:"Operations & feature flags",description:"Perform authorized firmware actions, manage feature flags, and monitor external integrations."},
+ changes:{section:"Validate",title:"Change requests",description:"Manage closed-loop ChangeRequests connecting topology/firmware changes, regression runs, and approvals."},
+ change:{section:"Validate",title:"Change request detail",description:"Inspect traceability timeline, regression gate status, firmware compatibility, and approvals."},
+ drift:{section:"Observe",title:"Drift monitoring",description:"Review configuration and observation drift classified across Cosmetic, Functional, and Security severity."},
+ "drift-detail":{section:"Observe",title:"Drift detail",description:"Compare expected vs. observed fields, resolve or escalate security drift, and trace auto-resolution."},
+ knowledge:{section:"Govern",title:"Knowledge vault",description:"Project-scoped Architecture Decision Records (ADRs), topology docs, and operational runbooks."},
+ "knowledge-doc":{section:"Govern",title:"Knowledge document",description:"Immutable versioned documentation and ADR review history."},
+ audit:{section:"Observe",title:"Audit log",description:"Query tamper-evident immutable audit events, verify SHA-256 chain integrity, and export compliance trails."},
+ "getting-started":{section:"Help",title:"Getting started",description:"Interactive onboarding checklist, live workspace verification, and role playbooks."},
+ docs:{section:"Help",title:"Engineering manual",description:"Production architecture specifications, deployment runbooks, native codecs, and troubleshooting."},
  "not-found":{section:"Navigation",title:"Page not found",description:"The requested URL does not match a NetRegress workspace route."},
 };
 function Brand(){
@@ -144,7 +162,10 @@ function AppShellContent({user,routeName,onLogout,children}){
   items:group.items.filter(([key])=>canAccessRoute(user,key)),
  })).filter(group=>group.items.length);
  const searchItems=visibleGroups.flatMap(group=>group.items.map(([key,href,label])=>({key,href,label,group:group.title})));
- const activeKey=routeName==="run"||routeName==="test"?"runs":routeName;
+ const activeKey=routeName==="run"||routeName==="test"?"runs":routeName==="change"?"changes":routeName==="drift-detail"?"drift":routeName==="knowledge-doc"?"knowledge":routeName;
+ const domainHighlightSet=DOMAIN_NAV_HIGHLIGHTS[workspace.opsDomainFocus]||null;
+ const isGlobalRoute=GLOBAL_ROUTES.has(routeName);
+ const scopeLabel=isGlobalRoute?"Global":workspace.selectedProject?`Scoped to: ${workspace.selectedProject.name}${workspace.selectedLab?` · ${workspace.selectedLab.name}`:""}`:"Scoped: select Project";
  const go=(event,href)=>{event.preventDefault();navigate(href);};
  return <TooltipProvider delayDuration={250}><SidebarProvider>
   <a className="skip-link" href="#main-content">Skip to main content</a>
@@ -166,9 +187,9 @@ function AppShellContent({user,routeName,onLogout,children}){
    </div>
    <SidebarContent role="navigation" aria-label="Primary navigation">
     {visibleGroups.map(group=><SidebarGroup key={group.title}>
-     <SidebarGroupLabel>{group.title}</SidebarGroupLabel>
+     <SidebarGroupLabel>{group.title}{group.title==="Operate"&&workspace.projects?.length?` (${workspace.projects.length})`:""}</SidebarGroupLabel>
      <SidebarMenu>{group.items.map(([key,href,label,Icon])=><SidebarMenuItem key={key}>
-      <SidebarMenuButton href={href} tooltip={label} isActive={activeKey===key} onClick={event=>go(event,href)}>
+      <SidebarMenuButton href={href} tooltip={label} isActive={activeKey===key} className={domainHighlightSet?.has(key)?"is-domain-highlight":""} onClick={event=>go(event,href)}>
        <Icon size={17} strokeWidth={1.8} aria-hidden="true"/><span>{label}</span>
       </SidebarMenuButton>
      </SidebarMenuItem>)}</SidebarMenu>
@@ -207,7 +228,7 @@ function AppShellContent({user,routeName,onLogout,children}){
     </div>
    </header>
    <main id="main-content" className={"content-body"+(routeName==="topologies"?" content-body--studio":routeName==="dashboard"?" content-body--dashboard":"")} tabIndex="-1">
-    {routeName==="topologies"||routeName==="dashboard"?null:<div className="content-intro"><div><div className="eyebrow">{meta.section}</div><h1>{meta.title}</h1><p>{meta.description}</p></div><div className="content-intro-meta"><span className="role-chip">{user.role}</span></div></div>}
+    {routeName==="topologies"||routeName==="dashboard"?null:<div className="content-intro"><div><div className="eyebrow">{meta.section}</div><h1>{meta.title}</h1><p>{meta.description}</p></div><div className="content-intro-meta"><ScopeChip label={scopeLabel} scoped={!isGlobalRoute&&Boolean(workspace.selectedProject)}/><span className="role-chip">{user.role}</span></div></div>}
     <div className="page-content" key={routeName+window.location.pathname+window.location.search}>{children}</div>
    </main>
    <footer className="app-footer"><span>NetRegress · Network validation platform</span><span>Local-first · Evidence-led validation</span></footer>

@@ -283,3 +283,109 @@ class SecurityPostureService:
             "audit_chain": audit_chain,
             "rate_limiter": limiter_stats,
         }
+
+    def list_audit_events(
+        self,
+        *,
+        actor: str | None = None,
+        action: str | None = None,
+        resource_type: str | None = None,
+        resource_id: str | None = None,
+        project_id: str | None = None,
+        from_ts: str | None = None,
+        to_ts: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Query immutable audit_events with optional filters plus hash-chain integrity status."""
+        clauses: list[str] = ["1=1"]
+        params: list[Any] = []
+        if actor:
+            clauses.append("actor_username = ?")
+            params.append(str(actor).strip())
+        if action:
+            clauses.append("action = ?")
+            params.append(str(action).strip().upper())
+        if resource_type:
+            clauses.append("resource_type = ?")
+            params.append(str(resource_type).strip().upper())
+        if resource_id:
+            clauses.append("resource_id = ?")
+            params.append(str(resource_id).strip())
+        if project_id:
+            clauses.append("details_json LIKE ?")
+            params.append(f'%"project_id":"{str(project_id).strip()}"%')
+        if from_ts:
+            clauses.append("occurred_at >= ?")
+            params.append(str(from_ts).strip())
+        if to_ts:
+            clauses.append("occurred_at <= ?")
+            params.append(str(to_ts).strip())
+        where_clause = " AND ".join(clauses)
+        bounded_limit = max(1, min(500, int(limit)))
+        bounded_offset = max(0, int(offset))
+
+        with self.database.connection() as connection:
+            total = int(
+                connection.execute(
+                    f"SELECT COUNT(*) FROM audit_events WHERE {where_clause}",
+                    tuple(params),
+                ).fetchone()[0]
+            )
+            rows = connection.execute(
+                f"SELECT * FROM audit_events WHERE {where_clause} ORDER BY occurred_at DESC, audit_id DESC LIMIT ? OFFSET ?",
+                tuple([*params, bounded_limit, bounded_offset]),
+            ).fetchall()
+
+        items: list[dict[str, Any]] = []
+        prev_hash = GENESIS_CHAIN_HASH
+        for row in reversed(rows):
+            digest = self._event_digest(prev_hash, row)
+            prev_hash = digest
+            try:
+                details = json.loads(row["details_json"] or "{}")
+            except ValueError:
+                details = {}
+            items.append({
+                "audit_id": row["audit_id"],
+                "actor_username": row["actor_username"],
+                "action": row["action"],
+                "resource_type": row["resource_type"],
+                "resource_id": row["resource_id"],
+                "details": details,
+                "occurred_at": row["occurred_at"],
+                "integrity_hash": digest,
+            })
+        items.reverse()
+        return {
+            "total": total,
+            "limit": bounded_limit,
+            "offset": bounded_offset,
+            "items": items,
+            "chain_integrity": self.verify_audit_chain(),
+        }
+
+    def export_audit_events(self, *, fmt: str = "json", **filters: Any) -> tuple[str, str]:
+        """Render audit events in CSV or JSON format for external SIEM/compliance export."""
+        import csv
+        import io
+
+        data = self.list_audit_events(limit=500, **filters)
+        norm = str(fmt or "json").strip().lower()
+        if norm == "csv":
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            writer.writerow(["audit_id", "occurred_at", "actor_username", "action", "resource_type", "resource_id", "integrity_hash", "details_json"])
+            for item in data["items"]:
+                writer.writerow([
+                    item["audit_id"],
+                    item["occurred_at"],
+                    item["actor_username"],
+                    item["action"],
+                    item["resource_type"],
+                    item["resource_id"],
+                    item["integrity_hash"],
+                    json.dumps(item["details"], sort_keys=True, separators=(",", ":")),
+                ])
+            return buf.getvalue(), "text/csv; charset=utf-8"
+        return json.dumps(data, indent=2, sort_keys=True), "application/json; charset=utf-8"

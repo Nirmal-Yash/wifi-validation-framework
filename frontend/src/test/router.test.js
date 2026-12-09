@@ -22,6 +22,10 @@ describe("routeFor & navigate traversal",()=>{
       ["/network-intent",{name:"network-intent"}],
       ["/pipelines",{name:"pipelines"}],
       ["/infrastructure",{name:"infrastructure"}],
+      ["/changes",{name:"changes"}],
+      ["/drift",{name:"drift"}],
+      ["/knowledge",{name:"knowledge"}],
+      ["/audit",{name:"audit"}],
       ["/administration",{name:"administration"}],
       ["/getting-started",{name:"getting-started"}],
       ["/docs",{name:"docs"}],
@@ -38,6 +42,9 @@ describe("routeFor & navigate traversal",()=>{
     expect(routeFor("/runs/run-123")).toEqual({name:"run",runId:"run-123"});
     expect(routeFor("/runs/run%20alpha/tests/result%2F7")).toEqual({name:"test",runId:"run alpha",testResultId:"result/7"});
     expect(routeFor("/runs/?launch=1")).toEqual({name:"runs"});
+    expect(routeFor("/changes/cr-42")).toEqual({name:"change",changeId:"cr-42"});
+    expect(routeFor("/drift/drf%201")).toEqual({name:"drift-detail",driftId:"drf 1"});
+    expect(routeFor("/knowledge/doc%2F1")).toEqual({name:"knowledge-doc",docId:"doc/1"});
   });
 
   it("returns not-found for unknown paths and malformed run subpaths",()=>{

@@ -1,7 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import {
  Activity,Cable,CheckSquare,ClipboardPaste,Copy,Crosshair,GitCommit,Grid3X3,
- LayoutGrid,Maximize2,PanelLeftClose,PanelLeftOpen,Plus,Redo2,Search,SlidersHorizontal,
+ Layers,LayoutGrid,Map as MapIcon,Maximize2,PanelLeftClose,PanelLeftOpen,Plus,Redo2,RotateCcw,Search,SlidersHorizontal,
  SquareDashedMousePointer,Terminal,Trash2,Undo2,Upload,ZoomIn,ZoomOut,
 } from "lucide-react";
 import {api} from "@/api";
@@ -281,7 +281,12 @@ export default function TopologyStudioPage({user}){
  const canApplyTopology=canPerform(user,"topology.apply",projectId||null);
  const canManageDevices=canPerform(user,"devices.manage",projectId||null);
  const [roleFilter,setRoleFilter]=useState("ALL");
+ const [zoneFilter,setZoneFilter]=useState("ALL");
  const [healthFilter,setHealthFilter]=useState("ALL");
+ const [layoutMode,setLayoutMode]=useState("LOGICAL");
+ const [showMinimap,setShowMinimap]=useState(true);
+ const [userLayoutDirty,setUserLayoutDirty]=useState(false);
+ const [savingLayout,setSavingLayout]=useState(false);
  const [syncDevicesBusy,setSyncDevicesBusy]=useState(false);
  const driftRecords=useAsyncLoader(()=>projectId&&activeLabId&&typeof api.driftRecords==="function"?api.driftRecords(projectId,{lab_id:activeLabId,status:"OPEN"}):Promise.resolve({items:[]}),[projectId,activeLabId],{enabled:Boolean(projectId&&activeLabId&&canPerform(user,"devices.read",projectId||null)),queryKey:"topology-open-drift"});
  const deployReadiness=useAsyncLoader(()=>projectId&&activeLabId&&revisionId&&typeof api.deployReadiness==="function"?api.deployReadiness(projectId,activeLabId,revisionId):Promise.resolve(null),[projectId,activeLabId,revisionId],{enabled:Boolean(projectId&&activeLabId&&revisionId),queryKey:"topology-deploy-readiness"});
@@ -341,6 +346,37 @@ export default function TopologyStudioPage({user}){
   setRevisionId(first?.revision_id||"");
   resetEditorDefinition(first?.definition||emptyDefinition());
  },[profileId,revisions.data,revisions.loading]);
+ useEffect(()=>{
+  let active=true;
+  if(!revisionId||typeof api.topologyUserLayout!=="function")return undefined;
+  api.topologyUserLayout(revisionId,projectId||"").then(res=>{
+   if(!active||!res?.positions||!Object.keys(res.positions).length)return;
+   setEditorDefinition(cur=>({
+    ...cur,
+    nodes:(cur.nodes||[]).map(n=>res.positions[n.id]?{...n,x:res.positions[n.id].x,y:res.positions[n.id].y}:n),
+   }),{record:false});
+   setUserLayoutDirty(false);
+  }).catch(()=>{});
+  return()=>{active=false;};
+ },[revisionId,projectId]);
+ async function saveUserCanvasLayout(){
+  if(!revisionId||typeof api.saveTopologyUserLayout!=="function")return;
+  setSavingLayout(true);
+  try{
+   const positions=Object.fromEntries(nodes.map(n=>[n.id,{x:n.x,y:n.y}]));
+   await api.saveTopologyUserLayout(revisionId,{project_id:projectId||undefined,positions,viewport});
+   setUserLayoutDirty(false);
+   setNotice("Personal canvas layout saved without mutating the immutable TopologyRevision.");
+  }catch(exc){setError(exc.message||"Failed to save canvas layout.");}
+  finally{setSavingLayout(false);}
+ }
+ async function discardUserCanvasLayout(){
+  if(revisionId&&typeof api.resetTopologyUserLayout==="function"){
+   await api.resetTopologyUserLayout(revisionId,projectId||"").catch(()=>{});
+  }
+  if(selectedRevision?.definition)resetEditorDefinition(selectedRevision.definition);
+  setUserLayoutDirty(false);
+ }
  useEffect(()=>{
   if(!revisionId){
    const draft=createDefaultPresentation(definitionRef.current||emptyDefinition());
@@ -758,7 +794,7 @@ export default function TopologyStudioPage({user}){
    setMarqueeBox(null);
   }
   const session=dragSessionRef.current;
-  if(session?.mode==="topology")setEditorDefinition(definitionRef.current,{record:true,previous:session.initialDefinition});
+  if(session?.mode==="topology"){setEditorDefinition(definitionRef.current,{record:true,previous:session.initialDefinition});setUserLayoutDirty(true);}
   const startInfo=pointerStartRef.current;
   pointerStartRef.current=null;
   if(startInfo&&!startInfo.hasModifier&&event&&Math.hypot(event.clientX-startInfo.clientX,event.clientY-startInfo.clientY)<=5){
@@ -807,12 +843,17 @@ export default function TopologyStudioPage({user}){
    if(key==="0"||key==="f"){if(!mod){event.preventDefault();fitCanvas();}return;}
    if(key==="g"){if(!mod){event.preventDefault();setSnapToGrid(v=>!v);}return;}
    if(key==="arrowup"||key==="arrowdown"||key==="arrowleft"||key==="arrowright"){
+    event.preventDefault();
     if(selectedNodes.length&&canManage){
-     event.preventDefault();
      const step=event.shiftKey?2:(snapToGrid?(Number(presentationModel.grid.size)||25):10);
      const dx=key==="arrowleft"?-step:key==="arrowright"?step:0;
      const dy=key==="arrowup"?-step:key==="arrowdown"?step:0;
      nudgeSelectedNodes(dx,dy);
+    }else{
+     const panStep=40;
+     const dx=key==="arrowleft"?-panStep:key==="arrowright"?panStep:0;
+     const dy=key==="arrowup"?-panStep:key==="arrowdown"?panStep:0;
+     setViewport(v=>({...v,x:Math.max(0,Math.min(10000-v.width,v.x+dx)),y:Math.max(0,Math.min(10000-v.height,v.y+dy))}));
     }
     return;
    }
@@ -1379,8 +1420,11 @@ export default function TopologyStudioPage({user}){
      <IconToolButton label="Delete selected" shortcut="Del" variant="destructive" disabled={!canManage||(!selectedNodes.length&&!selectedLink)} onClick={()=>{deleteSelectedTopology();setInspectorOpen(false);}}><Trash2 size={15}/></IconToolButton>
      <span className="topology-toolbar-sep" role="separator" aria-orientation="vertical"/>
      <IconToolButton label="Live observations" pressed={showLiveObservations} disabled={!activeLabId} onClick={()=>setShowLiveObservations(v=>!v)}><Activity size={15}/></IconToolButton>
+     <IconToolButton label="Toggle minimap" pressed={showMinimap} onClick={()=>setShowMinimap(v=>!v)}><MapIcon size={15}/></IconToolButton>
+     <Button type="button" size="sm" variant={layoutMode==="PHYSICAL"?"default":"outline"} aria-pressed={layoutMode==="PHYSICAL"} onClick={()=>setLayoutMode(m=>m==="LOGICAL"?"PHYSICAL":"LOGICAL")}><Layers size={13}/>{layoutMode==="PHYSICAL"?"Physical":"Logical"}</Button>
     </div>
     <div className="topology-studio-popouts">
+     {userLayoutDirty||hasUnsavedEdits()?<div className="flex items-center gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs"><span>Unsaved layout changes</span>{revisionId&&typeof api.saveTopologyUserLayout==="function"?<Button type="button" size="sm" variant="ghost" loading={savingLayout} onClick={saveUserCanvasLayout}>Save</Button>:null}<Button type="button" size="sm" variant="ghost" onClick={discardUserCanvasLayout}><RotateCcw size={12}/>Discard</Button></div>:null}
      {canManageDevices&&revisionId&&activeLabId?<Button type="button" size="sm" variant="outline" loading={syncDevicesBusy} onClick={syncRevisionToDevices}>Sync devices</Button>:null}
      {deployReadiness.data?.status?<StatusBadge value={deployReadiness.data.status}/>:null}
      <Button type="button" size="sm" variant="outline" onClick={()=>setActivePopout("import")}><Upload size={14}/>Import</Button>
@@ -1430,20 +1474,27 @@ export default function TopologyStudioPage({user}){
        <input aria-label="Search topology nodes" value={nodeSearch} onChange={event=>setNodeSearch(event.target.value)} placeholder="Find node…"/>
        <span className="muted" role="status">{nodes.filter(node=>!nodeSearch.trim()||[node.name,node.id,node.node_type,node.template_id,node.vendor].some(value=>String(value||"").toLowerCase().includes(nodeSearch.trim().toLowerCase()))).length}/{nodes.length}</span>
       </label>
-      <div className="topology-hud-pill" style={{display:"flex",gap:6,alignItems:"center"}}>
+      <div className="topology-hud-pill" style={{display:"flex",gap:6,alignItems:"center",minHeight:"36px"}}>
        <select aria-label="Filter by role" value={roleFilter} onChange={e=>setRoleFilter(e.target.value)} style={{fontSize:"12px",background:"transparent"}}>
         <option value="ALL">All roles</option>
         <option value="ROUTER">Routers</option>
         <option value="SWITCH">Switches</option>
         <option value="ACCESS_POINT">APs</option>
         <option value="CLIENT">Clients</option>
+        <option value="OTHER">Servers/FW</option>
+       </select>
+       <select aria-label="Filter by zone" value={zoneFilter} onChange={e=>setZoneFilter(e.target.value)} style={{fontSize:"12px",background:"transparent"}}>
+        <option value="ALL">All zones</option>
+        {[...new Set(renderNodes.map(n=>{const d=deviceRows.find(dev=>dev.logical_node_id===n.id||dev.device_key===n.id);return d?.location||d?.zone||n.properties?.zone||"";}).filter(Boolean))].map(z=><option key={z} value={z}>{z}</option>)}
        </select>
        <select aria-label="Filter by health" value={healthFilter} onChange={e=>setHealthFilter(e.target.value)} style={{fontSize:"12px",background:"transparent"}}>
         <option value="ALL">All health</option>
         <option value="HEALTHY">Healthy</option>
         <option value="DRIFTED">Drifted</option>
+        <option value="UNREACHABLE">Unreachable</option>
         <option value="UNCOVERED">Uncovered</option>
        </select>
+       {(roleFilter!=="ALL"||zoneFilter!=="ALL"||healthFilter!=="ALL"||nodeSearch.trim())?<button type="button" className="text-link text-xs" onClick={()=>{setRoleFilter("ALL");setZoneFilter("ALL");setHealthFilter("ALL");setNodeSearch("");}}>Reset</button>:null}
       </div>
       <div className="topology-hud-pill" role="status">
        <span>{nodes.length} logical nodes · {links.length} links</span>
@@ -1457,6 +1508,23 @@ export default function TopologyStudioPage({user}){
        <defs><pattern id="topology-grid" width={presentationModel.grid.size||25} height={presentationModel.grid.size||25} patternUnits="userSpaceOnUse"><path d={"M "+(presentationModel.grid.size||25)+" 0 L 0 0 0 "+(presentationModel.grid.size||25)} fill="none" stroke="currentColor" strokeOpacity=".08" strokeWidth="1"/></pattern></defs>
        <rect data-canvas-background="true" x={viewport.x-viewport.width} y={viewport.y-viewport.height} width={viewport.width*3} height={viewport.height*3} fill={presentationModel.canvas.background||"var(--background)"}/>
        {presentationModel.grid.enabled?<rect x={viewport.x-viewport.width} y={viewport.y-viewport.height} width={viewport.width*3} height={viewport.height*3} fill="url(#topology-grid)" pointerEvents="none"/>:null}
+       {layoutMode==="PHYSICAL"?(()=>{
+        const groups=new Map();
+        for(const n of renderNodes){
+         const dev=deviceRows.find(d=>d.logical_node_id===n.id||d.device_key===n.id);
+         const loc=dev?.location||dev?.zone||n.properties?.zone||"Unassigned Rack";
+         if(!groups.has(loc))groups.set(loc,[]);
+         groups.get(loc).push(n);
+        }
+        return [...groups.entries()].map(([loc,items])=>{
+         const minX=Math.min(...items.map(i=>i.canvasX))-64,maxX=Math.max(...items.map(i=>i.canvasX))+64;
+         const minY=Math.min(...items.map(i=>i.canvasY))-58,maxY=Math.max(...items.map(i=>i.canvasY))+58;
+         return <g key={"phys-"+loc} pointerEvents="none">
+          <rect x={minX} y={minY} width={Math.max(120,maxX-minX)} height={Math.max(100,maxY-minY)} rx="12" fill="color-mix(in srgb,var(--primary) 4%,transparent)" stroke="var(--border)" strokeDasharray="6 4" strokeWidth="1.5"/>
+          <text x={minX+10} y={minY+16} fill="var(--muted-foreground)" fontSize="11" fontWeight="600">Zone: {loc} ({items.length})</text>
+         </g>;
+        });
+       })():null}
        {[...presentationModel.drawings].sort((a,b)=>(a.z_index||0)-(b.z_index||0)).filter(item=>presentationLayerVisible(item,presentationModel.layers)).map(item=>{
         const style=item.style||{},stroke=style.stroke||"var(--primary)",fill=style.fill||"none",strokeWidth=style.stroke_width||2,opacity=style.opacity??1;
         if(item.kind==="RECTANGLE")return <rect key={item.id} x={item.canvasX} y={item.canvasY} width={item.width||0} height={item.height||0} rx="2" stroke={stroke} fill={fill} strokeWidth={strokeWidth} opacity={opacity} pointerEvents="none"/>;
@@ -1497,10 +1565,15 @@ export default function TopologyStudioPage({user}){
         const syncedDevice=deviceRows.find(d=>d.logical_node_id===node.id||d.device_key===node.id);
         const nodeDrift=syncedDevice?openDriftByDevice[syncedDevice.device_id]:null;
         const observedRaw=liveObservedNodeStates?.[node.id];
-        const nodeHealth=nodeDrift?"DRIFTED":observedRaw?"HEALTHY":syncedDevice?"HEALTHY":"UNCOVERED";
+        const obsStatus=String(observedRaw?.status||observedRaw||"").toUpperCase();
+        const nodeZone=syncedDevice?.location||syncedDevice?.zone||node.properties?.zone||"";
+        const nodeHealth=obsStatus==="UNREACHABLE"?"UNREACHABLE":nodeDrift?"DRIFTED":observedRaw?"HEALTHY":syncedDevice?"HEALTHY":"UNCOVERED";
         const roleMatches=roleFilter==="ALL"||node.node_type===roleFilter;
+        const zoneMatches=zoneFilter==="ALL"||nodeZone===zoneFilter;
         const healthMatches=healthFilter==="ALL"||nodeHealth===healthFilter;
-        const matches=roleMatches&&healthMatches&&(!nodeSearch.trim()||[node.name,node.id,node.node_type,node.template_id,node.vendor,node.displayLabel].some(value=>String(value||"").toLowerCase().includes(nodeSearch.trim().toLowerCase())));
+        const matches=roleMatches&&zoneMatches&&healthMatches&&(!nodeSearch.trim()||[node.name,node.id,node.node_type,node.template_id,node.vendor,node.displayLabel].some(value=>String(value||"").toLowerCase().includes(nodeSearch.trim().toLowerCase())));
+        const healthStroke=nodeHealth==="DRIFTED"?"#d97706":nodeHealth==="UNREACHABLE"?"#dc2626":nodeHealth==="HEALTHY"?"#16a34a":"#94a3b8";
+        const healthDash=nodeHealth==="UNREACHABLE"?"5 3":nodeHealth==="UNCOVERED"?"2 3":undefined;
         const locked=presentationLayerLocked(node.layout,presentationModel.layers);
         const isSelected=selectedNodes.includes(node.id);
         const isHovered=hoveredNodeId===node.id;
@@ -1517,6 +1590,7 @@ export default function TopologyStudioPage({user}){
          onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();setSelectedNodes(current=>current.includes(node.id)?current:[node.id]);setSelectedNode(node.id);setSelectedLink("");setInspectorOpen(true);}}}
          style={{cursor:locked?"not-allowed":linkMode?"crosshair":"grab",outline:"none"}} opacity={matches?1:0.22}>
          {isSelected||isHovered||(nodeSearch.trim()&&matches)?<circle cx="0" cy="-6" r="27" fill={isSelected?"color-mix(in srgb,var(--primary) 16%,transparent)":"color-mix(in srgb,var(--ring) 10%,transparent)"} stroke={nodeSearch.trim()&&matches?"var(--warning)":isSelected?"var(--primary)":"var(--ring)"} strokeWidth={isSelected?2.2:1.5} strokeDasharray={isSelected?undefined:"4 3"}/>:null}
+        <circle cx="0" cy="-6" r="24" fill="none" stroke={healthStroke} strokeWidth="2" strokeDasharray={healthDash} pointerEvents="none"/>
          <DeviceNodeGlyph nodeType={node.node_type} vendor={node.vendor} operatingSystem={node.operating_system} image={node.image} name={node.name} x={0} y={-6} scale={1.18} selected={isSelected}/>
          <rect x={-labelWidth/2} y="18" width={labelWidth} height="20" rx="6" fill={isSelected?"var(--primary)":"var(--card)"} fillOpacity={isSelected?0.96:0.94} stroke={isSelected?"var(--primary)":"var(--border)"} strokeWidth="1"/>
          <text x="0" y="31.5" textAnchor="middle" fill={isSelected?"#ffffff":"var(--foreground)"} fontSize="11.5" fontWeight="680">{labelText}</text>
@@ -1552,10 +1626,11 @@ export default function TopologyStudioPage({user}){
         <div><span>Management IP</span><span>{hoveredNodeRecord.management_address||"Unassigned"}</span></div>
         <div><span>Interfaces</span><span>{(hoveredNodeRecord.interfaces||[]).length} port(s)</span></div>
         <div><span>Template</span><span>{hoveredNodeRecord.template_id||"Unmapped"}</span></div>
+        {(()=>{const d=deviceRows.find(dev=>dev.logical_node_id===hoveredNodeRecord.id||dev.device_key===hoveredNodeRecord.id);const dr=d?openDriftByDevice[d.device_id]:null;return <><div><span>Firmware</span><span>{d?.firmware_version||"Undeclared"}</span></div><div><span>Health / Drift</span><span>{dr?`${dr.severity} drift open`:d?"Healthy (synced)":"Uncovered"}</span></div></>;})()}
        </div>
-       <div className="topology-hovercard-foot">Click device to open Packet Tracer configuration</div>
+       <div className="topology-hovercard-foot">Click device to open Packet Tracer configuration · Tab cycles nodes</div>
       </div>:null}
-      <TopologyMinimap nodes={renderNodes} links={presentationModel.links} nodeById={renderNodeById} viewport={viewport} selectedNodes={selectedNodes} onJumpViewport={jumpCanvasViewport}/>
+      {showMinimap?<TopologyMinimap nodes={renderNodes} links={presentationModel.links} nodeById={renderNodeById} viewport={viewport} selectedNodes={selectedNodes} onJumpViewport={jumpCanvasViewport}/>:null}
       <div className="topology-canvas-hud-shortcuts" role="note" aria-label="Topology canvas keyboard shortcuts">
        <code>Esc</code> deselect · <code>Ctrl/Cmd+Z</code> undo · <code>Ctrl/Cmd+C/V</code> copy/paste · <code>Del</code> remove · <code>0</code> fit · <code>G</code> grid
       </div>
@@ -1708,7 +1783,7 @@ export default function TopologyStudioPage({user}){
     selectedProviderNodeId={selectedProviderNodeId} inspectSelectedProviderInterfaces={inspectSelectedProviderInterfaces}
     providerInterfaces={providerInterfaces} operateNode={operateNode}
     lastApply={lastApply} applyHistory={applyHistory} sessionLogs={sessionLogs}
-    api={api} runProvider={runProvider}
+    api={api} runProvider={runProvider} driftRows={driftRecords.data?.items||[]}
    />
   </div>:null}
  </div></TooltipProvider>;
