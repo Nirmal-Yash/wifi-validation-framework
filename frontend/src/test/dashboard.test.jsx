@@ -214,6 +214,7 @@ describe("Project/Lab operations overview",()=>{
   fireEvent.click(screen.getByRole("tab",{name:"Scoped Operations"}));
   expect(await screen.findByText("Loading network operations…")).toBeTruthy();
   expect(document.querySelectorAll(".nr-skeleton").length).toBeGreaterThan(0);
+  await waitFor(()=>expect(typeof resolveOps).toBe("function"));
   resolveOps(overviewData());
   expect(await screen.findByText("Project and Lab scope")).toBeTruthy();
 

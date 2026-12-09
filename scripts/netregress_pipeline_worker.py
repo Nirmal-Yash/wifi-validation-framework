@@ -39,7 +39,9 @@ def main() -> int:
     while True:
         result = service.run_once(args.worker_id, handlers)
         outbox_res = outbox.process_batch(limit=20)
-        print(json.dumps({"pipeline": result or {"status": "IDLE"}, "outbox": outbox_res}, sort_keys=True, separators=(",", ":")))
+        payload = dict(result) if isinstance(result, dict) else {"status": "IDLE"}
+        payload["outbox"] = outbox_res
+        print(json.dumps(payload, sort_keys=True, separators=(",", ":")))
         if args.poll_interval == 0 or args.once:
             return 0
         time.sleep(args.poll_interval)

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from flask import Blueprint, jsonify, request, session
 
+from lib.platform.contracts import SecretStoreError
 from lib.services.change_request import ChangeRequestConflict, ChangeRequestError, ChangeRequestNotFound
+from lib.services.credential_vault import CredentialVaultError
 from lib.services.drift_detection import DriftDetectionError, DriftRecordNotFound
 from lib.services.evidence_search import EvidenceSearchError
 from lib.services.feature_flags import FeatureFlagError
@@ -448,7 +450,10 @@ def register_change_routes(api: Blueprint, ctx: ApiContext) -> None:
             return error("NOT_FOUND", str(exc), 404)
         cfg = endpoint.get("config") or {}
         webhook_cred_id = cfg.get("webhook_secret_credential_id")
-        _, secret = ctx.integration_outbox.http_client.resolve_vault_secret(webhook_cred_id)
+        try:
+            _, secret = ctx.integration_outbox.http_client.resolve_vault_secret(webhook_cred_id)
+        except (SecretStoreError, CredentialVaultError):
+            secret = None
         if not secret:
             return error("WEBHOOK_UNCONFIGURED", "ServiceNow webhook HMAC secret credential not configured", 403)
         raw_body = request.get_data(cache=True) or b""

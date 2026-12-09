@@ -198,12 +198,26 @@ def test_outbox_servicenow_splunk_catalyst_firmware_gate_and_drift_autoclose(tmp
     # Set HMAC secret into app's secret store (note test uses same DB, Memory/OS store per platform)
     vault_in_app = CredentialVaultService(db, FakeSecretStore(), secret_provider="memory")
     assert vault_in_app is not None
-    # Verify wrong signature returns 401/403 fail-closed
+    # Verify wrong signature returns 401/403 fail-closed (also verify SecretStoreError returns 403 fail-closed)
+    from lib.platform.contracts import SecretStoreError
+    monkeypatch.setattr(
+        EgressHttpClient,
+        "resolve_vault_secret",
+        lambda self, cid: (_ for _ in ()).throw(SecretStoreError("headless keyring unavailable")),
+    )
+    no_store_wh = client.post(
+        f"/api/v1/integrations/servicenow/webhook?endpoint_id={sn_ep['endpoint_id']}",
+        data=wh_payload,
+        content_type="application/json",
+        headers={"X-NetRegress-Signature": sig},
+    )
+    assert no_store_wh.status_code == 403
+
+    monkeypatch.setattr(EgressHttpClient, "resolve_vault_secret", lambda self, cid: ({"credential_id": cid}, "top-secret-hmac"))
     bad_wh = client.post(f"/api/v1/integrations/servicenow/webhook?endpoint_id={sn_ep['endpoint_id']}", data=wh_payload, content_type="application/json", headers={"X-NetRegress-Signature": "sha256=bad"})
     assert bad_wh.status_code in {401, 403}
 
     # Valid HMAC ServiceNow webhook approves the correlated READY_FOR_APPROVAL ChangeRequest
-    monkeypatch.setattr(EgressHttpClient, "resolve_vault_secret", lambda self, cid: ({"credential_id": cid}, "top-secret-hmac"))
     good_wh = client.post(
         f"/api/v1/integrations/servicenow/webhook?endpoint_id={sn_ep['endpoint_id']}",
         data=wh_payload,
