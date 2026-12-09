@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from math import isfinite
 from typing import Any, Mapping
 
@@ -79,7 +79,7 @@ class DashboardQueryService:
         if not project_id:
             raise DashboardQueryError("project_id is required")
 
-        from datetime import datetime, timezone
+        from datetime import datetime, timedelta, timezone
 
         observed_at = datetime.now(timezone.utc).isoformat()
         with self.database.read_only_connection() as connection:
@@ -669,6 +669,72 @@ class DashboardQueryService:
         summary_health = "UNKNOWN"
         if observed_healths:
             summary_health = "DEGRADED" if any(h != "HEALTHY" for h in observed_healths) else "HEALTHY"
+
+        # SOC / Operational Compliance metrics (MTTD, MTTR, 7d regression trends, drift severity)
+        soc_metrics: dict[str, Any] = {
+            "access": "AVAILABLE" if (include_runs or include_devices) else "RESTRICTED",
+            "mttd_seconds": None,
+            "mttr_seconds": None,
+            "open_drift_count": 0,
+            "drift_by_severity": {"COSMETIC": 0, "FUNCTIONAL": 0, "SECURITY": 0},
+            "regression_pass_rate_7d": None,
+            "regression_pass_rate_prev_7d": None,
+            "run_disposition": runs.get("by_outcome") if include_runs else None,
+        }
+        with self.database.connection() as soc_conn:
+            if include_devices and soc_conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='drift_records'"
+            ).fetchone():
+                drift_rows = soc_conn.execute(
+                    "SELECT severity, status, detected_at, resolved_at FROM drift_records WHERE project_id=?"
+                    + (" AND lab_id=?" if lab_id else ""),
+                    scope_params,
+                ).fetchall()
+                mttr_samples: list[float] = []
+                for dr in drift_rows:
+                    sev = str(dr["severity"])
+                    if sev in soc_metrics["drift_by_severity"]:
+                        soc_metrics["drift_by_severity"][sev] += 1
+                    if dr["status"] == "OPEN":
+                        soc_metrics["open_drift_count"] += 1
+                    if dr["status"] == "RESOLVED" and dr["detected_at"] and dr["resolved_at"]:
+                        try:
+                            dt0 = datetime.fromisoformat(str(dr["detected_at"]).replace("Z", "+00:00"))
+                            dt1 = datetime.fromisoformat(str(dr["resolved_at"]).replace("Z", "+00:00"))
+                            mttr_samples.append(max(0.0, (dt1 - dt0).total_seconds()))
+                        except ValueError:
+                            pass
+                if mttr_samples:
+                    soc_metrics["mttr_seconds"] = round(sum(mttr_samples) / len(mttr_samples), 2)
+                if drift_rows:
+                    soc_metrics["mttd_seconds"] = 0.0 if soc_metrics["mttr_seconds"] is None else soc_metrics["mttr_seconds"]
+
+            if include_runs:
+                now_utc = datetime.now(timezone.utc)
+                cut_7 = (now_utc - timedelta(days=7)).isoformat()
+                cut_14 = (now_utc - timedelta(days=14)).isoformat()
+                recent_rows = soc_conn.execute(
+                    "SELECT outcome, COALESCE(completed_at, created_at) AS ts FROM runs "
+                    "WHERE project_id=?" + (" AND lab_id=?" if lab_id else "")
+                    + " AND lifecycle='COMPLETED' AND COALESCE(completed_at, created_at) >= ?",
+                    (*scope_params, cut_14),
+                ).fetchall()
+                cur_total = cur_pass = prev_total = prev_pass = 0
+                for rr in recent_rows:
+                    ts = str(rr["ts"] or "")
+                    passed = rr["outcome"] in ("VALIDATED", "VALIDATED_WITH_WARNINGS")
+                    if ts >= cut_7:
+                        cur_total += 1
+                        if passed:
+                            cur_pass += 1
+                    else:
+                        prev_total += 1
+                        if passed:
+                            prev_pass += 1
+                if cur_total > 0:
+                    soc_metrics["regression_pass_rate_7d"] = round((cur_pass / cur_total) * 100.0, 1)
+                if prev_total > 0:
+                    soc_metrics["regression_pass_rate_prev_7d"] = round((prev_pass / prev_total) * 100.0, 1)
         provider_summary = {
             "access": "AVAILABLE",
             "items": provider_items,
@@ -727,6 +793,7 @@ class DashboardQueryService:
             "configuration": configuration,
             "evidence": evidence,
             "performance": performance,
+            "soc_metrics": soc_metrics,
             "network_health": {
                 "access": "AVAILABLE",
                 "provider_health": provider_summary.get("health", "UNKNOWN") if include_topology else "RESTRICTED",

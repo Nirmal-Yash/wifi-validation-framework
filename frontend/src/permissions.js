@@ -33,6 +33,9 @@ const LEGACY_PERMISSION_ALIAS=Object.freeze({
  "network_automation.approve":"admin","network_automation.execute":"admin",
  "pipelines.read":"view","pipelines.manage":"admin","pipelines.execute":"execute",
  "infrastructure.read":"view","infrastructure.manage":"admin","infrastructure.approve":"admin","infrastructure.execute":"admin","infrastructure.destroy":"admin","infrastructure.reconcile":"admin",
+ "changes.read":"view","changes.manage":"execute","changes.approve":"admin",
+ "drift.manage":"execute",
+ "knowledge.read":"view","knowledge.manage":"execute","knowledge.publish":"admin",
 });
 export function canPerform(subject,permission,projectId=null){
  if(subject&&typeof subject==="object"&&Array.isArray(subject.permissions)){

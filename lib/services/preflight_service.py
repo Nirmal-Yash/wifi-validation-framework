@@ -5,8 +5,10 @@ import hashlib
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
+import os
 from typing import Any, Mapping, Sequence
 
+from lib.services.feature_flags import FeatureFlagService
 from lib.services.test_registry import TestRegistry
 from lib.services.waiver_service import WaiverService
 
@@ -639,12 +641,70 @@ class PreflightReadinessService:
             },
         )
 
+    def _evaluate_covering_regression_run(
+        self,
+        connection: sqlite3.Connection,
+        *,
+        project_id: str,
+        lab_id: str | None,
+        device_id: str | None,
+        checks: list[dict[str, Any]],
+    ) -> None:
+        if not _table_exists(connection, "runs"):
+            return
+        max_age_hours = max(1, int(os.getenv("NETREGRESS_REGRESSION_MAX_AGE_HOURS", "168")))
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).isoformat()
+        enforce = FeatureFlagService(self.database).is_enabled(
+            "regression_gate_enforce", project_id=project_id,
+        )
+        if lab_id:
+            row = connection.execute(
+                """SELECT run_id, display_id, completed_at, outcome
+                   FROM runs
+                   WHERE project_id = ? AND lab_id = ?
+                     AND lifecycle = 'COMPLETED'
+                     AND outcome IN ('VALIDATED', 'VALIDATED_WITH_WARNINGS')
+                     AND COALESCE(completed_at, created_at) >= ?
+                   ORDER BY COALESCE(completed_at, created_at) DESC LIMIT 1""",
+                (project_id, lab_id, cutoff),
+            ).fetchone()
+        else:
+            row = connection.execute(
+                """SELECT run_id, display_id, completed_at, outcome
+                   FROM runs
+                   WHERE project_id = ?
+                     AND lifecycle = 'COMPLETED'
+                     AND outcome IN ('VALIDATED', 'VALIDATED_WITH_WARNINGS')
+                     AND COALESCE(completed_at, created_at) >= ?
+                   ORDER BY COALESCE(completed_at, created_at) DESC LIMIT 1""",
+                (project_id, cutoff),
+            ).fetchone()
+        if row is not None:
+            checks.append(_check(
+                "COVERING_REGRESSION_PASSED", "REGRESSION", "PASS",
+                "Covering validation Run verified",
+                f"Validated Run {row['display_id'] or row['run_id']} ({row['outcome']}) covers this deployment window.",
+                target={"type": "run", "id": row["run_id"], "lab_id": lab_id, "device_id": device_id},
+            ))
+            return
+        checks.append(_check(
+            "REGRESSION_REQUIRED",
+            "REGRESSION",
+            "BLOCK" if enforce else "WARN",
+            "Covering validation regression required before deployment",
+            f"No COMPLETED/VALIDATED Run found within {max_age_hours}h for Project {project_id}"
+            + (f" / Lab {lab_id}." if lab_id else "."),
+            remediation="Execute a validation Run covering the target Lab/Device before deploying.",
+            target={"type": "lab", "id": lab_id, "project_id": project_id, "device_id": device_id},
+        ))
+
     def evaluate_config_impact(
         self,
         profile_id: str,
         *,
         revision_id: str | None = None,
         action: str = "publish",
+        device_id: str | None = None,
     ) -> dict[str, Any]:
         checks: list[dict[str, Any]] = []
         affected_labs: list[dict[str, Any]] = []
@@ -745,6 +805,8 @@ class PreflightReadinessService:
                 _record_lab(profile["scope_id"])
             elif profile["scope_type"] == "DEVICE":
                 _record_device(profile["scope_id"])
+            if device_id:
+                _record_device(device_id)
 
             for a in assignments:
                 if a["target_type"] == "LAB":
@@ -796,6 +858,16 @@ class PreflightReadinessService:
                     if row["pipeline_id"] not in seen_p:
                         seen_p.add(row["pipeline_id"])
                         affected_pipelines.append({"pipeline_id": row["pipeline_id"], "name": row["name"]})
+
+            if action == "deploy":
+                target_lab_id = affected_labs[0]["lab_id"] if len(affected_labs) == 1 else None
+                self._evaluate_covering_regression_run(
+                    connection,
+                    project_id=project_id,
+                    lab_id=target_lab_id,
+                    device_id=device_id or (affected_devices[0]["device_id"] if len(affected_devices) == 1 else None),
+                    checks=checks,
+                )
 
         impact = {
             "affected_labs": affected_labs,

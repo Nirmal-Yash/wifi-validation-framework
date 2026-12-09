@@ -238,6 +238,9 @@ jobs:
           tests/test_product_resources.py
           tests/test_project_scope_persistence.py
           tests/test_audit_remediations.py
+          tests/test_phase0_hardening.py
+          tests/test_network_security_posture.py
+          tests/test_topology_lifecycle_e2e.py
           ci_tests/test_release_gate.py
       - name: Repeat Linux locking, process and recovery reliability contracts
         run: python scripts/ci_reliability_gate.py --iterations 2 --timeout 600

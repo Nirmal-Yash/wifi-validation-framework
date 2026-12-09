@@ -74,6 +74,14 @@ export default function DashboardPage({user}){
     <p className="readiness-footnote"><BookOpen size={13} aria-hidden="true"/> Readiness is not proof of a successful REAL_LAB certification run.</p>
    </Section>
   </div>
+  {operations.data?.soc_metrics?<Section title="Security & compliance health" subtitle="SOC operational metrics: drift detection/resolution (MTTD/MTTR) and 7-day regression trends." actions={<Button variant="ghost" size="sm" onClick={()=>navigate("/topologies")}>Inspect health map <ArrowUpRight size={13}/></Button>}>
+   <div className="stat-grid">
+    <StatCard label="Open Drift" value={operations.data.soc_metrics.open_drift_count??0} hint={`Security: ${operations.data.soc_metrics.drift_by_severity?.SECURITY??0} · Functional: ${operations.data.soc_metrics.drift_by_severity?.FUNCTIONAL??0}`} icon={<ShieldCheck size={16}/>} tone={(operations.data.soc_metrics.drift_by_severity?.SECURITY??0)>0?"danger":(operations.data.soc_metrics.open_drift_count??0)>0?"warning":"success"}/>
+    <StatCard label="Drift MTTR" value={operations.data.soc_metrics.mttr_seconds!=null?`${operations.data.soc_metrics.mttr_seconds}s`:"—"} hint="Mean time to resolve drift" icon={<Clock3 size={16}/>}/>
+    <StatCard label="7d Pass Rate" value={operations.data.soc_metrics.regression_pass_rate_7d!=null?`${operations.data.soc_metrics.regression_pass_rate_7d}%`:"—"} hint={operations.data.soc_metrics.regression_pass_rate_prev_7d!=null?`Prior 7d: ${operations.data.soc_metrics.regression_pass_rate_prev_7d}%`:"No prior 7d window"} icon={<CheckCircle2 size={16}/>}/>
+    <StatCard label="Drift MTTD" value={operations.data.soc_metrics.mttd_seconds!=null?`${operations.data.soc_metrics.mttd_seconds}s`:"—"} hint="Mean time to detect drift" icon={<Activity size={16}/>}/>
+   </div>
+  </Section>:null}
   </>:null}
 
   {mode==="operations"?<Section title="Network operations" subtitle={projectId?"Persisted Project/Lab state · source timestamps shown where available":"Select a Project to inspect scoped network operations."} actions={operations.isFetching?<span className="muted">Refreshing…</span>:null}>

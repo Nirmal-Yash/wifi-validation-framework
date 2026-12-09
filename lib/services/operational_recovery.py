@@ -1,7 +1,11 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import fcntl
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows local dev fallback
+    fcntl = None
+from lib.services.resource_lock import _try_lock_file, _unlock_file
 import hashlib
 import json
 import os
@@ -186,9 +190,9 @@ class StaleLockRecovery:
                 flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
                 descriptor = os.open(path, flags)
                 try:
-                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    _try_lock_file(descriptor, path)
                     locked = False
-                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+                    _unlock_file(descriptor, path)
                 except BlockingIOError:
                     locked = True
             except OSError:
@@ -229,7 +233,7 @@ class StaleLockRecovery:
                 flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
                 descriptor = os.open(path, flags)
                 try:
-                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    _try_lock_file(descriptor, path)
                 except BlockingIOError:
                     continue
                 with os.fdopen(os.dup(descriptor), "r+b") as handle:
@@ -258,7 +262,7 @@ class StaleLockRecovery:
             finally:
                 if descriptor is not None:
                     try:
-                        fcntl.flock(descriptor, fcntl.LOCK_UN)
+                        _unlock_file(descriptor, path)
                     finally:
                         os.close(descriptor)
         return recovered

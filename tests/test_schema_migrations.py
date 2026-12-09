@@ -24,7 +24,7 @@ def test_fresh_database_is_created_only_through_single_alembic_head(tmp_path):
     status = DatabaseMigrationManager(path).check()
 
     assert status.current_revision == status.head_revision
-    assert status.current_revision == "20261201_27"
+    assert status.current_revision == "20261202_30"
     assert status.is_up_to_date
     assert status.schema.is_clean
 
@@ -35,7 +35,7 @@ def test_fresh_database_is_created_only_through_single_alembic_head(tmp_path):
         authority = connection.execute(
             "SELECT value FROM schema_meta WHERE key='migration_authority'"
         ).fetchone()[0]
-        assert version == "37"
+        assert version == "40"
         assert authority == "alembic"
 
 
@@ -135,7 +135,7 @@ def test_pre_alembic_v11_database_is_backed_up_upgraded_and_preserved(tmp_path):
 
     result = manager.upgrade()
 
-    assert result.current_revision == result.head_revision == "20261201_27"
+    assert result.current_revision == result.head_revision == "20261202_30"
     assert result.is_up_to_date
     assert result.last_backup is not None
     assert result.last_backup.is_file()
@@ -159,7 +159,7 @@ def test_pre_alembic_v11_database_is_backed_up_upgraded_and_preserved(tmp_path):
         ).fetchone() is not None
         assert connection.execute(
             "SELECT value FROM schema_meta WHERE key='version'"
-        ).fetchone()[0] == "37"
+        ).fetchone()[0] == "40"
 
 
 def test_schema_drift_is_reported_without_silent_repair(tmp_path):
@@ -321,6 +321,36 @@ def test_existing_20260924_02_database_gets_forward_schema_reconciliation(tmp_pa
         # Recreate a genuine pre-Stage-B 20260924_02 database. The helper
         # starts from the current schema so every later table, index and
         # trigger must be removed before rewinding the recorded Alembic head.
+        for trigger in (
+            "trg_project_doc_revisions_published_immutable",
+            "trg_project_doc_revisions_no_delete",
+        ):
+            connection.execute(f"DROP TRIGGER {trigger}")
+        for index in (
+            "idx_project_doc_revisions_doc",
+            "idx_project_documents_scope",
+            "idx_drift_records_device",
+            "idx_drift_records_project_status",
+            "idx_change_requests_project_status",
+            "idx_runs_change_request",
+            "idx_deployments_change_request",
+            "idx_pipeline_executions_change_request",
+            "idx_ansible_plans_change_request",
+        ):
+            connection.execute(f"DROP INDEX {index}")
+        for table in (
+            "evidence_fts",
+            "project_document_revisions",
+            "project_documents",
+            "drift_records",
+            "feature_flags",
+            "change_requests",
+        ):
+            connection.execute(f"DROP TABLE {table}")
+        for tbl in ("runs", "device_configuration_deployments", "pipeline_executions", "ansible_automation_plans"):
+            connection.execute(f"ALTER TABLE {tbl} DROP COLUMN change_request_id")
+        for col in ("firmware_version", "hardware_model", "compatible_firmware_versions_json", "location", "zone", "logical_node_id"):
+            connection.execute(f"ALTER TABLE devices DROP COLUMN {col}")
         for trigger in (
             "trg_security_audit_checkpoints_no_update",
             "trg_security_audit_checkpoints_no_delete",
@@ -594,7 +624,7 @@ def test_existing_20260924_02_database_gets_forward_schema_reconciliation(tmp_pa
         connection.commit()
 
     status = DatabaseMigrationManager(path).upgrade()
-    assert status.current_revision == status.head_revision == "20261201_27"
+    assert status.current_revision == status.head_revision == "20261202_30"
     assert status.is_up_to_date
     with sqlite3.connect(path) as connection:
         assert connection.execute(
@@ -602,7 +632,7 @@ def test_existing_20260924_02_database_gets_forward_schema_reconciliation(tmp_pa
         ).fetchone() is not None
         assert connection.execute(
             "SELECT value FROM schema_meta WHERE key='version'"
-        ).fetchone()[0] == "37"
+        ).fetchone()[0] == "40"
 
 
 def test_database_operator_cli_commands(tmp_path):

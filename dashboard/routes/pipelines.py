@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 from flask import Blueprint, jsonify, request, session
 
+from lib.services.change_orchestration import ChangeOrchestrationError
 from lib.services.pipeline_service import PipelineConflict, PipelineError, PipelineNotFound
 from lib.services.preflight_service import PreflightNotFoundError
 from ._context import ApiContext
@@ -153,38 +154,38 @@ def register_pipeline_routes(api: Blueprint, ctx: ApiContext) -> None:
         if not isinstance(payload, dict):
             return error("INVALID_REQUEST", "execution payload must be a JSON object", 400)
         requested_revision = payload.get("revision_id")
-        if preflight is not None:
-            try:
-                report = preflight.evaluate_pipeline_preflight(
-                    pipeline_id,
-                    revision_id=str(requested_revision).strip() if requested_revision else None,
-                )
-            except PreflightNotFoundError as exc:
-                return error("NOT_FOUND", str(exc), 404)
-            if not report.get("ready", False):
-                blockers = "; ".join(c["detail"] for c in report.get("checks", []) if c.get("status") == "BLOCK")
-                return error(
-                    "PREFLIGHT_BLOCKED",
-                    blockers or "Pipeline execution failed server-side preflight validation",
-                    409,
-                )
+        change_request_id = str(payload.get("change_request_id", "")).strip() or None
+        trace_id = ctx.change_orchestration.resolve_trace_id(request.headers.get("X-Request-Id"))
+        try:
+            ctx.change_orchestration.preflight_pipeline(
+                pipeline_id, revision_id=requested_revision, trace_id=trace_id,
+            )
+        except PreflightNotFoundError as exc:
+            return error("NOT_FOUND", str(exc), 404)
+        except ChangeOrchestrationError as exc:
+            return error(exc.code, exc.message, exc.status_code, exc.details)
         scope = "/api/v1/pipelines/" + pipeline_id + "/executions"
         key, request_hash, cached, security_error = idempotency_preflight(scope, payload)
         if security_error is not None:
             return security_error
         if cached is not None:
             return jsonify(cached.response), cached.status_code
-        # Persist a project-scoped digest of the idempotency token; the raw key
-        # remains inside the existing IdempotencyStore boundary.
-        stored_key = hashlib.sha256((pipeline_id + ":" + str(key)).encode("utf-8")).hexdigest()
+        actor = str((session.get("netregress_user") or {}).get("username", "local"))
         try:
-            execution = pipeline_service.enqueue(
+            execution = ctx.change_orchestration.enqueue_pipeline(
                 pipeline_id,
-                revision_id=payload.get("revision_id"),
+                revision_id=requested_revision,
                 inputs=payload.get("inputs", {}),
-                idempotency_key=stored_key,
-                actor=str((session.get("netregress_user") or {}).get("username", "local")),
+                idempotency_key=key,
+                actor=actor,
+                change_request_id=change_request_id,
+                trace_id=trace_id,
+                skip_preflight=True,
             )
+        except PreflightNotFoundError as exc:
+            return error("NOT_FOUND", str(exc), 404)
+        except ChangeOrchestrationError as exc:
+            return error(exc.code, exc.message, exc.status_code, exc.details)
         except PipelineNotFound as exc:
             return error("NOT_FOUND", str(exc), 404)
         except PipelineConflict as exc:

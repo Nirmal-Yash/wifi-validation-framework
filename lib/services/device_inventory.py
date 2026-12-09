@@ -134,6 +134,15 @@ class DeviceInventoryService:
         status = str(payload.get("status", "ACTIVE")).strip().upper()
         if status not in {"ACTIVE", "ARCHIVED"}:
             raise DeviceInventoryError("status must be ACTIVE or ARCHIVED")
+        raw_compat = payload.get("compatible_firmware_versions", [])
+        if raw_compat is None:
+            raw_compat = []
+        if not isinstance(raw_compat, (list, tuple)) or len(raw_compat) > 64:
+            raise DeviceInventoryError("compatible_firmware_versions must be a list of up to 64 versions")
+        compat_list = [
+            cls._text(item, "compatible_firmware_versions[]", required=True, maximum=80)
+            for item in raw_compat
+        ]
         return {
             "project_id": project_id, "lab_id": lab_id, "device_key": device_key,
             "name": name, "device_type": device_type,
@@ -144,6 +153,12 @@ class DeviceInventoryService:
             "credential_id": cls._text(payload.get("credential_id"), "credential_id", required=False, maximum=128),
             "capabilities": cls._capabilities(payload.get("capabilities")),
             "metadata": cls._metadata(payload.get("metadata")),
+            "firmware_version": cls._text(payload.get("firmware_version"), "firmware_version", required=False, maximum=80),
+            "hardware_model": cls._text(payload.get("hardware_model"), "hardware_model", required=False, maximum=120),
+            "compatible_firmware_versions": compat_list,
+            "location": cls._text(payload.get("location"), "location", required=False, maximum=120),
+            "zone": cls._text(payload.get("zone"), "zone", required=False, maximum=80),
+            "logical_node_id": cls._text(payload.get("logical_node_id"), "logical_node_id", required=False, maximum=64),
             "status": status,
         }
 
@@ -151,6 +166,12 @@ class DeviceInventoryService:
     def _serialize(row) -> dict[str, Any]:
         if row is None:
             return None
+        keys = set(row.keys())
+        compat_raw = row["compatible_firmware_versions_json"] if "compatible_firmware_versions_json" in keys else "[]"
+        try:
+            compat = json.loads(compat_raw or "[]")
+        except ValueError:
+            compat = []
         return {
             "device_id": row["device_id"], "project_id": row["project_id"],
             "lab_id": row["lab_id"], "device_key": row["device_key"],
@@ -160,6 +181,12 @@ class DeviceInventoryService:
             "credential_id": row["credential_id"],
             "capabilities": json.loads(row["capabilities_json"]),
             "metadata": json.loads(row["metadata_json"]),
+            "firmware_version": row["firmware_version"] if "firmware_version" in keys else None,
+            "hardware_model": row["hardware_model"] if "hardware_model" in keys else None,
+            "compatible_firmware_versions": compat,
+            "location": row["location"] if "location" in keys else None,
+            "zone": row["zone"] if "zone" in keys else None,
+            "logical_node_id": row["logical_node_id"] if "logical_node_id" in keys else None,
             "status": row["status"], "created_at": row["created_at"],
             "updated_at": row["updated_at"], "created_by": row["created_by"],
             "updated_by": row["updated_by"],
@@ -180,18 +207,30 @@ class DeviceInventoryService:
             row = connection.execute("SELECT * FROM devices WHERE device_id=?", (device_id,)).fetchone()
         return self._serialize(row)
 
-    def list(self, project_id: str, *, lab_id: str | None = None, status: str | None = None) -> list[dict]:
-        query = "SELECT * FROM devices WHERE project_id=?"
+    def list(
+        self,
+        project_id: str,
+        *,
+        lab_id: str | None = None,
+        status: str | None = None,
+        include_archived: bool = False,
+    ) -> list[dict]:
+        clauses = ["project_id=?"]
         params: list[object] = [project_id]
         if lab_id:
-            query += " AND lab_id=?"
+            clauses.append("lab_id=?")
             params.append(lab_id)
         if status:
-            query += " AND status=?"
+            clauses.append("status=?")
             params.append(str(status).upper())
-        query += " ORDER BY name COLLATE NOCASE, device_key"
+        elif not include_archived:
+            pass
+        where_clause = " AND ".join(clauses)
         with self.database.connection() as connection:
-            rows = connection.execute(query, params).fetchall()
+            rows = connection.execute(
+                f"SELECT * FROM devices WHERE {where_clause} ORDER BY name COLLATE NOCASE, device_key",
+                params,
+            ).fetchall()
         return [self._serialize(row) for row in rows]
 
     def _validate_parent_and_credential(self, item: dict[str, Any], device_id: str | None) -> None:
@@ -243,13 +282,18 @@ class DeviceInventoryService:
                     """INSERT INTO devices(
                        device_id,project_id,lab_id,device_key,name,device_type,host,port,
                        vendor,model,username,credential_id,capabilities_json,metadata_json,
+                       firmware_version,hardware_model,compatible_firmware_versions_json,
+                       location,zone,logical_node_id,
                        status,created_at,updated_at,created_by,updated_by)
-                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (device_id,item["project_id"],item["lab_id"],item["device_key"],item["name"],
                      item["device_type"],item["host"],item["port"],item["vendor"],item["model"],
                      item["username"],item["credential_id"],
                      json.dumps(item["capabilities"],sort_keys=True,separators=(",",":")),
                      json.dumps(item["metadata"],sort_keys=True,separators=(",",":")),
+                     item["firmware_version"],item["hardware_model"],
+                     json.dumps(item["compatible_firmware_versions"],separators=(",",":")),
+                     item["location"],item["zone"],item["logical_node_id"],
                      item["status"],now,now,actor,actor),
                 )
                 self._audit(connection,actor,"DEVICE_CREATED",device_id,
@@ -303,11 +347,16 @@ class DeviceInventoryService:
                 cursor = connection.execute(
                     """UPDATE devices SET device_key=?,name=?,device_type=?,host=?,port=?,vendor=?,
                        model=?,username=?,credential_id=?,capabilities_json=?,metadata_json=?,
+                       firmware_version=?,hardware_model=?,compatible_firmware_versions_json=?,
+                       location=?,zone=?,logical_node_id=?,
                        status=?,updated_at=?,updated_by=? WHERE device_id=? AND status=?""",
                     (item["device_key"],item["name"],item["device_type"],item["host"],item["port"],
                      item["vendor"],item["model"],item["username"],item["credential_id"],
                      json.dumps(item["capabilities"],sort_keys=True,separators=(",",":")),
                      json.dumps(item["metadata"],sort_keys=True,separators=(",",":")),
+                     item["firmware_version"],item["hardware_model"],
+                     json.dumps(item["compatible_firmware_versions"],separators=(",",":")),
+                     item["location"],item["zone"],item["logical_node_id"],
                      item["status"],now,actor,device_id,expected_status),
                 )
                 if cursor.rowcount != 1:

@@ -13,7 +13,7 @@ NetRegress enforces exact-commit quality on `main` across two GitHub Actions wor
 
 ## 2. Database Upgrades & Backup Verification
 
-Always inspect migration status before/after upgrades (current Alembic head: `20261130_26`, SQLite `schema_meta.version = '36'`):
+Always inspect migration status before/after upgrades (current Alembic head: `20261202_30`, SQLite `schema_meta.version = '40'`):
 
 ```bash
 python scripts/netregress_db.py --database <path> status

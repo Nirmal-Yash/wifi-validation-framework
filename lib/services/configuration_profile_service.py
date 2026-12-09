@@ -223,6 +223,16 @@ class ConfigurationProfileService:
         schema_id,schema_version=self._schema_identity(revision["schema_record_id"])
         validation=self.schemas.validate(profile["project_id"],schema_id,schema_version,revision["values"])
         if not validation["valid"]: raise ConfigurationProfileError("revision is no longer valid against its registered schema")
+        if profile.get("scope_type")=="DEVICE":
+            target_fw=revision["values"].get("target_firmware_version") if isinstance(revision["values"],dict) else None
+            if target_fw:
+                from lib.services.device_inventory import DeviceInventoryService
+                from lib.services.firmware_compatibility import FirmwareCompatibilityPolicy
+                dev=DeviceInventoryService(self.database).get(profile["scope_id"])
+                if dev is not None:
+                    compat=FirmwareCompatibilityPolicy(self.database).evaluate_device(dev,str(target_fw))
+                    if compat["status"]=="BLOCK":
+                        raise ConfigurationProfileError(compat["reason"])
         now=self._now()
         with self.database.transaction(immediate=True) as connection:
             cursor=connection.execute(

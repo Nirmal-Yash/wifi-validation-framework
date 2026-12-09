@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useState} from "react";
 import {KeyRound,LockKeyhole,RefreshCw,Settings2,ShieldCheck,UploadCloud} from "lucide-react";
 import {api} from "@/api";
+import {navigate} from "@/router";
 import {useWorkspace} from "@/components/workspace-context";
 import {useAsyncLoader,useMutation} from "@/hooks";
 import {canPerform} from "@/permissions";
@@ -155,6 +156,7 @@ export function ConfigurationPage({user}){
  const [deploymentConfirmed,setDeploymentConfirmed]=useState(false);
  const [deploymentBusy,setDeploymentBusy]=useState(false);
  const [deploymentError,setDeploymentError]=useState("");
+ const [regressionGateTarget,setRegressionGateTarget]=useState(null);
  const [configMode,setConfigMode]=useState("revisions");
  const [impactModal,setImpactModal]=useState({open:false,loading:false,report:null,error:null,action:null,title:""});
  const {notify}=useNotifications();
@@ -179,7 +181,7 @@ export function ConfigurationPage({user}){
   if(!selectedProfile&&(profiles.data?.items||[]).length)setSelectedProfile(profiles.data.items[0].profile_id);
  },[profiles.data,selectedProfile]);
  useEffect(()=>{
-  setDeploymentPlan(null);setDeploymentRecord(null);setDeploymentConfirmed(false);setDeploymentError("");
+  setDeploymentPlan(null);setDeploymentRecord(null);setDeploymentConfirmed(false);setDeploymentError("");setRegressionGateTarget(null);
   setDeploymentCredentials({ssh_credential_id:"",wifi_psk_credential_id:""});
  },[selectedProfile,selectedDeviceId,revisionId]);
  useEffect(()=>{
@@ -244,7 +246,7 @@ export function ConfigurationPage({user}){
  const canPublishConfigs=canPerform(user,"configurations.publish",projectId||null);
  const canDeployDevice=canPerform(user,"configurations.deploy",projectId||null);
  async function buildDeploymentPlan(){
-  setDeploymentError("");setDeploymentPlan(null);setDeploymentRecord(null);setDeploymentConfirmed(false);
+  setDeploymentError("");setRegressionGateTarget(null);setDeploymentPlan(null);setDeploymentRecord(null);setDeploymentConfirmed(false);
   if(!selectedProfile||!selectedRevision||selectedRevision.status!=="PUBLISHED"||!selectedDeviceId){
    setDeploymentError("Select a published revision from a Device-scoped profile first.");return;
   }
@@ -264,7 +266,7 @@ export function ConfigurationPage({user}){
  }
  async function executeDeployConfiguration(){
   setImpactModal(s=>({...s,open:false}));
-  setDeploymentBusy(true);setDeploymentError("");setDeploymentRecord(null);
+  setDeploymentBusy(true);setDeploymentError("");setRegressionGateTarget(null);setDeploymentRecord(null);
   try{
    const result=await api.deployConfiguration(selectedProfile,{
     revision_id:revisionId,device_id:selectedDeviceId,
@@ -277,7 +279,15 @@ export function ConfigurationPage({user}){
    await Promise.all([assignments.reload(),deploymentHistory.reload()]);
    setNotice("Device configuration was deployed and verified.");
    notify({title:"Device configuration deployed",description:`Verified ${result?.result?.verified_fields?.length||0} setting(s) on device ${selectedDevice?.name||selectedDeviceId}.`,tone:"success",category:"CONFIG"});
-  }catch(exc){const msg=exc.message||"Device configuration deployment failed.";setDeploymentError(msg);notify({title:"Deployment failed",description:msg,tone:"error",category:"CONFIG"});await deploymentHistory.reload().catch(()=>null);}
+  }catch(exc){
+   const msg=exc.message||"Device configuration deployment failed.";
+   setDeploymentError(msg);
+   if(exc?.code==="REGRESSION_REQUIRED"){
+    setRegressionGateTarget(exc?.details?.target||{device_id:selectedDeviceId,lab_id:selectedDevice?.lab_id||""});
+   }
+   notify({title:exc?.code==="REGRESSION_REQUIRED"?"Covering regression required":"Deployment failed",description:msg,tone:"error",category:"CONFIG"});
+   await deploymentHistory.reload().catch(()=>null);
+  }
   finally{setDeploymentBusy(false);}
  }
  async function deploySelectedConfiguration(){
@@ -413,7 +423,7 @@ export function ConfigurationPage({user}){
     </div>
     {deviceCredentials.error?<InlineNotice tone="danger">{deviceCredentials.error.message}</InlineNotice>:null}
     {!sshCredentialRows.length||!wifiCredentialRows.length?<InlineNotice tone="info">Create both an SSH_PASSWORD and a WIFI_PSK entry in the Credentials workspace, attached to this exact Device. The PSK is not part of the configuration JSON.</InlineNotice>:null}
-    {deploymentError?<InlineNotice tone="danger">{deploymentError}</InlineNotice>:null}
+    {deploymentError?<InlineNotice tone="danger">{deploymentError}{regressionGateTarget?<div className="button-row" style={{marginTop:"0.5rem"}}><Button type="button" size="sm" variant="outline" onClick={()=>navigate(`/runs?launch=1&lab=${encodeURIComponent(regressionGateTarget.lab_id||"")}&device=${encodeURIComponent(regressionGateTarget.device_id||selectedDeviceId||"")}`)}>Run covering regression now</Button></div>:null}</InlineNotice>:null}
     <div className="button-row">
      <Button variant="outline" onClick={buildDeploymentPlan} loading={deploymentBusy}
       disabled={!selectedDevice||selectedDevice.status!=="ACTIVE"||!selectedRevision||selectedRevision.status!=="PUBLISHED"||!deploymentCredentials.ssh_credential_id||!deploymentCredentials.wifi_psk_credential_id}>

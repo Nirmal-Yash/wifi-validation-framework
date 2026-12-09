@@ -26,7 +26,7 @@ EXPECTED_TABLE_COLUMNS = {
         "configuration_hash", "repository_commit", "lifecycle", "outcome",
         "environment_health", "environment_snapshot_id", "config_snapshot_id",
         "created_at", "started_at", "completed_at", "provenance",
-        "failure_class", "failure_reason", "execution_pid", "source_run_id", "project_id",
+        "failure_class", "failure_reason", "execution_pid", "source_run_id", "project_id", "change_request_id",
     ),
     "attempts": (
         "attempt_id", "run_id", "number", "started_at", "completed_at",
@@ -93,7 +93,7 @@ EXPECTED_TABLE_COLUMNS = {
     "configuration_profiles": ("profile_id", "project_id", "name", "description", "scope_type", "scope_id", "schema_record_id", "status", "created_at", "updated_at", "created_by", "updated_by"),
     "configuration_revisions": ("revision_id", "profile_id", "schema_record_id", "revision_number", "values_json", "configuration_hash", "provenance_json", "parent_revision_id", "status", "created_at", "created_by", "published_at", "published_by"),
     "configuration_assignments": ("assignment_id", "project_id", "target_type", "target_id", "profile_id", "revision_id", "assigned_at", "assigned_by"),
-    "devices": ("device_id", "project_id", "lab_id", "device_key", "name", "device_type", "host", "port", "vendor", "model", "username", "credential_id", "capabilities_json", "metadata_json", "status", "created_at", "updated_at", "created_by", "updated_by"),
+    "devices": ("device_id", "project_id", "lab_id", "device_key", "name", "device_type", "host", "port", "vendor", "model", "username", "credential_id", "capabilities_json", "metadata_json", "status", "created_at", "updated_at", "created_by", "updated_by", "firmware_version", "hardware_model", "compatible_firmware_versions_json", "location", "zone", "logical_node_id"),
     "device_observation_snapshots": ("observation_id", "project_id", "lab_id", "device_id", "source", "captured_at", "payload_json", "payload_sha256", "observed_by", "created_at"),
     "provider_observation_snapshots": ("observation_id", "project_id", "lab_id", "binding_id", "provider_id", "observed_at", "payload_json", "payload_sha256", "observed_by", "created_at"),
     "topology_profiles": ("profile_id", "project_id", "name", "description", "scope_type", "scope_id", "lab_id", "status", "created_at", "updated_at", "created_by", "updated_by"),
@@ -117,19 +117,19 @@ EXPECTED_TABLE_COLUMNS = {
         "platform", "software_version", "configuration_kind", "format_id", "filename",
         "content_bytes", "sha256", "size_bytes", "metadata_json", "created_at", "created_by",
     ),
-    "ansible_automation_plans": ("plan_id", "project_id", "lab_id", "profile_id", "revision_id", "plan_sha256", "plan_json", "validation_json", "status", "created_at", "updated_at", "created_by", "approved_at", "approved_by"),
+    "ansible_automation_plans": ("plan_id", "project_id", "lab_id", "profile_id", "revision_id", "plan_sha256", "plan_json", "validation_json", "status", "created_at", "updated_at", "created_by", "approved_at", "approved_by", "change_request_id"),
     "ansible_automation_approvals": ("approval_id", "plan_id", "plan_sha256", "approved_by", "confirmed_at"),
     "ansible_automation_executions": ("execution_id", "plan_id", "approval_id", "plan_sha256", "status", "result_json", "started_at", "completed_at", "executed_by"),
     "gns3_lab_bindings": ("binding_id", "project_id", "lab_id", "endpoint_url", "gns3_project_id", "controller_device_id", "credential_id", "status", "created_at", "updated_at", "created_by", "updated_by", "provider_id", "provider_workspace_id"),
     "topology_provider_mappings": ("mapping_id", "project_id", "lab_id", "profile_id", "resource_type", "logical_id", "provider_resource_id", "template_id", "created_at", "updated_at"),
     "topology_apply_records": ("apply_id", "project_id", "lab_id", "profile_id", "revision_id", "content_sha256", "status", "plan_json", "observed_before_json", "observed_after_json", "result_json", "created_at", "started_at", "completed_at", "created_by"),
-    "device_configuration_deployments": ("deployment_id", "project_id", "lab_id", "device_id", "profile_id", "revision_id", "schema_record_id", "configuration_hash", "status", "plan_json", "result_json", "created_at", "started_at", "completed_at", "created_by"),
+    "device_configuration_deployments": ("deployment_id", "project_id", "lab_id", "device_id", "profile_id", "revision_id", "schema_record_id", "configuration_hash", "status", "plan_json", "result_json", "created_at", "started_at", "completed_at", "created_by", "change_request_id"),
     "performance_policy_profiles": ("policy_profile_id", "project_id", "name", "description", "scope_type", "scope_id", "status", "created_at", "updated_at", "created_by", "updated_by"),
     "performance_policy_revisions": ("revision_id", "policy_profile_id", "revision_number", "policy_json", "policy_hash", "status", "created_at", "created_by", "published_at", "published_by"),
     "performance_policy_assignments": ("assignment_id", "project_id", "lab_id", "policy_profile_id", "revision_id", "assigned_at", "assigned_by"),
     "pipeline_definitions": ("pipeline_id", "project_id", "lab_id", "name", "description", "status", "created_at", "updated_at", "created_by", "updated_by"),
     "pipeline_revisions": ("revision_id", "pipeline_id", "revision_number", "definition_json", "definition_sha256", "status", "created_at", "created_by", "published_at", "published_by"),
-    "pipeline_executions": ("execution_id", "project_id", "lab_id", "pipeline_id", "revision_id", "definition_sha256", "status", "inputs_json", "result_json", "linked_run_id", "idempotency_key", "created_at", "started_at", "completed_at", "created_by", "worker_id", "lease_expires_at", "heartbeat_at", "attempt_count", "last_error"),
+    "pipeline_executions": ("execution_id", "project_id", "lab_id", "pipeline_id", "revision_id", "definition_sha256", "status", "inputs_json", "result_json", "linked_run_id", "idempotency_key", "created_at", "started_at", "completed_at", "created_by", "worker_id", "lease_expires_at", "heartbeat_at", "attempt_count", "last_error", "change_request_id"),
     "pipeline_steps": ("execution_id", "step_key", "ordinal", "step_type", "status", "definition_json", "result_json", "max_attempts", "attempt_count", "timeout_seconds", "next_attempt_at", "worker_id", "lease_expires_at", "created_at", "started_at", "completed_at", "last_error"),
     "pipeline_step_attempts": ("step_attempt_id", "execution_id", "step_key", "attempt_number", "status", "worker_id", "started_at", "completed_at", "result_json", "error_summary"),
     "opentofu_workspaces": (
@@ -164,6 +164,34 @@ EXPECTED_TABLE_COLUMNS = {
     "security_audit_checkpoints": (
         "checkpoint_id", "prev_checkpoint_id", "prev_chain_sha256",
         "last_audit_id", "event_count", "chain_sha256", "created_at", "created_by",
+    ),
+    "change_requests": (
+        "change_id", "project_id", "lab_id", "title", "description", "change_type",
+        "status", "topology_profile_id", "topology_revision_id", "topology_content_sha256",
+        "intent_profile_id", "intent_revision_id", "configuration_profile_id",
+        "configuration_revision_id", "target_firmware_version", "created_by", "created_at",
+        "approved_by", "approved_at", "deployed_at", "updated_at",
+    ),
+    "feature_flags": (
+        "flag_key", "scope_type", "scope_id", "enabled", "config_json", "updated_by", "updated_at",
+    ),
+    "drift_records": (
+        "drift_id", "project_id", "lab_id", "device_id", "observation_id",
+        "config_revision_id", "intent_revision_id", "expected_hash", "observed_hash",
+        "drift_fields_json", "severity", "status", "detected_at",
+        "resolved_at", "resolved_by", "resolution_note",
+    ),
+    "project_documents": (
+        "doc_id", "project_id", "topology_profile_id", "device_id", "doc_type",
+        "slug", "title", "status", "created_at", "created_by", "updated_at",
+    ),
+    "project_document_revisions": (
+        "revision_id", "doc_id", "revision_number", "content_md", "content_sha256",
+        "adr_status", "linked_topology_sha256", "linked_intent_sha256", "status",
+        "created_at", "created_by", "published_at", "published_by",
+    ),
+    "evidence_fts": (
+        "entity_type", "entity_id", "project_id", "run_id", "device_id", "title", "body",
     ),
 }
 
@@ -300,6 +328,8 @@ EXPECTED_TRIGGERS = (
     "trg_topology_profiles_require_active_parent_update",
     "trg_devices_require_active_parent_insert",
     "trg_devices_require_active_parent_update",
+    "trg_project_doc_revisions_published_immutable",
+    "trg_project_doc_revisions_no_delete",
 )
 
 EXPECTED_INDEXES = (
@@ -396,6 +426,15 @@ EXPECTED_INDEXES = (
     "idx_security_audit_checkpoints_created",
     "idx_runs_lab_created",
     "idx_artifacts_run_type",
+    "idx_change_requests_project_status",
+    "idx_runs_change_request",
+    "idx_deployments_change_request",
+    "idx_pipeline_executions_change_request",
+    "idx_ansible_plans_change_request",
+    "idx_drift_records_project_status",
+    "idx_drift_records_device",
+    "idx_project_documents_scope",
+    "idx_project_doc_revisions_doc",
 )
 
 EXPECTED_FOREIGN_KEYS = {
@@ -540,6 +579,13 @@ EXPECTED_FOREIGN_KEYS = {
     ("provider_observation_snapshots", "project_id", "labs", "project_id"),
     ("provider_observation_snapshots", "lab_id", "labs", "lab_id"),
     ("provider_observation_snapshots", "binding_id", "gns3_lab_bindings", "binding_id"),
+    ("change_requests", "project_id", "labs", "project_id"),
+    ("change_requests", "lab_id", "labs", "lab_id"),
+    ("drift_records", "project_id", "labs", "project_id"),
+    ("drift_records", "lab_id", "labs", "lab_id"),
+    ("drift_records", "device_id", "devices", "device_id"),
+    ("project_documents", "project_id", "projects", "project_id"),
+    ("project_document_revisions", "doc_id", "project_documents", "doc_id"),
 }
 
 
@@ -661,9 +707,9 @@ def inspect_sqlite_schema(
                 f"schema_meta.alembic_revision is {metadata.get('alembic_revision')!r}; "
                 f"expected {head_revision!r}"
             )
-        if metadata.get("version") != "37":
+        if metadata.get("version") != "40":
             metadata_errors.append(
-                f"schema_meta.version is {metadata.get('version')!r}; expected '37'"
+                f"schema_meta.version is {metadata.get('version')!r}; expected '40'"
             )
     else:
         metadata_errors.append("schema_meta table is missing")

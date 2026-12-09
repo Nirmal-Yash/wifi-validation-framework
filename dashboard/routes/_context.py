@@ -17,6 +17,15 @@ class ApiContext:
     pipeline_service: Any
     preflight: Any
     infrastructure_automation: Any
+    change_orchestration: Any
+    feature_flags: Any
+    identity: Any
+    change_requests: Any
+    topology_device_sync: Any
+    drift_detection: Any
+    deploy_readiness: Any
+    project_knowledge: Any
+    evidence_search: Any
     ok: Callable[[Any], Any]
     error: Callable[..., Any]
     require_permission: Callable[..., Any]

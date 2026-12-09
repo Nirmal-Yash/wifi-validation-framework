@@ -144,7 +144,14 @@ class DeviceObservationService:
             ),
         )
 
-    def capture(self, device: Mapping[str, Any], command_runner, *, actor: str) -> dict[str, Any]:
+    def capture(
+        self,
+        device: Mapping[str, Any],
+        command_runner,
+        *,
+        actor: str,
+        expected_state: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
         actor = str(actor or "").strip()
         if not actor or len(actor) > 128 or any(ord(char) < 33 for char in actor):
             raise DeviceObservationError("actor must contain 1 to 128 printable characters")
@@ -226,12 +233,26 @@ class DeviceObservationService:
                 ),
             )
             self._audit(connection, actor, observation_id, device, digest, captured_at)
-        return {
+        result_record = {
             "observation_id": observation_id, "project_id": device["project_id"],
             "lab_id": device["lab_id"], "device_id": device["device_id"],
             "source": "linux.ip-link-json", "captured_at": captured_at,
-            "payload_sha256": digest, "snapshot": payload,
+            "payload_sha256": digest, "observed_by": actor, "snapshot": payload,
         }
+        if expected_state is not None or self._drift_table_exists():
+            from lib.services.drift_detection import DriftDetectionService
+            drift = DriftDetectionService(self.database).evaluate_observation(
+                result_record, expected_state=expected_state,
+            )
+            if drift is not None:
+                result_record["drift_record"] = drift
+        return result_record
+
+    def _drift_table_exists(self) -> bool:
+        with self.database.connection() as connection:
+            return connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='drift_records'"
+            ).fetchone() is not None
 
     @classmethod
     def _serialize(cls, row) -> dict[str, Any]:

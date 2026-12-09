@@ -258,19 +258,21 @@ class LoginRateLimiter:
                             "tracked_keys": tracked,
                             "active_lockouts": active_lockouts,
                             "total_blocks": total_blocks,
-                            "window_seconds": self.window_seconds,
-                            "max_attempts": self.max_attempts,
                         }
             except Exception:
                 pass
-        return {
-            "persistent": False,
-            "tracked_keys": len(self._attempts),
-            "active_lockouts": 0,
-            "total_blocks": self._blocks,
-            "window_seconds": self.window_seconds,
-            "max_attempts": self.max_attempts,
-        }
+        return {"persistent": False, "tracked_keys": len(self._attempts), "active_lockouts": 0, "total_blocks": self._blocks}
+
+
+class WriteRateLimiter(LoginRateLimiter):
+    """Persistent sliding-window rate limiter for API write mutations."""
+
+    def __init__(self, max_attempts: int = 120, window_seconds: int = 60, *, database: Any | None = None):
+        super().__init__(max_attempts=max_attempts, window_seconds=window_seconds, database=database)
+
+    def check_mutation(self, scope: str, actor: str, remote_addr: str) -> bool:
+        key = f"write:{scope}:{actor or 'anon'}:{remote_addr or 'local'}"
+        return self.allow(key)
 
 def validate_https_endpoint(url: str) -> str:
     """Accept only HTTPS endpoints whose complete DNS answer set is globally routable."""

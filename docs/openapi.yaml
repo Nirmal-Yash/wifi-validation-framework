@@ -2116,7 +2116,7 @@ paths:
         "200": {description: Device deployment record and verification result}
         "403": {description: Caller lacks `configurations.deploy`}
         "404": {description: Profile, revision, device or credential not found}
-        "409": {description: Confirmation or SHA-256 mismatch or unpublished revision}
+        "409": {description: Confirmation or SHA-256 mismatch, unpublished revision, or REGRESSION_REQUIRED when regression_gate_enforce is active}
         "502": {description: Target device deployment failed}
   /configuration/devices/{device_id}/deployments:
     get:
@@ -2720,6 +2720,196 @@ paths:
         "200": {description: Pipeline readiness report}
         "403": {description: Caller lacks `pipelines.read`}
         "404": {description: Pipeline or revision not found}
+  /feature-flags:
+    get:
+      operationId: listFeatureFlags
+      parameters:
+        - {name: project_id, in: query, required: false, schema: {type: string}}
+      summary: List active global or Project-scoped operational feature flags (`workspace.read`)
+      responses:
+        "200": {description: Active feature flags and resolution source}
+        "403": {description: Caller lacks `workspace.read`}
+  /feature-flags/{flag_key}:
+    put:
+      operationId: updateFeatureFlag
+      parameters:
+        - {name: flag_key, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Update a global or Project-scoped operational feature flag (`changes.approve`)
+      responses:
+        "200": {description: Updated feature flag state}
+        "400": {description: Unknown feature flag or invalid request}
+        "403": {description: Caller lacks `changes.approve`}
+  /changes:
+    get:
+      operationId: listChangeRequests
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+        - {name: lab_id, in: query, required: false, schema: {type: string}}
+        - {name: status, in: query, required: false, schema: {type: string}}
+      summary: List Project/Lab ChangeRequests (`changes.read`)
+      responses:
+        "200": {description: ChangeRequest items}
+        "400": {description: Invalid filter or missing project_id}
+        "403": {description: Caller lacks `changes.read`}
+    post:
+      operationId: createChangeRequest
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Create a traceable ChangeRequest (`changes.manage`)
+      responses:
+        "201": {description: Created ChangeRequest}
+        "400": {description: Invalid payload}
+        "403": {description: Caller lacks `changes.manage`}
+        "404": {description: Active Project/Lab pair not found}
+  /changes/{change_id}:
+    get:
+      operationId: getChangeRequest
+      parameters:
+        - {name: change_id, in: path, required: true, schema: {type: string}}
+      summary: Inspect a ChangeRequest and linked Runs, Deployments, and Pipelines (`changes.read`)
+      responses:
+        "200": {description: ChangeRequest details with linked execution records}
+        "403": {description: Caller lacks `changes.read`}
+        "404": {description: ChangeRequest not found}
+  /changes/{change_id}/transition:
+    post:
+      operationId: transitionChangeRequest
+      parameters:
+        - {name: change_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Transition ChangeRequest status with peer-approval gate (`changes.manage` / `changes.approve`)
+      responses:
+        "200": {description: Updated ChangeRequest}
+        "403": {description: Insufficient permissions}
+        "404": {description: ChangeRequest not found}
+        "409": {description: Invalid lifecycle transition or peer-approval conflict}
+  /topologies/{profile_id}/revisions/{revision_id}/sync-devices:
+    post:
+      operationId: syncTopologyDevices
+      parameters:
+        - {name: profile_id, in: path, required: true, schema: {type: string}}
+        - {name: revision_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Synchronize TopologyRevision logical nodes into Project/Lab Device Inventory (`devices.manage`)
+      responses:
+        "200": {description: Device inventory sync summary}
+        "400": {description: Target Lab required or invalid sync request}
+        "403": {description: Caller lacks `devices.manage`}
+        "404": {description: Topology profile or revision not found}
+  /drift:
+    get:
+      operationId: listDriftRecords
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+        - {name: lab_id, in: query, required: false, schema: {type: string}}
+        - {name: device_id, in: query, required: false, schema: {type: string}}
+        - {name: status, in: query, required: false, schema: {type: string}}
+        - {name: severity, in: query, required: false, schema: {type: string}}
+      summary: List observation/configuration DriftRecords (`devices.read`)
+      responses:
+        "200": {description: DriftRecord items}
+        "400": {description: Invalid filter}
+        "403": {description: Caller lacks `devices.read`}
+  /drift/{drift_id}/resolve:
+    post:
+      operationId: resolveDriftRecord
+      parameters:
+        - {name: drift_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Acknowledge or resolve a DriftRecord (`drift.manage`)
+      responses:
+        "200": {description: Updated DriftRecord}
+        "403": {description: Caller lacks `drift.manage`}
+        "404": {description: DriftRecord not found}
+  /deploy-readiness:
+    get:
+      operationId: getDeployReadiness
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+        - {name: lab_id, in: query, required: true, schema: {type: string}}
+        - {name: topology_revision_id, in: query, required: true, schema: {type: string}}
+        - {name: intent_revision_id, in: query, required: false, schema: {type: string}}
+      summary: Evaluate aggregate Digital Twin deploy readiness (`topology.read`)
+      responses:
+        "200": {description: Deploy-readiness assessment}
+        "400": {description: Required parameters missing}
+        "403": {description: Caller lacks `topology.read`}
+  /search/evidence:
+    get:
+      operationId: searchEvidenceFts
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+        - {name: q, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer}}
+      summary: Search Project-scoped Runs, DriftRecords, AuditEvents, and Knowledge Docs via FTS5 (`workspace.read`)
+      responses:
+        "200": {description: Matching evidence search items}
+        "400": {description: Invalid search parameters}
+        "403": {description: Caller lacks `workspace.read`}
+  /knowledge/documents:
+    get:
+      operationId: listKnowledgeDocuments
+      parameters:
+        - {name: project_id, in: query, required: true, schema: {type: string}}
+        - {name: topology_profile_id, in: query, required: false, schema: {type: string}}
+        - {name: doc_type, in: query, required: false, schema: {type: string}}
+      summary: List Project/Topology Knowledge Vault documents (`knowledge.read`)
+      responses:
+        "200": {description: Knowledge documents with latest revision and staleness status}
+        "403": {description: Caller lacks `knowledge.read`}
+    post:
+      operationId: createKnowledgeDocument
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Create a Project/Topology Knowledge Vault document (`knowledge.manage`)
+      responses:
+        "201": {description: Created Knowledge document}
+        "403": {description: Caller lacks `knowledge.manage`}
+        "409": {description: Duplicate slug in Project}
+  /knowledge/documents/{doc_id}:
+    get:
+      operationId: getKnowledgeDocument
+      parameters:
+        - {name: doc_id, in: path, required: true, schema: {type: string}}
+      summary: Retrieve Knowledge Vault document and revision history (`knowledge.read`)
+      responses:
+        "200": {description: Knowledge document}
+        "403": {description: Caller lacks `knowledge.read`}
+        "404": {description: Document not found}
+  /knowledge/documents/{doc_id}/revisions:
+    post:
+      operationId: createKnowledgeRevision
+      parameters:
+        - {name: doc_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Create a draft Markdown/ADR revision (`knowledge.manage`)
+      responses:
+        "201": {description: Created draft revision}
+        "403": {description: Caller lacks `knowledge.manage`}
+        "404": {description: Document not found}
+  /knowledge/documents/{doc_id}/publish:
+    post:
+      operationId: publishKnowledgeRevision
+      parameters:
+        - {name: doc_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Publish an immutable Knowledge Vault revision (`knowledge.publish`)
+      responses:
+        "200": {description: Published Knowledge revision}
+        "403": {description: Caller lacks `knowledge.publish`}
+        "404": {description: Document or revision not found}
+        "409": {description: Revision already published}
+  /knowledge/onboarding/{project_id}:
+    get:
+      operationId: getProjectOnboardingChecklist
+      parameters:
+        - {name: project_id, in: path, required: true, schema: {type: string}}
+      summary: Live New-Joiner onboarding checklist for a Project (`knowledge.read`)
+      responses:
+        "200": {description: Live onboarding checklist}
+        "403": {description: Caller lacks `knowledge.read`}
+        "404": {description: Project not found}
 
 components:
   parameters:

@@ -1,5 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import {ArrowRight,Building2,FolderKanban,FlaskConical,Search} from "lucide-react";
+import {api} from "@/api";
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from "@/components/ui/dialog";
 import {navigate} from "@/router";
 
@@ -7,6 +8,7 @@ export function GlobalSearch({navigationItems,workspace}){
  const [open,setOpen]=useState(false);
  const [query,setQuery]=useState("");
  const [activeIndex,setActiveIndex]=useState(0);
+ const [evidenceHits,setEvidenceHits]=useState([]);
  const inputRef=useRef(null);
  const triggerRef=useRef(null);
  const wasOpen=useRef(false);
@@ -31,7 +33,24 @@ export function GlobalSearch({navigationItems,workspace}){
    description:"Lab · Current Project",keywords:"lab "+(item.provider_id||""),
    value:item.lab_id,
   })),
- ],[navigationItems,workspace.organizations,workspace.projects,workspace.labs]);
+  ...evidenceHits.map(item=>({
+   id:`ev-${item.entity_type}-${item.entity_id}`,type:"evidence",
+   label:item.title,
+   description:`${item.entity_type} · ${item.snippet||item.entity_id}`,
+   keywords:`${item.entity_type} ${item.snippet||""}`,
+   href:item.entity_type==="RUN"&&item.run_id?`/runs/${encodeURIComponent(item.run_id)}`:item.entity_type==="KNOWLEDGE_DOC"?"/docs":item.entity_type==="DRIFT_RECORD"?"/topologies":"/administration",
+  })),
+ ],[navigationItems,workspace.organizations,workspace.projects,workspace.labs,evidenceHits]);
+ useEffect(()=>{
+  let active=true;
+  const pid=workspace.activeProjectId;
+  const q=query.trim();
+  if(!open||!pid||q.length<2||typeof api.searchEvidence!=="function"){setEvidenceHits([]);return undefined;}
+  const timer=setTimeout(()=>{
+   api.searchEvidence(pid,q,8).then(res=>{if(active)setEvidenceHits(res?.items||[]);}).catch(()=>{if(active)setEvidenceHits([]);});
+  },180);
+  return()=>{active=false;clearTimeout(timer);};
+ },[open,query,workspace.activeProjectId]);
  const results=useMemo(()=>{
   const needle=query.trim().toLowerCase();
   const ranked=entries.filter(item=>!needle||[item.label,item.description,item.keywords].join(" ").toLowerCase().includes(needle));

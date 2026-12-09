@@ -81,6 +81,16 @@ from lib.services.configuration_deployer import (
 from lib.services.preflight_service import (
     PreflightConflictError, PreflightError, PreflightNotFoundError, PreflightReadinessService,
 )
+from lib.services.change_orchestration import (
+    ChangeOrchestrationError, ChangeOrchestrationService, authorize_resource,
+)
+from lib.services.change_request import ChangeRequestService
+from lib.services.deploy_readiness import DeployReadinessService
+from lib.services.drift_detection import DriftDetectionService
+from lib.services.evidence_search import EvidenceSearchService
+from lib.services.feature_flags import FeatureFlagError, FeatureFlagService
+from lib.services.project_knowledge import ProjectKnowledgeService
+from lib.services.topology_device_sync import TopologyDeviceSyncService
 from lib.services.credential_vault import (
     CredentialVaultError, CredentialVaultNotFound, CredentialVaultPolicyError,
     CredentialVaultService,
@@ -107,7 +117,9 @@ from lib.services.identity import (
 from .query import DashboardQueryError,DashboardQueryService
 from .routes import (
     ApiContext,
+    register_change_routes,
     register_infrastructure_routes,
+    register_knowledge_routes,
     register_pipeline_routes,
     register_security_routes,
 )
@@ -163,6 +175,23 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
     )
     pipeline_service=PipelineService(query.database)
     preflight=PreflightReadinessService(query.database)
+    feature_flags=FeatureFlagService(query.database)
+    change_requests=ChangeRequestService(query.database,identity=identity)
+    topology_device_sync=TopologyDeviceSyncService(query.database,topology_studio=topology_studio,device_inventory=device_inventory)
+    drift_detection=DriftDetectionService(query.database)
+    deploy_readiness=DeployReadinessService(query.database)
+    project_knowledge=ProjectKnowledgeService(query.database)
+    evidence_search=EvidenceSearchService(query.database)
+    change_orchestration=ChangeOrchestrationService(
+        database=query.database,
+        identity=identity,
+        preflight=preflight,
+        configuration_profiles=configuration_profiles,
+        configuration_deployer=configuration_deployer,
+        pipeline_service=pipeline_service,
+        run_manager_factory=RunProcessManager,
+        root_path=Path(__file__).resolve().parents[1],
+    )
     organization_repository=SQLiteOrganizationRepository(query.database)
     project_repository=SQLiteProjectRepository(query.database)
     lab_repository=SQLiteLabRepository(query.database)
@@ -666,48 +695,37 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
                 return error("DEVICE_ADAPTER_MISSING",f"Device key '{managed_device.get('device_key')}' has no compatible Runner adapter profile in configs/devices.yaml",409)
         firmware=str(payload.get("firmware_version","v1.0"))
         tests=tuple(str(x) for x in (payload.get("tests") or ()))
+        change_request_id=str(payload.get("change_request_id","")).strip() or None
         strict_preflight=bool(project_id and lab_id) or bool(payload.get("strict_preflight",False))
+        trace_id=change_orchestration.resolve_trace_id(request.headers.get("X-Request-Id"))
         if strict_preflight:
-            preflight_report=preflight.evaluate_run_preflight(
-                project_id=project_id,
-                lab_id=lab_id,
-                tests=tests,
-                firmware_version=firmware,
-                performance_policy_revision_id=performance_policy_revision_id,
-            )
-            if not preflight_report["ready"]:
-                blockers="; ".join(c["detail"] for c in preflight_report["checks"] if c["status"]=="BLOCK")
-                return error("PREFLIGHT_BLOCKED",blockers or "Run failed strict preflight validation",409)
+            try:
+                change_orchestration.preflight_run(
+                    project_id=project_id,lab_id=lab_id,firmware_version=firmware,
+                    tests=tests,performance_policy_revision_id=performance_policy_revision_id,
+                    trace_id=trace_id,
+                )
+            except ChangeOrchestrationError as exc:
+                return error(exc.code,exc.message,exc.status_code,exc.details)
         try:key=IdempotencyStore.validate_key(request.headers.get("Idempotency-Key",""))
         except RequestSecurityError as exc:return error("INVALID_IDEMPOTENCY_KEY",str(exc),400)
-        request_hash=hashlib.sha256(json.dumps({"firmware_version":firmware,"tests":list(tests),"project_id":project_id,"lab_id":lab_id,"device_id":device_ref,"performance_policy_revision_id":performance_policy_revision_id},sort_keys=True,separators=(",",":")).encode()).hexdigest()
+        request_hash=hashlib.sha256(json.dumps({"firmware_version":firmware,"tests":list(tests),"project_id":project_id,"lab_id":lab_id,"device_id":device_ref,"performance_policy_revision_id":performance_policy_revision_id,"change_request_id":change_request_id},sort_keys=True,separators=(",",":")).encode()).hexdigest()
         try:
             cached=idempotency_store.get("/api/v1/runs",key,request_hash)
         except RequestSecurityError as exc:return error("IDEMPOTENCY_KEY_REUSE",str(exc),409)
         if cached is not None:return jsonify(cached.response),cached.status_code
-        manager=RunProcessManager(Path(__file__).resolve().parents[1])
-        run_env={"NETREGRESS_RUN_REQUESTED_BY":raw.get("username","local")}
-        if project_id:
-            run_env["NETREGRESS_PROJECT_ID"]=project_id
-            run_env["NETREGRESS_LAB_ID"]=lab_id
-        if managed_device is not None:
-            run_env["NETREGRESS_DEVICE_ID"]=str(managed_device["device_key"])
-            run_env["NETREGRESS_MANAGED_DEVICE_ID"]=str(managed_device["device_id"])
-            if managed_device.get("credential_id"):
-                run_env["NETREGRESS_DEVICE_SSH_CREDENTIAL_ID"]=str(managed_device["credential_id"])
-        elif device_ref:
-            run_env["NETREGRESS_DEVICE_ID"]=device_ref
-        if performance_policy_revision_id:
-            run_env["NETREGRESS_PERFORMANCE_POLICY_REVISION_ID"]=performance_policy_revision_id
-            run_env["NETREGRESS_PERFORMANCE_POLICY_HASH"]=performance_policy_hash
-        handle=manager.start(tests=tests or None,firmware_version=firmware,env=run_env)
-        response_data={"process_id":handle.pid,"command":list(handle.command),"status":"STARTED"}
-        if device_ref:
-            response_data["device_id"]=managed_device["device_id"] if managed_device is not None else device_ref
-            response_data["device_key"]=managed_device["device_key"] if managed_device is not None else device_ref
-        if performance_policy_revision_id:
-            response_data["performance_policy_revision_id"]=performance_policy_revision_id
-            response_data["performance_policy_hash"]=performance_policy_hash
+        actor=str(raw.get("username","local"))
+        try:
+            response_data=change_orchestration.launch_validated_run(
+                project_id=project_id,lab_id=lab_id,firmware_version=firmware,tests=tests,
+                device_ref=device_ref,managed_device=managed_device,
+                performance_policy_revision_id=performance_policy_revision_id,
+                performance_policy_hash=performance_policy_hash,
+                change_request_id=change_request_id,strict_preflight=False,
+                actor=actor,trace_id=trace_id,
+            )
+        except ChangeOrchestrationError as exc:
+            return error(exc.code,exc.message,exc.status_code,exc.details)
         response={"data":response_data}
         idempotency_store.put("/api/v1/runs",key,request_hash,response,202)
         return jsonify(response),202
@@ -2537,19 +2555,21 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         payload=request.get_json(silent=True) or {}
         revision_id=str(payload.get("revision_id","")).strip()
         if not revision_id: return error("INVALID_REQUEST","revision_id is required",400)
+        trace_id=change_orchestration.resolve_trace_id(request.headers.get("X-Request-Id"))
         try:
-            impact=preflight.evaluate_config_impact(profile_id,revision_id=revision_id,action="publish")
-        except PreflightNotFoundError as exc:
-            return error("NOT_FOUND",str(exc),404)
-        if not impact["ready"]:
-            blockers="; ".join(c["detail"] for c in impact["checks"] if c["status"]=="BLOCK")
-            return error("PREFLIGHT_BLOCKED",blockers or "Configuration failed preflight validation",409)
+            impact=change_orchestration.preflight_config(profile_id,revision_id=revision_id,action="publish",trace_id=trace_id)
+        except PreflightNotFoundError as exc: return error("NOT_FOUND",str(exc),404)
+        except ChangeOrchestrationError as exc: return error(exc.code,exc.message,exc.status_code,exc.details)
         scope="/api/v1/configuration/profiles/"+profile_id+"/publish"
         key,request_hash,cached,security_error=idempotency_preflight(scope,{"revision_id":revision_id})
         if security_error is not None: return security_error
         if cached is not None: return jsonify(cached.response),cached.status_code
         try:
-            revision=configuration_profiles.publish(profile_id,revision_id,actor=_configuration_actor())
+            revision=change_orchestration.publish_configuration(
+                profile_id,revision_id=revision_id,actor=_configuration_actor(),trace_id=trace_id,impact=impact,
+            )
+        except PreflightNotFoundError as exc: return error("NOT_FOUND",str(exc),404)
+        except ChangeOrchestrationError as exc: return error(exc.code,exc.message,exc.status_code,exc.details)
         except ConfigurationProfileNotFound as exc: return error("NOT_FOUND",str(exc),404)
         except ConfigurationProfileError as exc: return error("INVALID_TRANSITION",str(exc),409)
         idempotency_store_response(scope,key,request_hash,revision,200)
@@ -2689,15 +2709,18 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         wifi_psk_credential_id=str(payload.get("wifi_psk_credential_id","")).strip()
         expected_sha256=str(payload.get("expected_sha256","")).strip().lower()
         confirmed=payload.get("confirmed")
+        change_request_id=str(payload.get("change_request_id","")).strip() or None
         if not all((revision_id,device_id,ssh_credential_id,wifi_psk_credential_id)) or len(expected_sha256)!=64:
             return error("INVALID_REQUEST","revision, Device, credential IDs and configuration hash are required",400)
+        trace_id=change_orchestration.resolve_trace_id(request.headers.get("X-Request-Id"))
         try:
-            impact=preflight.evaluate_config_impact(profile_id,revision_id=revision_id,action="deploy")
+            change_orchestration.preflight_config(
+                profile_id,revision_id=revision_id,action="deploy",device_id=device_id,trace_id=trace_id,
+            )
         except PreflightNotFoundError as exc:
             return error("NOT_FOUND",str(exc),404)
-        if not impact["ready"]:
-            blockers="; ".join(c["detail"] for c in impact["checks"] if c["status"]=="BLOCK")
-            return error("PREFLIGHT_BLOCKED",blockers or "Configuration deployment failed preflight validation",409)
+        except ChangeOrchestrationError as exc:
+            return error(exc.code,exc.message,exc.status_code,exc.details)
         scope="/api/v1/configuration/profiles/"+profile_id+"/deploy"
         idem_payload={
             "profile_id":profile_id,"revision_id":revision_id,"device_id":device_id,
@@ -2708,11 +2731,16 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         if security_error is not None: return security_error
         if cached is not None: return jsonify(cached.response),cached.status_code
         try:
-            result=configuration_deployer.deploy(
-                profile_id,revision_id,device_id=device_id,
+            result=change_orchestration.deploy_configuration(
+                profile_id,revision_id=revision_id,device_id=device_id,
                 ssh_credential_id=ssh_credential_id,wifi_psk_credential_id=wifi_psk_credential_id,
                 expected_sha256=expected_sha256,confirmed=confirmed,actor=_configuration_actor(),
+                change_request_id=change_request_id,trace_id=trace_id,skip_preflight=True,
             )
+        except PreflightNotFoundError as exc:
+            return error("NOT_FOUND",str(exc),404)
+        except ChangeOrchestrationError as exc:
+            return error(exc.code,exc.message,exc.status_code,exc.details)
         except ConfigurationDeploymentNotFound as exc:
             return error("NOT_FOUND",str(exc),404)
         except ConfigurationDeploymentConflict as exc:
@@ -4422,6 +4450,14 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
             return error("NOT_FOUND", str(exc), 404)
         return ok(report)
 
+    @api.get("/feature-flags")
+    def list_feature_flags():
+        project_id=str(request.args.get("project_id","")).strip() or None
+        denied=require_permission("workspace.read",project_id=project_id,global_scope=project_id is None)
+        if denied is not None:
+            return denied
+        return ok({"items":feature_flags.list_flags(project_id=project_id)})
+
     ctx = ApiContext(
         auth=auth,
         login_limiter=login_limiter,
@@ -4431,6 +4467,15 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         pipeline_service=pipeline_service,
         infrastructure_automation=infrastructure_automation,
         preflight=preflight,
+        change_orchestration=change_orchestration,
+        feature_flags=feature_flags,
+        identity=identity,
+        change_requests=change_requests,
+        topology_device_sync=topology_device_sync,
+        drift_detection=drift_detection,
+        deploy_readiness=deploy_readiness,
+        project_knowledge=project_knowledge,
+        evidence_search=evidence_search,
         ok=ok,
         error=error,
         require_permission=require_permission,
@@ -4440,6 +4485,8 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
     register_pipeline_routes(api, ctx)
     register_infrastructure_routes(api, ctx)
     register_security_routes(api, ctx)
+    register_change_routes(api, ctx)
+    register_knowledge_routes(api, ctx)
 
     return api
 

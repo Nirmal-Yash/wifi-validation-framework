@@ -2,15 +2,43 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-import fcntl
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows local dev fallback
+    fcntl = None
 import hashlib
 import json
 import math
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Iterable, Sequence, BinaryIO
+
+_WINDOWS_LOCK_GUARD = threading.Lock()
+_WINDOWS_HELD_LOCKS: set[str] = set()
+
+
+def _try_lock_file(fd: int, path: Path) -> bool:
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    key = str(path.resolve())
+    with _WINDOWS_LOCK_GUARD:
+        if key in _WINDOWS_HELD_LOCKS:
+            raise BlockingIOError(f"resource lock already held in-process: {key}")
+        _WINDOWS_HELD_LOCKS.add(key)
+    return True
+
+
+def _unlock_file(fd: int, path: Path) -> None:
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return
+    key = str(path.resolve())
+    with _WINDOWS_LOCK_GUARD:
+        _WINDOWS_HELD_LOCKS.discard(key)
 
 
 class ResourceLockError(RuntimeError):
@@ -79,7 +107,7 @@ class ResourceLease:
         finally:
             self._released = True
             try:
-                fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)
+                _unlock_file(self._handle.fileno(), self.path)
             finally:
                 self._handle.close()
 
@@ -180,7 +208,7 @@ class ResourceLockManager:
         end = time.monotonic() + wait
         while True:
             try:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                _try_lock_file(handle.fileno(), path)
                 now = datetime.now(timezone.utc)
                 lease = ResourceLease(
                     resource_id, owner, path, handle, now,

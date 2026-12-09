@@ -16,6 +16,8 @@ vi.mock("@/api", () => ({
     topologies: vi.fn(),
     runs: vi.fn(),
     baselines: vi.fn(),
+    knowledgeDocuments: vi.fn(),
+    projectOnboarding: vi.fn(),
   },
 }));
 
@@ -43,6 +45,8 @@ describe("Custom brand logo, Getting Started onboarding, Docs & Help drawer", ()
     api.topologies.mockResolvedValue({ items: [] });
     api.runs.mockResolvedValue({ items: [] });
     api.baselines.mockResolvedValue({ items: [] });
+    api.knowledgeDocuments.mockResolvedValue({ items: [] });
+    api.projectOnboarding.mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -71,7 +75,11 @@ describe("Custom brand logo, Getting Started onboarding, Docs & Help drawer", ()
   });
 
   it("renders searchable production Docs manual and HelpDrawer SOP guide", async () => {
-    render(<DocsPage />);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DocsPage />
+      </QueryClientProvider>
+    );
     expect(screen.getByRole("img", { name: /NetRegress four-tier local-first system architecture/ })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Filter documentation sections"), { target: { value: "rbac" } });
     expect(screen.getByRole("button", { name: /RBAC Roles/ })).toBeTruthy();

@@ -1,7 +1,25 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { BookOpen, Cpu, FileCode2, GitBranch, KeyRound, Keyboard, Layers, Play, Search, ShieldCheck, Wrench } from "lucide-react";
-import { Button, DataTable, Section } from "@/components/ui";
+import { api } from "@/api";
+import { useAsyncLoader } from "@/hooks";
+import { useWorkspace } from "@/components/workspace-context";
+import { Button, DataTable, InlineNotice, Section, StatusBadge } from "@/components/ui";
 import { navigate } from "@/router";
+
+function SafeMarkdownBlocks({ content }) {
+  const lines = String(content || "").split(/\r?\n/);
+  return (
+    <div className="space-y-1 text-sm">
+      {lines.map((line, idx) => {
+        if (line.startsWith("### ")) return <h4 key={idx} className="font-semibold mt-2">{line.slice(4)}</h4>;
+        if (line.startsWith("## ")) return <h3 key={idx} className="font-semibold text-base mt-3">{line.slice(3)}</h3>;
+        if (line.startsWith("# ")) return <h2 key={idx} className="font-bold text-lg mt-3">{line.slice(2)}</h2>;
+        if (line.startsWith("- ")) return <p key={idx} className="pl-3">• {line.slice(2)}</p>;
+        return line.trim() ? <p key={idx}>{line}</p> : <div key={idx} className="h-1" />;
+      })}
+    </div>
+  );
+}
 
 const SECTIONS = [
   { id: "architecture", label: "1. Architecture & Data Flow", icon: Layers },
@@ -22,8 +40,20 @@ const RBAC_MATRIX = [
 ];
 
 export default function DocsPage() {
+  const workspace = useWorkspace();
+  const projectId = workspace?.activeProjectId || "";
   const [query, setQuery] = useState("");
   const [activeId, setActiveId] = useState("architecture");
+  const vaultDocs = useAsyncLoader(
+    () => (projectId && typeof api.knowledgeDocuments === "function" ? api.knowledgeDocuments(projectId) : Promise.resolve({ items: [] })),
+    [projectId],
+    { enabled: Boolean(projectId), queryKey: "docs-knowledge-vault" },
+  );
+  const onboarding = useAsyncLoader(
+    () => (projectId && typeof api.projectOnboarding === "function" ? api.projectOnboarding(projectId) : Promise.resolve(null)),
+    [projectId],
+    { enabled: Boolean(projectId), queryKey: "docs-project-onboarding" },
+  );
 
   const visibleSections = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -98,6 +128,49 @@ export default function DocsPage() {
         </aside>
 
         <div className="nr-docs-article">
+          {projectId ? (
+            <Section
+              title="Project Knowledge Vault &amp; New-Joiner Onboarding"
+              subtitle="Versioned architecture docs, ADRs, and Runbooks pinned to immutable Topology SHA-256."
+            >
+              {onboarding.data?.steps ? (
+                <div className="mb-3 space-y-1">
+                  <strong>New-Joiner Checklist ({onboarding.data.completed_steps}/{onboarding.data.total_steps})</strong>
+                  <div className="readiness-check-list readiness-check-list--compact">
+                    {onboarding.data.steps.map((s) => (
+                      <div className="readiness-check" key={s.key}>
+                        <span className="readiness-check-title">{s.step}. {s.title}</span>
+                        <StatusBadge value={s.completed ? "PASS" : "PENDING"} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {(vaultDocs.data?.items || []).length ? (
+                <div className="space-y-3">
+                  {vaultDocs.data.items.map((doc) => (
+                    <div key={doc.doc_id} className="rounded border p-3">
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                        <strong>{doc.title}</strong>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <StatusBadge value={doc.doc_type} />
+                          {doc.stale ? <StatusBadge value="WARNING" /> : null}
+                        </div>
+                      </div>
+                      {doc.stale ? (
+                        <InlineNotice tone="warning">
+                          Documentation stale: linked topology SHA-256 differs from latest published topology revision.
+                        </InlineNotice>
+                      ) : null}
+                      {doc.latest_revision?.content_md ? <SafeMarkdownBlocks content={doc.latest_revision.content_md} /> : null}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted">No Project Knowledge Vault documents published yet for this Project.</p>
+              )}
+            </Section>
+          ) : null}
           <div id="doc-sec-architecture">
             <Section title="1. System Architecture & Non-Goals" subtitle="Local-first execution, immutable evidence provenance, and explicit separation of control layers.">
               <p className="muted">

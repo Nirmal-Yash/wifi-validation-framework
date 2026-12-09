@@ -40,6 +40,8 @@ _HASH = re.compile(r"^[a-f0-9]{64}$")
 _STEP_TYPES = frozenset({
     "WIFI_LAB_PROVISION", "TOPOLOGY_APPLY", "PROVIDER_RECONCILE",
     "CONFIGURATION_DEPLOY", "VALIDATION_RUN",
+    "FIRMWARE_UPDATE", "DEVICE_OBSERVE_SYNC", "INTENT_COMPILE",
+    "ANSIBLE_EXECUTE", "OPENTOFU_APPLY", "RELEASE_GATE_EVALUATE",
 })
 _SECRET_PARTS = ("password", "passwd", "secret", "private_key", "api_key", "psk", "token", "credential")
 
@@ -168,12 +170,22 @@ class PipelineService:
                     "topology_profile_id", "topology_revision_id",
                     "device_id", "ssh_credential_id",
                 },
+                "FIRMWARE_UPDATE": {
+                    "device_id", "target_firmware_version", "image_path", "expected_sha256", "confirmed",
+                },
+                "DEVICE_OBSERVE_SYNC": {"device_id", "expected_state"},
+                "INTENT_COMPILE": {"profile_id", "revision_id"},
+                "ANSIBLE_EXECUTE": {"plan_id", "plan_sha256", "confirmed"},
+                "OPENTOFU_APPLY": {"workspace_id", "plan_id", "plan_sha256", "confirmed"},
+                "RELEASE_GATE_EVALUATE": {"baseline_run_id", "current_run_id"},
             }[step_type]
-            if step_type != "VALIDATION_RUN" and set(inputs) != expected:
+            if step_type not in {"VALIDATION_RUN", "DEVICE_OBSERVE_SYNC", "RELEASE_GATE_EVALUATE"} and set(inputs) != expected:
                 raise PipelineError(f"steps[{ordinal}].input must contain exactly {sorted(expected)}")
+            if step_type in {"DEVICE_OBSERVE_SYNC", "RELEASE_GATE_EVALUATE"} and set(inputs) - expected:
+                raise PipelineError(f"steps[{ordinal}].input contains unsupported keys")
             if step_type == "VALIDATION_RUN" and (not {"tests"} <= set(inputs) or set(inputs) - expected):
                 raise PipelineError(f"steps[{ordinal}].input must contain tests and only supported Run references")
-            if step_type in {"WIFI_LAB_PROVISION", "TOPOLOGY_APPLY", "CONFIGURATION_DEPLOY"} and inputs.get("confirmed") is not True:
+            if step_type in {"WIFI_LAB_PROVISION", "TOPOLOGY_APPLY", "CONFIGURATION_DEPLOY", "FIRMWARE_UPDATE", "ANSIBLE_EXECUTE", "OPENTOFU_APPLY"} and inputs.get("confirmed") is not True:
                 raise PipelineError(f"steps[{ordinal}] requires confirmed=true in its immutable pipeline revision")
             if step_type in {"TOPOLOGY_APPLY", "PROVIDER_RECONCILE"}:
                 cls._text(inputs.get("profile_id"), f"steps[{ordinal}].input.profile_id")

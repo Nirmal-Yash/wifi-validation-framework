@@ -485,3 +485,82 @@ def test_legacy_virl_codec_rejects_unsupported_schema_version_and_node_types():
     unsupported_node = VIRL_SOURCE.replace(b'type="SIMPLE"', b'type="COMPLEX"', 1)
     with pytest.raises(ValueError, match="SIMPLE-node subset"):
         CMLTopologyCodec().decode(unsupported_node, "unsupported-node.virl")
+
+
+def test_gns3_coordinate_and_link_roundtrip(tmp_path):
+    """P0.1: GNS3 import -> export -> re-import preserves exact coordinates and link endpoints."""
+    from lib.services.native_topology_interop import NativeTopologyInteropService
+
+    codec = GNS3TopologyCodec()
+    first = codec.decode(GNS3_SOURCE, "roundtrip.gns3")
+    exported = codec.encode(
+        first.topology_definition,
+        first.presentation,
+        original_source=GNS3_SOURCE,
+        filename="roundtrip.gns3",
+    )
+    second = codec.decode(exported.content, "roundtrip-2.gns3")
+
+    first_nodes = {n["native_id"]: n for n in first.presentation["nodes"]}
+    second_nodes = {n["native_id"]: n for n in second.presentation["nodes"]}
+    assert set(first_nodes) == set(second_nodes)
+    for nid, orig in first_nodes.items():
+        rt = second_nodes[nid]
+        assert rt["x"] == orig["x"]
+        assert rt["y"] == orig["y"]
+        assert rt.get("width") == orig.get("width")
+        assert rt.get("height") == orig.get("height")
+        assert rt.get("z_index") == orig.get("z_index")
+        assert rt["label"] == orig["label"]
+
+    first_links = [
+        (
+            l["source_node_id"],
+            l.get("source_adapter"),
+            l.get("source_port"),
+            l["target_node_id"],
+            l.get("target_adapter"),
+            l.get("target_port"),
+        )
+        for l in first.topology_definition["links"]
+    ]
+    second_links = [
+        (
+            l["source_node_id"],
+            l.get("source_adapter"),
+            l.get("source_port"),
+            l["target_node_id"],
+            l.get("target_adapter"),
+            l.get("target_port"),
+        )
+        for l in second.topology_definition["links"]
+    ]
+    assert sorted(first_links) == sorted(second_links)
+    assert second.topology_definition == first.topology_definition
+
+    database = _native_database(tmp_path)
+    interop = NativeTopologyInteropService(database)
+    imported = interop.import_file(
+        project_id="project-native",
+        name="Roundtrip Topology",
+        filename="roundtrip.gns3",
+        content=GNS3_SOURCE,
+        actor="test-operator",
+    )
+    published = interop.topology_studio.publish(
+        imported["profile"]["profile_id"], imported["revision"]["revision_id"], actor="test-operator"
+    )
+    published_pres = interop.topology_presentation.publish(
+        imported["presentation"]["presentation_id"], actor="test-operator"
+    )
+    reexported = interop.export_revision(
+        profile_id=imported["profile"]["profile_id"],
+        revision_id=published["revision_id"],
+        presentation_id=published_pres["presentation_id"],
+        source_id=imported["source"]["source_id"],
+    )
+    reimported = codec.decode(reexported.content, reexported.filename)
+    assert reimported.topology_definition == first.topology_definition
+    assert [(n["x"], n["y"]) for n in reimported.presentation["nodes"]] == [
+        (n["x"], n["y"]) for n in first.presentation["nodes"]
+    ]

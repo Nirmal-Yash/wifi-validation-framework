@@ -279,6 +279,29 @@ export default function TopologyStudioPage({user}){
  const canManageProvider=canPerform(user,"topology.provider.manage",projectId||null);
  const canOperateProvider=canPerform(user,"topology.provider.operate",projectId||null);
  const canApplyTopology=canPerform(user,"topology.apply",projectId||null);
+ const canManageDevices=canPerform(user,"devices.manage",projectId||null);
+ const [roleFilter,setRoleFilter]=useState("ALL");
+ const [healthFilter,setHealthFilter]=useState("ALL");
+ const [syncDevicesBusy,setSyncDevicesBusy]=useState(false);
+ const driftRecords=useAsyncLoader(()=>projectId&&activeLabId&&typeof api.driftRecords==="function"?api.driftRecords(projectId,{lab_id:activeLabId,status:"OPEN"}):Promise.resolve({items:[]}),[projectId,activeLabId],{enabled:Boolean(projectId&&activeLabId&&canPerform(user,"devices.read",projectId||null)),queryKey:"topology-open-drift"});
+ const deployReadiness=useAsyncLoader(()=>projectId&&activeLabId&&revisionId&&typeof api.deployReadiness==="function"?api.deployReadiness(projectId,activeLabId,revisionId):Promise.resolve(null),[projectId,activeLabId,revisionId],{enabled:Boolean(projectId&&activeLabId&&revisionId),queryKey:"topology-deploy-readiness"});
+ const openDriftByDevice=useMemo(()=>{
+  const map={};
+  for(const item of (driftRecords.data?.items||[])){
+   if(item?.device_id)map[item.device_id]=item;
+  }
+  return map;
+ },[driftRecords.data]);
+ async function syncRevisionToDevices(){
+  if(!profileId||!revisionId||!activeLabId||typeof api.syncTopologyDevices!=="function")return;
+  setSyncDevicesBusy(true);setError("");
+  try{
+   const res=await api.syncTopologyDevices(profileId,revisionId,{lab_id:activeLabId});
+   await providerDevices.reload().catch(()=>null);
+   setNotice(`Synced ${res?.created?.length||0} new and ${res?.updated?.length||0} existing device(s) into Inventory.`);
+  }catch(exc){setError(exc.message||"Device synchronization failed.");}
+  finally{setSyncDevicesBusy(false);}
+ }
  const binding=providerBinding.data?.binding||null;
  const deviceRows=providerDevices.data?.items||[];
  const credentialRows=(providerCredentials.data?.items||[]).filter(item=>item.credential_type==="API_TOKEN"&&item.status==="ACTIVE");
@@ -1358,6 +1381,8 @@ export default function TopologyStudioPage({user}){
      <IconToolButton label="Live observations" pressed={showLiveObservations} disabled={!activeLabId} onClick={()=>setShowLiveObservations(v=>!v)}><Activity size={15}/></IconToolButton>
     </div>
     <div className="topology-studio-popouts">
+     {canManageDevices&&revisionId&&activeLabId?<Button type="button" size="sm" variant="outline" loading={syncDevicesBusy} onClick={syncRevisionToDevices}>Sync devices</Button>:null}
+     {deployReadiness.data?.status?<StatusBadge value={deployReadiness.data.status}/>:null}
      <Button type="button" size="sm" variant="outline" onClick={()=>setActivePopout("import")}><Upload size={14}/>Import</Button>
      <Button type="button" size="sm" variant="outline" onClick={()=>setActivePopout("revisions")}><GitCommit size={14}/>Revisions</Button>
      <Button type="button" size="sm" variant="outline" onClick={()=>setActivePopout("console")}><Terminal size={14}/>Console</Button>
@@ -1405,6 +1430,21 @@ export default function TopologyStudioPage({user}){
        <input aria-label="Search topology nodes" value={nodeSearch} onChange={event=>setNodeSearch(event.target.value)} placeholder="Find node…"/>
        <span className="muted" role="status">{nodes.filter(node=>!nodeSearch.trim()||[node.name,node.id,node.node_type,node.template_id,node.vendor].some(value=>String(value||"").toLowerCase().includes(nodeSearch.trim().toLowerCase()))).length}/{nodes.length}</span>
       </label>
+      <div className="topology-hud-pill" style={{display:"flex",gap:6,alignItems:"center"}}>
+       <select aria-label="Filter by role" value={roleFilter} onChange={e=>setRoleFilter(e.target.value)} style={{fontSize:"12px",background:"transparent"}}>
+        <option value="ALL">All roles</option>
+        <option value="ROUTER">Routers</option>
+        <option value="SWITCH">Switches</option>
+        <option value="ACCESS_POINT">APs</option>
+        <option value="CLIENT">Clients</option>
+       </select>
+       <select aria-label="Filter by health" value={healthFilter} onChange={e=>setHealthFilter(e.target.value)} style={{fontSize:"12px",background:"transparent"}}>
+        <option value="ALL">All health</option>
+        <option value="HEALTHY">Healthy</option>
+        <option value="DRIFTED">Drifted</option>
+        <option value="UNCOVERED">Uncovered</option>
+       </select>
+      </div>
       <div className="topology-hud-pill" role="status">
        <span>{nodes.length} logical nodes · {links.length} links</span>
        <StatusBadge value={!activeLabId?"NOT CONFIGURED":providerBinding.error||(providerBinding.loading&&!providerBinding.data)?"UNKNOWN":binding?"CONFIGURED":"NOT CONFIGURED"}/>
@@ -1454,7 +1494,13 @@ export default function TopologyStudioPage({user}){
         });
        })()}
        {[...renderNodes].sort((a,b)=>(a.layout.z_index||0)-(b.layout.z_index||0)).filter(node=>presentationLayerVisible(node.layout,presentationModel.layers)).map(node=>{
-        const matches=!nodeSearch.trim()||[node.name,node.id,node.node_type,node.template_id,node.vendor,node.displayLabel].some(value=>String(value||"").toLowerCase().includes(nodeSearch.trim().toLowerCase()));
+        const syncedDevice=deviceRows.find(d=>d.logical_node_id===node.id||d.device_key===node.id);
+        const nodeDrift=syncedDevice?openDriftByDevice[syncedDevice.device_id]:null;
+        const observedRaw=liveObservedNodeStates?.[node.id];
+        const nodeHealth=nodeDrift?"DRIFTED":observedRaw?"HEALTHY":syncedDevice?"HEALTHY":"UNCOVERED";
+        const roleMatches=roleFilter==="ALL"||node.node_type===roleFilter;
+        const healthMatches=healthFilter==="ALL"||nodeHealth===healthFilter;
+        const matches=roleMatches&&healthMatches&&(!nodeSearch.trim()||[node.name,node.id,node.node_type,node.template_id,node.vendor,node.displayLabel].some(value=>String(value||"").toLowerCase().includes(nodeSearch.trim().toLowerCase())));
         const locked=presentationLayerLocked(node.layout,presentationModel.layers);
         const isSelected=selectedNodes.includes(node.id);
         const isHovered=hoveredNodeId===node.id;
@@ -1475,6 +1521,8 @@ export default function TopologyStudioPage({user}){
          <rect x={-labelWidth/2} y="18" width={labelWidth} height="20" rx="6" fill={isSelected?"var(--primary)":"var(--card)"} fillOpacity={isSelected?0.96:0.94} stroke={isSelected?"var(--primary)":"var(--border)"} strokeWidth="1"/>
          <text x="0" y="31.5" textAnchor="middle" fill={isSelected?"#ffffff":"var(--foreground)"} fontSize="11.5" fontWeight="680">{labelText}</text>
          {showLiveObservations&&liveObservedNodeStates?.[node.id]?<g className="topology-live-badge" transform="translate(20 -22)" pointerEvents="none"><circle r="5" fill={String(liveObservedNodeStates[node.id]?.status||liveObservedNodeStates[node.id]||"").toUpperCase()==="STARTED"?"#16a34a":"#d97706"} stroke="var(--background)" strokeWidth="1.5"/></g>:null}
+         {nodeDrift?<g transform="translate(-20 -22)" pointerEvents="none"><circle r="5" fill="#dc2626" stroke="var(--background)" strokeWidth="1.5"/><title>{nodeDrift.severity} drift open</title></g>:null}
+         {!syncedDevice&&activeLabId?<g transform="translate(-20 12)" pointerEvents="none"><circle r="3.5" fill="#94a3b8" stroke="var(--background)" strokeWidth="1"/><title>Uncovered: node not synced to Device Inventory</title></g>:null}
          {(node.interfaces||[]).map(interfaceItem=>{
           const attached=attachedLinks.find(link=>(link.source_node_id===node.id&&link.source_interface_name===interfaceItem.name)||(link.target_node_id===node.id&&link.target_interface_name===interfaceItem.name));
           const other=attached?(attached.source_node_id===node.id?renderNodeById[attached.target_node_id]:renderNodeById[attached.source_node_id]):null;

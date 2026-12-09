@@ -385,10 +385,121 @@ def build_pipeline_handlers(database, credential_vault, *, run_process_manager: 
             "performance_policy_evaluation": performance_result,
         }
 
+    def firmware_update_handler(execution, step):
+        from lib.services.firmware_compatibility import FirmwareCompatibilityPolicy
+        item = step["definition"]["input"]
+        device = device_inventory.get(item["device_id"])
+        if device is None or device["project_id"] != execution["project_id"] or device["lab_id"] != execution["lab_id"]:
+            raise PipelineError("FIRMWARE_UPDATE target Device is outside this execution Project/Lab scope")
+        compat = FirmwareCompatibilityPolicy(database).evaluate_device(device, item["target_firmware_version"])
+        if compat["status"] == "BLOCK":
+            raise PipelineError(compat["reason"])
+        return {
+            "status": "COMPATIBLE_READY",
+            "device_id": device["device_id"],
+            "target_firmware_version": item["target_firmware_version"],
+            "expected_sha256": item["expected_sha256"],
+            "compatibility": compat,
+        }
+
+    def device_observe_sync_handler(execution, step):
+        from lib.services.drift_detection import DriftDetectionService
+        item = step["definition"]["input"]
+        devices = [device_inventory.get(item["device_id"])] if item.get("device_id") else device_inventory.list(
+            execution["project_id"], lab_id=execution["lab_id"], status="ACTIVE"
+        )
+        drift_svc = DriftDetectionService(database)
+        synced = []
+        for dev in devices:
+            if not dev:
+                continue
+            with database.connection() as connection:
+                rows = connection.execute(
+                    "SELECT observation_id, project_id, lab_id, device_id, captured_at, payload_sha256, payload_json, observed_by "
+                    "FROM device_observation_snapshots WHERE device_id = ? ORDER BY captured_at DESC LIMIT 2",
+                    (dev["device_id"],),
+                ).fetchall()
+            latest_obs = None
+            prev_obs = None
+            if rows:
+                latest_obs = {
+                    "observation_id": rows[0]["observation_id"],
+                    "project_id": rows[0]["project_id"],
+                    "lab_id": rows[0]["lab_id"],
+                    "device_id": rows[0]["device_id"],
+                    "payload_sha256": rows[0]["payload_sha256"],
+                    "observed_by": rows[0]["observed_by"],
+                    "snapshot": json.loads(rows[0]["payload_json"]),
+                }
+                if len(rows) > 1:
+                    prev_obs = rows[1]["observation_id"]
+                if item.get("expected_state") is not None:
+                    drift_svc.evaluate_observation(latest_obs, expected_state=item["expected_state"])
+            synced.append({
+                "device_id": dev["device_id"],
+                "latest_observation_id": latest_obs["observation_id"] if latest_obs else None,
+                "previous_observation_id": prev_obs,
+                "firmware_version": dev.get("firmware_version"),
+            })
+        return {"status": "SYNCED", "devices": synced}
+
+    def intent_compile_handler(execution, step):
+        from lib.services.network_intent import NetworkIntentService
+        from lib.services.network_intent_compiler import NetworkIntentCompilerService
+        item = step["definition"]["input"]
+        intent_svc = NetworkIntentService(database, topology)
+        compiler = NetworkIntentCompilerService(database, intent_svc, device_inventory)
+        compiled = compiler.compile(item["profile_id"], item["revision_id"], actor=actor(execution))
+        return {"status": "COMPILED", "profile_id": item["profile_id"], "revision_id": item["revision_id"], "targets": len(compiled.get("targets", []))}
+
+    def ansible_execute_handler(execution, step):
+        from lib.services.ansible_automation import AnsibleAutomationService
+        from lib.services.network_intent import NetworkIntentService
+        from lib.services.network_intent_compiler import NetworkIntentCompilerService
+        item = step["definition"]["input"]
+        intent_svc = NetworkIntentService(database, topology)
+        compiler = NetworkIntentCompilerService(database, intent_svc, device_inventory)
+        ansible = AnsibleAutomationService(
+            database, intent_svc, compiler, device_inventory, credential_vault,
+            resource_lock_manager=topology_apply.resource_lock_manager,
+        )
+        return ansible.execute(
+            item["plan_id"], expected_sha256=item["plan_sha256"],
+            confirmed=item["confirmed"], actor=actor(execution),
+        )
+
+    def opentofu_apply_handler(execution, step):
+        from lib.services.infrastructure_automation import InfrastructureAutomationService
+        item = step["definition"]["input"]
+        infra = InfrastructureAutomationService(database, resource_lock_manager=topology_apply.resource_lock_manager)
+        return infra.apply_plan(
+            item["plan_id"], expected_sha256=item["plan_sha256"],
+            confirmed=item["confirmed"], actor=actor(execution),
+        )
+
+    def release_gate_evaluate_handler(execution, step):
+        from dashboard.query import DashboardQueryService
+        item = step["definition"]["input"]
+        current_run_id = item.get("current_run_id")
+        if not current_run_id:
+            current_exec = pipeline_service.get_execution(execution["execution_id"])
+            current_run_id = current_exec.get("linked_run_id") if current_exec else None
+        if not current_run_id:
+            raise PipelineError("RELEASE_GATE_EVALUATE requires current_run_id or a prior linked VALIDATION_RUN")
+        return DashboardQueryService(database).release_gate(
+            current_run_id, baseline_run_id=item.get("baseline_run_id"),
+        )
+
     return {
         "WIFI_LAB_PROVISION": wifi_lab_provision,
         "TOPOLOGY_APPLY": topology_apply_handler,
         "PROVIDER_RECONCILE": provider_reconcile,
         "CONFIGURATION_DEPLOY": configuration_deploy,
         "VALIDATION_RUN": validation_run,
+        "FIRMWARE_UPDATE": firmware_update_handler,
+        "DEVICE_OBSERVE_SYNC": device_observe_sync_handler,
+        "INTENT_COMPILE": intent_compile_handler,
+        "ANSIBLE_EXECUTE": ansible_execute_handler,
+        "OPENTOFU_APPLY": opentofu_apply_handler,
+        "RELEASE_GATE_EVALUATE": release_gate_evaluate_handler,
     }

@@ -257,6 +257,20 @@ def create_app(database_path: str | Path = DATABASE_PATH, *, auth_manager: AuthM
             headers={"Content-Disposition": "attachment;filename=wifi_validation_results.csv"},
         )
 
+    @flask_app.errorhandler(500)
+    def handle_internal_error(_exc):
+        import secrets as _secrets
+        trace_id = (request.headers.get("X-Request-Id") or "").strip()[:64] or ("trc_" + _secrets.token_hex(12))
+        if request.path.startswith("/api/"):
+            return jsonify({
+                "error": {
+                    "code": "INTERNAL_ERROR",
+                    "message": "An unexpected internal error occurred.",
+                    "details": {"trace_id": trace_id},
+                }
+            }), 500
+        return Response(f"Internal server error (trace_id={trace_id})", status=500, mimetype="text/plain")
+
     return flask_app
 
 
