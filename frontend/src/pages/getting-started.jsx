@@ -80,9 +80,11 @@ export default function GettingStartedPage() {
       title: "2. Validation Lab Provisioned",
       checkOk: stats.orgs ? stats.orgs.ok : true,
       skipped: !projectId,
-      complete: Boolean(labId),
-      completeDetail: `Active Lab '${workspace.selectedLab?.name || labId}' (${workspace.selectedLab?.provider_id || "provider"}) selected.`,
-      incompleteDetail: "Create or select an active Lab inside your Project.",
+      complete: Boolean(labId) && ["READY", "RUNNING"].includes(String(workspace.selectedLab?.runtime_state || "").toUpperCase()),
+      completeDetail: `Active Lab '${workspace.selectedLab?.name || labId}' (${workspace.selectedLab?.provider_id || "provider"}) verified in ${String(workspace.selectedLab?.runtime_state || "READY").toUpperCase()} state.`,
+      incompleteDetail: labId
+        ? `Lab '${workspace.selectedLab?.name || labId}' is in ${String(workspace.selectedLab?.runtime_state || "DRAFT").toUpperCase()} state. Run Discover & Verify in Workspaces.`
+        : "Create or select an active Lab inside your Project.",
       unableDetail: "Unable to verify Lab workspace scope.",
       naDetail: "Select an active Project first before checking Labs.",
       route: "/workspace",
@@ -165,7 +167,7 @@ export default function GettingStartedPage() {
         <span className="context-caption">
           Interactive First-Time Onboarding · Live Workspace Prerequisites ({completedCount}/{steps.length} complete{unverifiedCount > 0 ? `, ${unverifiedCount} unable to verify` : ""})
         </span>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <Button variant="outline" size="sm" onClick={() => probe.reload()}><RefreshCw size={14} /> Refresh Checks</Button>
           <Button variant="outline" size="sm" onClick={() => navigate("/docs")}><BookOpen size={14} /> Open Manual (/docs)</Button>
           <Button size="sm" onClick={() => setTourOpen(true)}><Compass size={14} /> Interactive Welcome Tour</Button>

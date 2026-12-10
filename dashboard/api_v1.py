@@ -66,6 +66,9 @@ from lib.services.wifi_lab_provisioning import (
     WiFiLabProvisioningConflict, WiFiLabProvisioningError,
     WiFiLabProvisioningNotFound, WiFiLabProvisioningService,
 )
+from lib.services.lab_lifecycle import (
+    LabLifecycleError, LabLifecycleNotFound, LabLifecycleService, LabLifecycleTransitionError,
+)
 from lib.services.pipeline_service import PipelineService
 from lib.services.performance_policy_service import (
     PerformancePolicyEngine, PerformancePolicyError, PerformancePolicyNotFound, PerformancePolicyService,
@@ -176,6 +179,10 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         query.database,credential_vault,resource_lock_manager=topology_apply.resource_lock_manager,
         provider_registry=topology_apply.provider_registry,
         provider_session_service=topology_apply.provider_session_service,
+    )
+    lab_lifecycle=LabLifecycleService(
+        query.database,identity_service=identity,credential_vault=credential_vault,
+        wifi_provisioner=wifi_lab_provisioner,
     )
     pipeline_service=PipelineService(query.database)
     preflight=PreflightReadinessService(query.database)
@@ -1547,17 +1554,45 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         }
 
     def serialize_project(item):
+        governance_mode="STANDARD"
+        with query.database.connection() as conn:
+            row=conn.execute("SELECT governance_mode FROM projects WHERE project_id=?",(item.project_id,)).fetchone()
+            if row is not None and row["governance_mode"]:
+                governance_mode=str(row["governance_mode"]).upper()
         return {
             "project_id":item.project_id,"organization_id":item.organization_id,
             "slug":item.slug,"name":item.name,"status":item.status.value,
+            "governance_mode":governance_mode,
             "created_at":item.created_at.isoformat(),"updated_at":item.updated_at.isoformat(),
         }
 
     def serialize_lab(item):
+        extra={
+            "runtime_state":"DRAFT","last_health_checked_at":None,
+            "last_health_summary":None,"provision_profile":None,"controller_version":None,
+        }
+        with query.database.connection() as conn:
+            row=conn.execute(
+                """SELECT runtime_state,last_health_checked_at,last_health_summary,
+                          provision_profile,controller_version
+                   FROM labs WHERE lab_id=?""",
+                (item.lab_id,),
+            ).fetchone()
+            if row is not None:
+                extra["runtime_state"]=row["runtime_state"] or "DRAFT"
+                extra["last_health_checked_at"]=row["last_health_checked_at"]
+                if row["last_health_summary"]:
+                    try:
+                        extra["last_health_summary"]=json.loads(row["last_health_summary"])
+                    except Exception:
+                        extra["last_health_summary"]={"raw":row["last_health_summary"]}
+                extra["provision_profile"]=row["provision_profile"]
+                extra["controller_version"]=row["controller_version"]
         return {
             "lab_id":item.lab_id,"project_id":item.project_id,"name":item.name,
             "provider_id":item.provider_id,"topology_version":item.topology_version,
-            "status":item.status.value,"created_at":item.created_at.isoformat(),
+            "status":item.status.value,**extra,
+            "created_at":item.created_at.isoformat(),
             "updated_at":item.updated_at.isoformat(),
         }
 
@@ -3073,6 +3108,32 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
     def list_native_topology_codecs():
         return ok({"items": native_topology_interop.list_codecs()})
 
+    @api.post("/topologies/native/preview")
+    def preview_native_topology():
+        try:
+            form = request.form
+            project_id = str(form.get("project_id", "")).strip()
+            if project_id:
+                denied = require_permission("topology.read", project_id=project_id)
+            else:
+                denied = require("view", global_scope=True)
+            if denied is not None:
+                return denied
+            uploaded = request.files.get("file")
+            if uploaded is None:
+                return error("INVALID_REQUEST", "A GNS3 .gns3, CML .yaml/.yml/.virl, EVE-NG .unl or Packet Tracer .pkt file is required", 400)
+            filename = uploaded.filename or ""
+            content = uploaded.stream.read(NativeTopologyInteropService.MAX_SOURCE_BYTES + 1)
+            if len(content) > NativeTopologyInteropService.MAX_SOURCE_BYTES:
+                return error("NATIVE_TOPOLOGY_FILE_TOO_LARGE", "Native topology source exceeds the 50 MiB limit", 413)
+        except RequestEntityTooLarge:
+            return error("NATIVE_TOPOLOGY_REQUEST_TOO_LARGE", "The multipart upload exceeds the configured request limit", 413)
+        try:
+            result = native_topology_interop.preview_file(filename=filename, content=content)
+        except (NativeTopologyInteropError, TypeError, ValueError) as exc:
+            return error("INVALID_NATIVE_TOPOLOGY", str(exc), 422)
+        return ok(result)
+
     @api.post("/topologies/import/native")
     def import_native_topology():
         try:
@@ -4393,6 +4454,112 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         idempotency_store_response(scope,key,request_hash,result,200)
         return ok(result)
 
+    @api.put("/projects/<project_id>/governance-policy")
+    def update_project_governance_policy(project_id):
+        denied=require_permission("projects.manage",project_id=project_id)
+        if denied is not None:
+            return denied
+        project=project_repository.get(project_id)
+        if project is None:
+            return error("NOT_FOUND","Project not found",404)
+        payload=request.get_json(silent=True) or {}
+        if not isinstance(payload,dict):
+            return error("INVALID_REQUEST","Request body must be a JSON object",400)
+        mode=str(payload.get("governance_mode","")).strip().upper()
+        if mode not in ("STANDARD","CONTROLLED"):
+            return error("INVALID_REQUEST","governance_mode must be STANDARD or CONTROLLED",400)
+        scope="/api/v1/projects/"+project_id+"/governance-policy"
+        key,request_hash,cached,security_error=idempotency_preflight(scope,{"project_id":project_id,"governance_mode":mode})
+        if security_error is not None:
+            return security_error
+        if cached is not None:
+            return jsonify(cached.response),cached.status_code
+        now_iso=datetime.now(timezone.utc).isoformat()
+        with query.database.transaction(immediate=True) as conn:
+            conn.execute(
+                "UPDATE projects SET governance_mode=?,updated_at=? WHERE project_id=?",
+                (mode,now_iso,project_id),
+            )
+        actor=str((session.get("netregress_user") or {}).get("username","local"))
+        identity.record_audit(actor,"PROJECT_GOVERNANCE_UPDATED","PROJECT",project_id,{"governance_mode":mode})
+        result=serialize_project(project_repository.get(project_id))
+        idempotency_store_response(scope,key,request_hash,result,200)
+        return ok(result)
+
+    @api.get("/labs/<lab_id>/lifecycle")
+    def get_lab_lifecycle(lab_id):
+        lab=lab_repository.get(lab_id)
+        if lab is None:
+            return error("NOT_FOUND","Lab not found",404)
+        denied=require_permission("topology.read",project_id=lab.project_id)
+        if denied is not None:
+            return denied
+        try:
+            return ok(lab_lifecycle.get_lifecycle(lab_id))
+        except LabLifecycleNotFound as exc:
+            return error("NOT_FOUND",str(exc),404)
+
+    @api.post("/labs/<lab_id>/discover")
+    def discover_lab_provider(lab_id):
+        lab=lab_repository.get(lab_id)
+        if lab is None:
+            return error("NOT_FOUND","Lab not found",404)
+        denied=require_permission("topology.provider.operate",project_id=lab.project_id)
+        if denied is not None:
+            return denied
+        scope="/api/v1/labs/"+lab_id+"/discover"
+        key,request_hash,cached,security_error=idempotency_preflight(scope,{"lab_id":lab_id})
+        if security_error is not None:
+            return security_error
+        if cached is not None:
+            return jsonify(cached.response),cached.status_code
+        actor=str((session.get("netregress_user") or {}).get("username","local"))
+        try:
+            result=lab_lifecycle.probe_and_discover(lab_id,actor=actor)
+        except LabLifecycleNotFound as exc:
+            return error("NOT_FOUND",str(exc),404)
+        except LabLifecycleError as exc:
+            return error("LAB_DISCOVERY_FAILED",str(exc),409)
+        idempotency_store_response(scope,key,request_hash,result,200)
+        return ok(result)
+
+    @api.post("/labs/<lab_id>/runtime")
+    def transition_lab_runtime(lab_id):
+        lab=lab_repository.get(lab_id)
+        if lab is None:
+            return error("NOT_FOUND","Lab not found",404)
+        denied=require_permission("labs.manage",project_id=lab.project_id)
+        if denied is not None:
+            return denied
+        payload=request.get_json(silent=True) or {}
+        if not isinstance(payload,dict) or not str(payload.get("runtime_state","")).strip():
+            return error("INVALID_REQUEST","runtime_state is required",400)
+        target_state=str(payload.get("runtime_state","")).strip().upper()
+        summary=payload.get("summary") if isinstance(payload.get("summary"),dict) else None
+        provision_profile=payload.get("provision_profile")
+        controller_version=payload.get("controller_version")
+        scope="/api/v1/labs/"+lab_id+"/runtime"
+        key,request_hash,cached,security_error=idempotency_preflight(
+            scope,{"lab_id":lab_id,"runtime_state":target_state,"summary":summary},
+        )
+        if security_error is not None:
+            return security_error
+        if cached is not None:
+            return jsonify(cached.response),cached.status_code
+        actor=str((session.get("netregress_user") or {}).get("username","local"))
+        try:
+            result=lab_lifecycle.transition_runtime(
+                lab_id,target_state,actor=actor,summary=summary,
+                provision_profile=str(provision_profile) if provision_profile is not None else None,
+                controller_version=str(controller_version) if controller_version is not None else None,
+            )
+        except LabLifecycleNotFound as exc:
+            return error("NOT_FOUND",str(exc),404)
+        except LabLifecycleTransitionError as exc:
+            return error("INVALID_RUNTIME_TRANSITION",str(exc),409)
+        idempotency_store_response(scope,key,request_hash,result,200)
+        return ok(result)
+
     @api.post("/preflight/run")
     def preflight_run():
         payload = request.get_json(silent=True) or {}
@@ -4480,6 +4647,14 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
         if denied is not None:
             return denied
         return ok({"items":feature_flags.list_flags(project_id=project_id)})
+
+    @api.get("/workers")
+    def list_worker_heartbeats():
+        denied=require_permission("workspace.read",global_scope=True)
+        if denied is not None:
+            return denied
+        from lib.services.worker_monitor import WorkerMonitorService
+        return ok(WorkerMonitorService(query.database).list_workers())
 
     ctx = ApiContext(
         auth=auth,

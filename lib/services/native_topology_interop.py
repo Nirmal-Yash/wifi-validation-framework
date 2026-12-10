@@ -79,6 +79,69 @@ class NativeTopologyInteropService:
             for item in self.codecs.descriptors()
         ]
 
+    @staticmethod
+    def _build_compatibility_report(decoded, normalized_definition: dict, normalized_presentation: dict) -> dict[str, Any]:
+        fmt = str(decoded.format_id or "").upper()
+        if fmt.startswith("GNS3"):
+            preserved = ["nodes", "links", "drawings", "snapshots", "console_type", "compute_id", "project_variables"]
+            editable = ["node.name", "node.x", "node.y", "node.properties", "drawings"]
+            unsupported = ["qemu_disk_images", "docker_volumes", "live_pcap_capture_buffers"]
+            export_scope = "PRESENTATION_AND_SOURCE_PRESERVED"
+        elif fmt.startswith("PACKET_TRACER"):
+            preserved = ["raw_pkt_container", "device_coordinates", "device_names"]
+            editable = ["node.name", "node.x", "node.y"]
+            unsupported = ["ios_running_config_binary", "physical_rack_cable_paths", "new_device_synthesis"]
+            export_scope = "PRESENTATION_ONLY"
+        else:
+            preserved = ["source_bytes", "nodes", "links"]
+            editable = ["node.name", "node.x", "node.y"]
+            unsupported = ["vendor_binary_state"]
+            export_scope = "PRESENTATION_ONLY"
+        return {
+            "format_id": decoded.format_id,
+            "format_version": decoded.format_version,
+            "counts": {
+                "nodes": len(normalized_definition["nodes"]),
+                "links": len(normalized_definition["links"]),
+                "drawings": len(normalized_presentation.get("drawings", [])),
+            },
+            "warnings": list(decoded.warnings),
+            "export_scope": export_scope,
+            "preserved_in_source": preserved,
+            "editable_in_canvas": editable,
+            "unsupported_for_export": unsupported,
+            "external_reopen_required": True,
+        }
+
+    def preview_file(self, *, filename: str, content: bytes) -> dict[str, Any]:
+        """Dry-run decode and normalize a native topology file without writing to SQLite."""
+        raw = ensure_source(content)
+        if len(raw) > self.MAX_SOURCE_BYTES:
+            raise NativeTopologyInteropError("native project exceeds the configured 50 MiB source limit")
+        clean_filename = self.source_artifacts._filename(filename)
+        try:
+            decoded = self.codecs.decode(raw, clean_filename)
+            normalized_definition, _def_json, _def_hash = self.topology_studio.canonical_payload(
+                decoded.topology_definition
+            )
+            preflight_presentation = copy.deepcopy(decoded.presentation)
+            preflight_presentation["source_artifact_id"] = "tsr_" + ("0" * 24)
+            normalized_presentation, _pres_json, _pres_hash = self.topology_presentation.canonical_payload(
+                preflight_presentation, normalized_definition
+            )
+            self.source_artifacts._metadata(decoded.metadata)
+            self.source_artifacts._bytes(raw, "source_bytes", self.MAX_SOURCE_BYTES)
+        except (
+            NativeTopologyCodecError, TopologyStudioError, TopologyPresentationError,
+            TopologySourceArtifactError, TypeError, ValueError,
+        ) as exc:
+            raise NativeTopologyInteropError(str(exc)) from exc
+        return {
+            "filename": clean_filename,
+            "size_bytes": len(raw),
+            "report": self._build_compatibility_report(decoded, normalized_definition, normalized_presentation),
+        }
+
     def import_file(
         self,
         *,
@@ -118,45 +181,50 @@ class NativeTopologyInteropService:
             raise NativeTopologyInteropError(str(exc)) from exc
 
         try:
-            profile = self.topology_studio.create_profile(
-                project_id=project_id,
-                name=name,
-                description=f"Imported {decoded.format_id} native topology ({decoded.format_version})",
-                scope_type=scope_type,
-                scope_id=scope_id,
-                actor=actor,
-            )
-            revision = self.topology_studio.create_revision(
-                profile["profile_id"],
-                definition=normalized_definition,
-                actor=actor,
-            )
-            source = self.source_artifacts.record_source_artifact(
-                profile["profile_id"],
-                revision["revision_id"],
-                source_bytes=raw,
-                format_id=decoded.format_id,
-                format_version=decoded.format_version,
-                filename=clean_filename,
-                codec_name=next(
-                    item.codec_name for item in self.codecs.descriptors()
-                    if item.format_id == decoded.format_id
-                ),
-                codec_version=next(
-                    item.codec_version for item in self.codecs.descriptors()
-                    if item.format_id == decoded.format_id
-                ),
-                metadata=metadata,
-                assets=decoded.assets,
-                actor=actor,
-            )
-            presentation = copy.deepcopy(normalized_presentation)
-            presentation["source_artifact_id"] = source["source_id"]
-            saved_presentation = self.topology_presentation.create_revision(
-                revision["revision_id"],
-                presentation=presentation,
-                actor=actor,
-            )
+            with self.topology_studio.database.transaction(immediate=True) as conn:
+                profile = self.topology_studio.create_profile(
+                    project_id=project_id,
+                    name=name,
+                    description=f"Imported {decoded.format_id} native topology ({decoded.format_version})",
+                    scope_type=scope_type,
+                    scope_id=scope_id,
+                    actor=actor,
+                    connection=conn,
+                )
+                revision = self.topology_studio.create_revision(
+                    profile["profile_id"],
+                    definition=normalized_definition,
+                    actor=actor,
+                    connection=conn,
+                )
+                source = self.source_artifacts.record_source_artifact(
+                    profile["profile_id"],
+                    revision["revision_id"],
+                    source_bytes=raw,
+                    format_id=decoded.format_id,
+                    format_version=decoded.format_version,
+                    filename=clean_filename,
+                    codec_name=next(
+                        item.codec_name for item in self.codecs.descriptors()
+                        if item.format_id == decoded.format_id
+                    ),
+                    codec_version=next(
+                        item.codec_version for item in self.codecs.descriptors()
+                        if item.format_id == decoded.format_id
+                    ),
+                    metadata=metadata,
+                    assets=decoded.assets,
+                    actor=actor,
+                    connection=conn,
+                )
+                presentation = copy.deepcopy(normalized_presentation)
+                presentation["source_artifact_id"] = source["source_id"]
+                saved_presentation = self.topology_presentation.create_revision(
+                    revision["revision_id"],
+                    presentation=presentation,
+                    actor=actor,
+                    connection=conn,
+                )
         except (TopologyStudioNotFound, TopologyPresentationNotFound, TopologySourceArtifactNotFound) as exc:
             raise NativeTopologyInteropNotFound(str(exc)) from exc
         except (
@@ -170,18 +238,7 @@ class NativeTopologyInteropService:
             "revision": revision,
             "source": source,
             "presentation": saved_presentation,
-            "report": {
-                "format_id": decoded.format_id,
-                "format_version": decoded.format_version,
-                "counts": {
-                    "nodes": len(normalized_definition["nodes"]),
-                    "links": len(normalized_definition["links"]),
-                    "drawings": len(normalized_presentation.get("drawings", [])),
-                },
-                "warnings": list(decoded.warnings),
-                "export_scope": "PRESENTATION_ONLY",
-                "external_reopen_required": True,
-            },
+            "report": self._build_compatibility_report(decoded, normalized_definition, normalized_presentation),
         }
 
     def list_sources(self, profile_id: str) -> list[dict[str, Any]]:

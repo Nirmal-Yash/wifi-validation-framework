@@ -39,6 +39,8 @@ build/
 
 # Node dependencies and frontend build output
 node_modules/
+frontend/test-results/
+frontend/playwright-report/
 
 # Secrets: keep the documented example tracked
 .env

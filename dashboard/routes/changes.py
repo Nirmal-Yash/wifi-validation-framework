@@ -107,7 +107,7 @@ def register_change_routes(api: Blueprint, ctx: ApiContext) -> None:
                 status=next_status,
                 actor=_actor(),
                 comment=payload.get("comment"),
-                require_peer_approval=bool(payload.get("require_peer_approval", True)),
+                require_peer_approval=True,
                 require_comment=next_status in {"APPROVED", "REJECTED"},
             )
         except ChangeRequestConflict as exc:

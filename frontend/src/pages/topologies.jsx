@@ -19,6 +19,9 @@ import DeviceNodeGlyph from "@/components/topology/DeviceNodeGlyph";
 import PacketTracerInspector from "@/components/topology/PacketTracerInspector";
 import TopologyMinimap from "@/components/topology/TopologyMinimap";
 import TopologyPopoutDrawers from "@/components/topology/TopologyPopoutDrawers";
+import { TopologyToolbar } from "@/components/topology/TopologyToolbar";
+import { TopologyFilterBar } from "@/components/topology/TopologyFilterBar";
+import { TopologyDevicePalette } from "@/components/topology/TopologyDevicePalette";
 
 export const DEFAULT_TOPOLOGY_VIEWPORT=Object.freeze({x:0,y:0,width:1000,height:620});
 const VIEWPORT_RATIO=0.62;
@@ -188,6 +191,7 @@ export default function TopologyStudioPage({user}){
  const [paletteOpen,setPaletteOpen]=useState(true);
  const [paletteSearch,setPaletteSearch]=useState("");
  const [paletteCategory,setPaletteCategory]=useState("All");
+ const [layoutAlgorithm,setLayoutAlgorithm]=useState("hierarchical");
  const [stampItem,setStampItem]=useState(null);
  const [hoveredNodeId,setHoveredNodeId]=useState("");
  const [inspectorOpen,setInspectorOpen]=useState(false);
@@ -645,7 +649,7 @@ export default function TopologyStudioPage({user}){
     ...definitionRef.current,
     nodes:resolved.nodes.map(node=>({...node,x:node.canvasX,y:node.canvasY})),
    };
-   const arranged=autoLayoutTopology(layoutInput);
+   const arranged=autoLayoutTopology(layoutInput,{mode:layoutAlgorithm});
    const positions=new Map(arranged.nodes.map(node=>[node.id,{x:node.x,y:node.y}]));
    const current=new Map((initial.nodes||[]).map(item=>[item.node_id,item]));
    const coordinateSpace=initial.coordinate_space||{};
@@ -666,11 +670,11 @@ export default function TopologyStudioPage({user}){
    appendSessionLog("INFO","Applied automatic presentation layout to "+nodes.length+" nodes");
    return;
   }
-  const arranged=autoLayoutTopology(definitionRef.current);
+  const arranged=autoLayoutTopology(definitionRef.current,{mode:layoutAlgorithm});
   setEditorDefinition(arranged);
   setViewport(fitTopologyViewport(arranged.nodes));
-  setNotice("Automatic layered layout applied to the local draft.");
-  appendSessionLog("INFO","Applied automatic topology layout to "+nodes.length+" nodes");
+  setNotice(layoutAlgorithm==="force"?"Automatic force layout applied to the local draft.":"Automatic layered layout applied to the local draft.");
+  appendSessionLog("INFO",`Applied automatic ${layoutAlgorithm} layout to ${nodes.length} nodes`);
  }
  function addNodeInterface(nodeId){
   if(!canManage)return;
@@ -1401,106 +1405,94 @@ export default function TopologyStudioPage({user}){
      <StatusBadge value={selectedRevision?.status||"DRAFT"}/>
      <Tooltip><TooltipTrigger asChild><Button type="button" size="icon-sm" variant="outline" aria-label="Workspace scope and profiles" onClick={()=>setActivePopout("scope")}><SlidersHorizontal size={14}/></Button></TooltipTrigger><TooltipContent>Scope & Profiles</TooltipContent></Tooltip>
     </div>
-    <div className="topology-studio-toolbar" role="toolbar" aria-label="Topology canvas controls">
-     <IconToolButton label="Zoom in" shortcut="+" onClick={()=>zoomCanvas(0.8)}><ZoomIn size={15}/></IconToolButton>
-     <IconToolButton label="Zoom out" shortcut="-" onClick={()=>zoomCanvas(1.25)}><ZoomOut size={15}/></IconToolButton>
-     <span className="topology-zoom-pill" role="status" aria-label="Canvas zoom level">{Math.round(DEFAULT_TOPOLOGY_VIEWPORT.width/Math.max(1,viewport.width)*100)}%</span>
-     <IconToolButton label="Fit to nodes" shortcut="F" onClick={fitCanvas}><Maximize2 size={15}/></IconToolButton>
-     <span className="topology-toolbar-sep" role="separator" aria-orientation="vertical"/>
-     <IconToolButton label="Snap grid" shortcut="G" pressed={snapToGrid} onClick={()=>setSnapToGrid(v=>!v)}><Grid3X3 size={15}/></IconToolButton>
-     <IconToolButton label="Box select" pressed={marqueeMode} onClick={()=>setMarqueeMode(v=>!v)}><SquareDashedMousePointer size={15}/></IconToolButton>
-     <IconToolButton label="Connect nodes" pressed={linkMode} disabled={!canManage||nodes.length<2} onClick={()=>{setLinkMode(v=>!v);setPortSelection(null);}}><Cable size={15}/></IconToolButton>
-     <IconToolButton label="Auto layout" disabled={!canManage||!nodes.length} onClick={autoLayoutDraft}><LayoutGrid size={15}/></IconToolButton>
-     <span className="topology-toolbar-sep" role="separator" aria-orientation="vertical"/>
-     <IconToolButton label="Undo" shortcut="Ctrl+Z" disabled={!historyRef.current.canUndo} onClick={undoTopologyEdit}><Undo2 size={15}/></IconToolButton>
-     <IconToolButton label="Redo" shortcut="Ctrl+Shift+Z" disabled={!historyRef.current.canRedo} onClick={redoTopologyEdit}><Redo2 size={15}/></IconToolButton>
-     <IconToolButton label="Copy" shortcut="Ctrl+C" disabled={!selectedNodes.length&&!selectedLink} onClick={copyTopology}><Copy size={15}/></IconToolButton>
-     <IconToolButton label="Paste" shortcut="Ctrl+V" disabled={!canManage||!clipboardRef.current} onClick={pasteTopology}><ClipboardPaste size={15}/></IconToolButton>
-     <IconToolButton label="Select all" shortcut="Ctrl+A" disabled={!nodes.length} onClick={selectAllNodes}><CheckSquare size={15}/></IconToolButton>
-     <IconToolButton label="Delete selected" shortcut="Del" variant="destructive" disabled={!canManage||(!selectedNodes.length&&!selectedLink)} onClick={()=>{deleteSelectedTopology();setInspectorOpen(false);}}><Trash2 size={15}/></IconToolButton>
-     <span className="topology-toolbar-sep" role="separator" aria-orientation="vertical"/>
-     <IconToolButton label="Live observations" pressed={showLiveObservations} disabled={!activeLabId} onClick={()=>setShowLiveObservations(v=>!v)}><Activity size={15}/></IconToolButton>
-     <IconToolButton label="Toggle minimap" pressed={showMinimap} onClick={()=>setShowMinimap(v=>!v)}><MapIcon size={15}/></IconToolButton>
-     <Button type="button" size="sm" variant={layoutMode==="PHYSICAL"?"default":"outline"} aria-pressed={layoutMode==="PHYSICAL"} onClick={()=>setLayoutMode(m=>m==="LOGICAL"?"PHYSICAL":"LOGICAL")}><Layers size={13}/>{layoutMode==="PHYSICAL"?"Physical":"Logical"}</Button>
-    </div>
-    <div className="topology-studio-popouts">
-     {userLayoutDirty||hasUnsavedEdits()?<div className="flex items-center gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs"><span>Unsaved layout changes</span>{revisionId&&typeof api.saveTopologyUserLayout==="function"?<Button type="button" size="sm" variant="ghost" loading={savingLayout} onClick={saveUserCanvasLayout}>Save</Button>:null}<Button type="button" size="sm" variant="ghost" onClick={discardUserCanvasLayout}><RotateCcw size={12}/>Discard</Button></div>:null}
-     {canManageDevices&&revisionId&&activeLabId?<Button type="button" size="sm" variant="outline" loading={syncDevicesBusy} onClick={syncRevisionToDevices}>Sync devices</Button>:null}
-     {deployReadiness.data?.status?<StatusBadge value={deployReadiness.data.status}/>:null}
-     <Button type="button" size="sm" variant="outline" onClick={()=>setActivePopout("import")}><Upload size={14}/>Import</Button>
-     <Button type="button" size="sm" variant="outline" onClick={()=>setActivePopout("revisions")}><GitCommit size={14}/>Revisions</Button>
-     <Button type="button" size="sm" variant="outline" onClick={()=>setActivePopout("console")}><Terminal size={14}/>Console</Button>
-    </div>
+    <TopologyToolbar
+     viewport={viewport}
+     defaultWidth={DEFAULT_TOPOLOGY_VIEWPORT.width}
+     snapToGrid={snapToGrid}
+     setSnapToGrid={setSnapToGrid}
+     marqueeMode={marqueeMode}
+     setMarqueeMode={setMarqueeMode}
+     linkMode={linkMode}
+     setLinkMode={setLinkMode}
+     setPortSelection={setPortSelection}
+     canManage={canManage}
+     nodesCount={nodes.length}
+     autoLayoutDraft={autoLayoutDraft}
+     layoutAlgorithm={layoutAlgorithm}
+     setLayoutAlgorithm={setLayoutAlgorithm}
+     historyRef={historyRef}
+     undoTopologyEdit={undoTopologyEdit}
+     redoTopologyEdit={redoTopologyEdit}
+     selectedNodesCount={selectedNodes.length}
+     selectedLink={selectedLink}
+     copyTopology={copyTopology}
+     pasteTopology={pasteTopology}
+     clipboardRef={clipboardRef}
+     selectAllNodes={selectAllNodes}
+     deleteSelectedTopology={deleteSelectedTopology}
+     setInspectorOpen={setInspectorOpen}
+     showLiveObservations={showLiveObservations}
+     setShowLiveObservations={setShowLiveObservations}
+     activeLabId={activeLabId}
+     showMinimap={showMinimap}
+     setShowMinimap={setShowMinimap}
+     layoutMode={layoutMode}
+     setLayoutMode={setLayoutMode}
+     zoomCanvas={zoomCanvas}
+     fitCanvas={fitCanvas}
+     userLayoutDirty={userLayoutDirty}
+     hasUnsavedEdits={hasUnsavedEdits()}
+     revisionId={revisionId}
+     canSaveLayout={typeof api.saveTopologyUserLayout==="function"}
+     savingLayout={savingLayout}
+     saveUserCanvasLayout={saveUserCanvasLayout}
+     discardUserCanvasLayout={discardUserCanvasLayout}
+     canManageDevices={canManageDevices}
+     syncDevicesBusy={syncDevicesBusy}
+     syncRevisionToDevices={syncRevisionToDevices}
+     deployReadinessStatus={deployReadiness.data?.status}
+     setActivePopout={setActivePopout}
+    />
    </div>
    {notice?<InlineNotice tone="success">{notice}</InlineNotice>:null}
    {error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
    {stampItem?<InlineNotice tone="info">Placement mode active: click anywhere on the canvas to drop <strong>{stampItem.label}</strong> (hold Shift for multiple, press Esc to cancel).</InlineNotice>:null}
    {portSelection?<InlineNotice tone="info">Connecting from <strong>{nodeById[portSelection.node_id]?.name||portSelection.node_id}</strong> ({portSelection.interface_name}) · click a destination port or node, or press Esc to cancel.</InlineNotice>:null}
    <div className={"topology-studio-workspace"+(paletteOpen?"":" is-palette-collapsed")}>
-    <aside className="topology-palette-rail" aria-label="Device palette">
-     <div className="topology-palette-rail-header">
-      {paletteOpen?<strong>Device Palette</strong>:null}
-      <Button type="button" size="icon-sm" variant="ghost" aria-label={paletteOpen?"Collapse device palette":"Expand device palette"} onClick={()=>setPaletteOpen(v=>!v)}>
-       {paletteOpen?<PanelLeftClose size={15}/>:<PanelLeftOpen size={15}/>}
-      </Button>
-     </div>
-     {paletteOpen?<div className="topology-palette-rail-body">
-      <input className="topology-palette-filter" aria-label="Filter palette devices" value={paletteSearch} onChange={event=>setPaletteSearch(event.target.value)} placeholder="Search Cisco, Arista, GNS3…"/>
-      <div className="topology-palette-pills">
-       {["All",...PALETTE_GROUPS].map(group=><button key={group} type="button" className={"topology-palette-pill"+(paletteCategory===group?" is-active":"")} onClick={()=>setPaletteCategory(group)}>{group}</button>)}
-      </div>
-      <div className="topology-palette-items">
-       {filteredPalette.map(item=>{
-        const armed=stampItem?.label===item.label;
-        return <div key={item.label} className={"topology-palette-card"+(armed?" is-armed":"")} draggable={canManage} onDragStart={event=>startPaletteDrag(event,item)}>
-         <button type="button" className="flex flex-1 min-w-0 items-center gap-2 bg-transparent border-0 p-0 text-left text-inherit" disabled={!canManage} onClick={()=>addNodeFromPalette(item)} title={"Click to add "+item.label+" or drag onto canvas"}>
-          <svg width="34" height="34" viewBox="-26 -26 52 52" className="flex-shrink-0" aria-hidden="true">
-           <DeviceNodeGlyph nodeType={item.node_type} vendor={item.vendor} operatingSystem={item.operating_system} image={item.image} name={item.label} scale={0.78}/>
-          </svg>
-          <span className="topology-palette-card-copy"><strong>{item.label}</strong><small>{item.vendor} · {item.operating_system}</small></span>
-         </button>
-         <div className="topology-palette-card-actions">
-          <Button type="button" size="icon-sm" variant={armed?"primary":"ghost"} disabled={!canManage} aria-label={armed?"Cancel stamp placement":"Arm stamp placement"} aria-pressed={armed} title={"Click-to-place mode ("+item.label+")"} onClick={()=>setStampItem(current=>current?.label===item.label?null:item)}><Crosshair size={13}/></Button>
-         </div>
-        </div>;
-       })}
-      </div>
-     </div>:null}
-    </aside>
+    <TopologyDevicePalette
+     paletteOpen={paletteOpen}
+     setPaletteOpen={setPaletteOpen}
+     paletteSearch={paletteSearch}
+     setPaletteSearch={setPaletteSearch}
+     paletteGroups={PALETTE_GROUPS}
+     paletteCategory={paletteCategory}
+     setPaletteCategory={setPaletteCategory}
+     filteredPalette={filteredPalette}
+     stampItem={stampItem}
+     setStampItem={setStampItem}
+     canManage={canManage}
+     startPaletteDrag={startPaletteDrag}
+     addNodeFromPalette={addNodeFromPalette}
+    />
     <div className="topology-canvas-stage">
-     <div className="topology-canvas-hud-top">
-      <label className="topology-canvas-search-pill">
-       <Search size={13} aria-hidden="true"/>
-       <input aria-label="Search topology nodes" value={nodeSearch} onChange={event=>setNodeSearch(event.target.value)} placeholder="Find node…"/>
-       <span className="muted" role="status">{nodes.filter(node=>!nodeSearch.trim()||[node.name,node.id,node.node_type,node.template_id,node.vendor].some(value=>String(value||"").toLowerCase().includes(nodeSearch.trim().toLowerCase()))).length}/{nodes.length}</span>
-      </label>
-      <div className="topology-hud-pill" style={{display:"flex",gap:6,alignItems:"center",minHeight:"36px"}}>
-       <select aria-label="Filter by role" value={roleFilter} onChange={e=>setRoleFilter(e.target.value)} style={{fontSize:"12px",background:"transparent"}}>
-        <option value="ALL">All roles</option>
-        <option value="ROUTER">Routers</option>
-        <option value="SWITCH">Switches</option>
-        <option value="ACCESS_POINT">APs</option>
-        <option value="CLIENT">Clients</option>
-        <option value="OTHER">Servers/FW</option>
-       </select>
-       <select aria-label="Filter by zone" value={zoneFilter} onChange={e=>setZoneFilter(e.target.value)} style={{fontSize:"12px",background:"transparent"}}>
-        <option value="ALL">All zones</option>
-        {[...new Set(renderNodes.map(n=>{const d=deviceRows.find(dev=>dev.logical_node_id===n.id||dev.device_key===n.id);return d?.location||d?.zone||n.properties?.zone||"";}).filter(Boolean))].map(z=><option key={z} value={z}>{z}</option>)}
-       </select>
-       <select aria-label="Filter by health" value={healthFilter} onChange={e=>setHealthFilter(e.target.value)} style={{fontSize:"12px",background:"transparent"}}>
-        <option value="ALL">All health</option>
-        <option value="HEALTHY">Healthy</option>
-        <option value="DRIFTED">Drifted</option>
-        <option value="UNREACHABLE">Unreachable</option>
-        <option value="UNCOVERED">Uncovered</option>
-       </select>
-       {(roleFilter!=="ALL"||zoneFilter!=="ALL"||healthFilter!=="ALL"||nodeSearch.trim())?<button type="button" className="text-link text-xs" onClick={()=>{setRoleFilter("ALL");setZoneFilter("ALL");setHealthFilter("ALL");setNodeSearch("");}}>Reset</button>:null}
-      </div>
-      <div className="topology-hud-pill" role="status">
-       <span>{nodes.length} logical nodes · {links.length} links</span>
-       <StatusBadge value={!activeLabId?"NOT CONFIGURED":providerBinding.error||(providerBinding.loading&&!providerBinding.data)?"UNKNOWN":binding?"CONFIGURED":"NOT CONFIGURED"}/>
-      </div>
-     </div>
+     <TopologyFilterBar
+      nodes={nodes}
+      linksCount={links.length}
+      renderNodes={renderNodes}
+      deviceRows={deviceRows}
+      nodeSearch={nodeSearch}
+      setNodeSearch={setNodeSearch}
+      roleFilter={roleFilter}
+      setRoleFilter={setRoleFilter}
+      zoneFilter={zoneFilter}
+      setZoneFilter={setZoneFilter}
+      healthFilter={healthFilter}
+      setHealthFilter={setHealthFilter}
+      resetFilters={()=>{setRoleFilter("ALL");setZoneFilter("ALL");setHealthFilter("ALL");setNodeSearch("");}}
+      activeLabId={activeLabId}
+      providerBinding={providerBinding}
+      binding={binding}
+     />
      <div ref={dropzoneRef} className={"topology-canvas-dropzone"+(paletteDropActive?" is-drop-active":"")} onDragOver={allowPaletteDrop}
       onDragLeave={event=>{if(event.currentTarget===event.target)setPaletteDropActive(false);}} onDrop={dropPaletteNode}>
       <svg ref={canvasRef} tabIndex="0" viewBox={viewport.x+" "+viewport.y+" "+viewport.width+" "+viewport.height} preserveAspectRatio="xMidYMid meet" role="application" aria-label="Interactive topology canvas; vendor-aware native layout and placement edits are stored separately from canonical network intent." style={{display:"block",width:"100%",minWidth:0,height:"100%",touchAction:"none",cursor:stampItem?"crosshair":linkMode?"crosshair":panning?"grabbing":"grab"}}

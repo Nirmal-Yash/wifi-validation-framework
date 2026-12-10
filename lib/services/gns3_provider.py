@@ -184,6 +184,20 @@ class GNS3Provider:
             "observed_at": datetime.now(timezone.utc).isoformat(),
         }
 
+    def get_controller_info(self) -> dict:
+        """Return controller version, project catalog, template catalog, and compute availability."""
+        controller = self.version()
+        projects = self.list_projects()
+        templates = self.list_templates()
+        availability = self.get_resource_availability()
+        return {
+            "controller": controller,
+            "projects": projects,
+            "templates": templates,
+            "computes": availability.get("computes", []),
+            "observed_at": availability.get("observed_at") or datetime.now(timezone.utc).isoformat(),
+        }
+
     def get_template_image_availability(self, template_id: str) -> dict:
         """Check declared image filenames against the assigned GNS3 compute catalogue."""
         template = self._segment(template_id, "template_id")

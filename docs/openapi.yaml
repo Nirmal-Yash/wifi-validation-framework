@@ -687,6 +687,26 @@ paths:
       description: Registered native project-file codecs; independent of runtime provider adapters.
       responses:
         "200": {description: GNS3, CML and EVE-NG native file codecs and their declared support scope}
+  /topologies/native/preview:
+    post:
+      operationId: previewNativeTopologyProject
+      description: Dry-run decode a native topology file and return a field-level compatibility report without writing records.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                project_id: {type: string}
+                file: {type: string, format: binary}
+      responses:
+        "200": {description: Native topology compatibility preview report}
+        "400": {description: Missing file}
+        "403": {description: Caller lacks `topology.read`}
+        "413": {description: Native file exceeds size limit}
+        "422": {description: Invalid or unsupported native topology file}
   /topologies/import/native:
     post:
       operationId: importNativeTopologyProject
@@ -2463,6 +2483,81 @@ paths:
         "403": {description: Caller lacks `topology.provider.operate`}
         "404": {description: Lab or provider binding not found}
         "409": {description: Confirmation required or provisioning state conflict}
+  /labs/{lab_id}/lifecycle:
+    get:
+      operationId: getLabLifecycle
+      parameters:
+        - {$ref: '#/components/parameters/LabId'}
+      summary: Retrieve unified Lab runtime lifecycle state and provider binding summary (`topology.read`)
+      responses:
+        "200": {description: Lab lifecycle details}
+        "403": {description: Caller lacks `topology.read`}
+        "404": {description: Lab not found}
+  /labs/{lab_id}/discover:
+    post:
+      operationId: discoverLabProvider
+      parameters:
+        - {$ref: '#/components/parameters/LabId'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Probe bound provider controller and synchronize Lab runtime discovery state (`topology.provider.operate`)
+      responses:
+        "200": {description: Lab provider discovery result and updated lifecycle}
+        "403": {description: Caller lacks `topology.provider.operate`}
+        "404": {description: Lab not found}
+        "409": {description: Lab discovery failed}
+  /labs/{lab_id}/runtime:
+    post:
+      operationId: transitionLabRuntime
+      parameters:
+        - {$ref: '#/components/parameters/LabId'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Transition Lab runtime lifecycle state (`labs.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [runtime_state]
+              properties:
+                runtime_state: {type: string}
+                summary: {type: object}
+                provision_profile: {type: string}
+                controller_version: {type: string}
+      responses:
+        "200": {description: Updated Lab lifecycle state}
+        "400": {description: Invalid runtime_state}
+        "403": {description: Caller lacks `labs.manage`}
+        "404": {description: Lab not found}
+        "409": {description: Invalid runtime state transition}
+  /projects/{project_id}/governance-policy:
+    put:
+      operationId: updateProjectGovernancePolicy
+      parameters:
+        - {$ref: '#/components/parameters/ProjectId'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      summary: Update Project governance_mode between STANDARD and CONTROLLED (`projects.manage`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [governance_mode]
+              properties:
+                governance_mode: {type: string, enum: [STANDARD, CONTROLLED]}
+      responses:
+        "200": {description: Updated Project record}
+        "400": {description: Invalid governance_mode}
+        "403": {description: Caller lacks `projects.manage`}
+        "404": {description: Project not found}
+  /workers:
+    get:
+      operationId: listWorkerHeartbeats
+      summary: List persistent pipeline/outbox worker heartbeats and staleness health (`workspace.read`)
+      responses:
+        "200": {description: Worker heartbeat summary and status list}
+        "403": {description: Caller lacks `workspace.read`}
         "502": {description: Provider provisioning failed}
   /pipelines:
     get:

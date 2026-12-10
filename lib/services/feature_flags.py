@@ -81,6 +81,16 @@ class FeatureFlagService:
                         ).fetchone()
                         if row is not None:
                             return bool(row["enabled"])
+                        if key in {"regression_gate_enforce", "firmware_compat_strict"}:
+                            try:
+                                proj_row = connection.execute(
+                                    "SELECT governance_mode FROM projects WHERE project_id = ?",
+                                    (project_id,),
+                                ).fetchone()
+                                if proj_row is not None and str(proj_row["governance_mode"] or "").upper() == "CONTROLLED":
+                                    return True
+                            except Exception:
+                                pass
                     row = connection.execute(
                         "SELECT enabled FROM feature_flags "
                         "WHERE flag_key = ? AND scope_type = 'GLOBAL' AND scope_id = '*'",

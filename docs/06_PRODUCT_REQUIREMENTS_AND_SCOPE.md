@@ -22,14 +22,14 @@ The platform remains an API-first modular monolith in the existing Tauri + React
 | Configuration profiles and revisions | Extend with vendor-neutral intent binding | Implemented |
 | Topology Studio | Upgrade visual editor; retain canonical model and immutable revisions | Implemented foundation |
 | GNS3 | Retain as reference provider; consolidate behind common contract | Existing provider operations |
-| CML | Add provider adapter after contract qualification | Planned |
-| EVE-NG | Add provider adapter after contract qualification | Planned |
-| Packet Tracer | Compatibility/import-export bridge, not presumed remote provider | Planned |
-| Linux-native environments | Add supported adapter(s) with explicit capability reporting | Partial foundations exist |
-| Vendor-neutral network intent | Introduce as a separate domain from CLI/config output | Planned |
-| Vendor configuration adapters | Add independently testable adapter packages | Planned |
-| Ansible | Device configuration/management execution engine | Planned |
-| OpenTofu | Infrastructure lifecycle engine | Planned |
+| CML | Add provider adapter after contract qualification | INTEGRATION_COMPLETE (live controller qualification pending) |
+| EVE-NG | Add provider adapter after contract qualification | INTEGRATION_COMPLETE (live controller qualification pending) |
+| Packet Tracer | Compatibility/import-export bridge, not presumed remote provider | BACKEND_COMPLETE (PRESENTATION_ONLY; native reopen unverified) |
+| Linux-native environments | Add supported adapter(s) with explicit capability reporting | INTEGRATION_COMPLETE (real-lab RF certification pending) |
+| Vendor-neutral network intent | Introduce as a separate domain from CLI/config output | INTEGRATION_COMPLETE |
+| Vendor configuration adapters | Add independently testable adapter packages | INTEGRATION_COMPLETE |
+| Ansible | Device configuration/management execution engine | INTEGRATION_COMPLETE |
+| OpenTofu | Infrastructure lifecycle engine | INTEGRATION_COMPLETE |
 | Visual pipelines | Extend existing persistent PipelineService and handlers | Existing pipeline foundation |
 | Telemetry, packet capture and evidence | Extend current provenance-aware services and immutable evidence | Existing foundation |
 | Operations dashboard | Aggregate real Project/Lab/provider/device/pipeline/run observations | Read-only Project/Lab overview with source timestamps and subsystem RBAC; live provider health and performance remain unavailable until actually observed |

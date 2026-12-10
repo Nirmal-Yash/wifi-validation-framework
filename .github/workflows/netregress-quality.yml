@@ -120,6 +120,12 @@ jobs:
       - name: Build production assets
         working-directory: frontend
         run: npm run build
+      - name: Install Playwright Chromium browser
+        working-directory: frontend
+        run: npx playwright install chromium
+      - name: Run Playwright multi-viewport visual QA
+        working-directory: frontend
+        run: npm run test:e2e
 
   backend-auth:
     name: Backend session, RBAC, Run and evidence contracts

@@ -6,7 +6,7 @@ This document is the acceptance register for completing Stage F as a robust stan
 
 A production release must be bound to one clean Git commit and one application version. Required Run evidence must be present, owned by the correct Run/Attempt/TestResult, complete and hash-verified. Infrastructure failures remain separate from product failures. Uncertain provider mutations require explicit inspection and recovery; they are never automatically replayed.
 
-The current four hosted checks are the three jobs in `.github/workflows/netregress-quality.yml` and the Linux package qualification workflow `.github/workflows/desktop-linux.yml`. The release-readiness workflow refuses to prepare a packet unless successful runs exist for both workflows on the exact checked-out commit.
+The current four hosted checks are the three jobs in `.github/workflows/netregress-quality.yml` and the Linux package qualification workflow `.github/workflows/desktop-linux.yml`. The release-readiness workflow refuses to prepare a packet unless successful runs exist for both workflows on the exact checked-out commit. Software hardening P0–P6 (`projects.governance_mode`, `labs.runtime_state` discovery, `worker_heartbeats`, atomic native import, GFM Help Center, and Playwright multi-viewport QA) is verified in source and CI; live `mac80211_hwsim` / OpenWrt real-lab certification remains operator-owned.
 
 ## P33 — Linux workstation qualification
 

@@ -6,6 +6,7 @@ import json
 import re
 import secrets
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any
 
@@ -100,6 +101,7 @@ class TopologySourceArtifactService:
         metadata: Mapping[str, Any] | None = None,
         assets: Sequence[Mapping[str, Any]] = (),
         actor: str,
+        connection: Any = None,
     ) -> dict:
         actor = self._actor(actor)
         if not isinstance(format_id, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", format_id):
@@ -151,8 +153,9 @@ class TopologySourceArtifactService:
 
         source_id = "tsr_" + secrets.token_hex(12)
         now = self._now()
-        with self.database.transaction(immediate=True) as connection:
-            base = connection.execute(
+        tx_cm = nullcontext(connection) if connection is not None else self.database.transaction(immediate=True)
+        with tx_cm as tx_conn:
+            base = tx_conn.execute(
                 """SELECT p.project_id,p.profile_id,p.status AS profile_status,
                           r.content_sha256,r.revision_id
                    FROM topology_profiles p JOIN topology_revisions r ON r.profile_id=p.profile_id
@@ -163,7 +166,7 @@ class TopologySourceArtifactService:
                 raise TopologySourceArtifactNotFound("topology profile or revision not found")
             if base["profile_status"] != "ACTIVE":
                 raise TopologySourceArtifactError("archived topology profiles cannot receive source artifacts")
-            connection.execute(
+            tx_conn.execute(
                 """INSERT INTO topology_source_artifacts(
                     source_id,project_id,profile_id,topology_revision_id,topology_content_sha256,
                     format_id,format_version,filename,sha256,size_bytes,source_bytes,codec_name,
@@ -176,7 +179,7 @@ class TopologySourceArtifactService:
                 ),
             )
             for asset in normalized_assets:
-                connection.execute(
+                tx_conn.execute(
                     """INSERT INTO topology_source_assets(
                         asset_id,source_id,relative_path,media_type,sha256,size_bytes,content_bytes,created_at
                     ) VALUES(?,?,?,?,?,?,?,?)""",
@@ -185,7 +188,7 @@ class TopologySourceArtifactService:
                         asset["sha256"], asset["size_bytes"], asset["content_bytes"], now,
                     ),
                 )
-            connection.execute(
+            tx_conn.execute(
                 """INSERT INTO audit_events(audit_id,actor_username,action,resource_type,resource_id,details_json,occurred_at)
                    VALUES(?,?,?,?,?,?,?)""",
                 (
@@ -201,7 +204,7 @@ class TopologySourceArtifactService:
                     now,
                 ),
             )
-        return self.get_source_artifact(source_id) or {}
+        return self.get_source_artifact(source_id, connection=connection) or {}
 
     @staticmethod
     def _row(row, *, asset_count: int = 0) -> dict | None:
@@ -239,9 +242,10 @@ class TopologySourceArtifactService:
             ).fetchall()
         return [self._row(row, asset_count=int(row["asset_count"])) for row in rows]
 
-    def get_source_artifact(self, source_id: str, *, include_bytes: bool = False) -> dict | None:
-        with self.database.connection() as connection:
-            row = connection.execute(
+    def get_source_artifact(self, source_id: str, *, include_bytes: bool = False, connection: Any = None) -> dict | None:
+        cm = nullcontext(connection) if connection is not None else self.database.connection()
+        with cm as conn:
+            row = conn.execute(
                 """SELECT s.*,COUNT(a.asset_id) AS asset_count
                    FROM topology_source_artifacts s
                    LEFT JOIN topology_source_assets a ON a.source_id=s.source_id

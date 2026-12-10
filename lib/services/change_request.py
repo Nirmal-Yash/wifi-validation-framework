@@ -307,7 +307,7 @@ class ChangeRequestService:
             if next_status not in allowed.get(current, set()):
                 raise ChangeRequestConflict(f"cannot transition ChangeRequest from {current} to {next_status}")
             if next_status == "APPROVED":
-                if require_peer_approval and str(row["created_by"]) == clean_actor:
+                if require_peer_approval and str(row["created_by"]).strip().lower() == clean_actor.lower():
                     raise ChangeRequestConflict("ChangeRequest approval requires a different authorized actor than creator")
                 connection.execute(
                     "UPDATE change_requests SET status=?, approved_by=?, approved_at=?, approval_comment=?, updated_at=? WHERE change_id=?",
@@ -328,6 +328,7 @@ class ChangeRequestService:
                 "from_status": current,
                 "to_status": next_status,
                 "comment": clean_comment or "",
+                "policy_mode": "PEER_ENFORCED" if require_peer_approval else "EXTERNAL_ITSM_HMAC",
             })
             if next_status in {"READY_FOR_APPROVAL", "DEPLOYED"}:
                 from lib.services.integration_outbox import IntegrationOutboxService

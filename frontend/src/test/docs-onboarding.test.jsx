@@ -27,7 +27,7 @@ vi.mock("@/components/workspace-context", () => ({
     activeProjectId: "proj-1",
     activeLabId: "lab-1",
     selectedProject: { name: "Campus Wi-Fi" },
-    selectedLab: { name: "RF Lab 1", provider_id: "gns3" },
+    selectedLab: { name: "RF Lab 1", provider_id: "gns3", runtime_state: "READY" },
   }),
 }));
 

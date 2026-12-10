@@ -6,6 +6,7 @@ import math
 import re
 import secrets
 from collections.abc import Mapping
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any
 
@@ -552,20 +553,23 @@ class TopologyPresentationService:
             ).fetchall()
         return [self._row(row) for row in rows]
 
-    def get_revision(self, presentation_id: str) -> dict | None:
-        with self.database.connection() as connection:
-            row = connection.execute(
+    def get_revision(self, presentation_id: str, *, connection: Any = None) -> dict | None:
+        cm = nullcontext(connection) if connection is not None else self.database.connection()
+        with cm as conn:
+            row = conn.execute(
                 "SELECT * FROM topology_presentation_revisions WHERE presentation_id=?",
                 (presentation_id,),
             ).fetchone()
         return self._row(row)
 
-    def create_revision(self, topology_revision_id: str, *, presentation: object, actor: str) -> dict:
+    def create_revision(self, topology_revision_id: str, *, presentation: object, actor: str,
+                        connection: Any = None) -> dict:
         actor = self._actor(actor)
         presentation_id = "tpp_" + secrets.token_hex(12)
         now = self._now()
-        with self.database.transaction(immediate=True) as connection:
-            base = connection.execute(
+        tx_cm = nullcontext(connection) if connection is not None else self.database.transaction(immediate=True)
+        with tx_cm as tx_conn:
+            base = tx_conn.execute(
                 """SELECT r.revision_id,r.profile_id,r.definition_json,r.content_sha256,r.status,
                           p.project_id,p.status AS profile_status
                    FROM topology_revisions r JOIN topology_profiles p ON p.profile_id=r.profile_id
@@ -594,7 +598,7 @@ class TopologyPresentationService:
 
             source_artifact_id = normalized.get("source_artifact_id")
             if source_artifact_id:
-                source = connection.execute(
+                source = tx_conn.execute(
                     """SELECT source_id,format_id,format_version,topology_content_sha256 FROM topology_source_artifacts
                        WHERE source_id=? AND project_id=? AND profile_id=? AND topology_revision_id=?""",
                     (source_artifact_id, base["project_id"], base["profile_id"], topology_revision_id),
@@ -615,7 +619,7 @@ class TopologyPresentationService:
                 }
                 if referenced_assets:
                     placeholders = ",".join("?" for _ in referenced_assets)
-                    rows = connection.execute(
+                    rows = tx_conn.execute(
                         f"""SELECT relative_path FROM topology_source_assets
                             WHERE source_id=? AND relative_path IN ({placeholders})""",
                         (source_artifact_id, *sorted(referenced_assets)),
@@ -623,12 +627,12 @@ class TopologyPresentationService:
                     if {row["relative_path"] for row in rows} != referenced_assets:
                         raise TopologyPresentationError("presentation references an asset absent from its source artifact")
 
-            revision_number = int(connection.execute(
+            revision_number = int(tx_conn.execute(
                 """SELECT COALESCE(MAX(revision_number),0)+1
                    FROM topology_presentation_revisions WHERE topology_revision_id=?""",
                 (topology_revision_id,),
             ).fetchone()[0])
-            connection.execute(
+            tx_conn.execute(
                 """INSERT INTO topology_presentation_revisions(
                     presentation_id,project_id,profile_id,topology_revision_id,revision_number,
                     schema_version,topology_content_sha256,presentation_json,presentation_sha256,
@@ -641,7 +645,7 @@ class TopologyPresentationService:
                 ),
             )
             self._audit(
-                connection, actor, "TOPOLOGY_PRESENTATION_REVISION_CREATED", presentation_id,
+                tx_conn, actor, "TOPOLOGY_PRESENTATION_REVISION_CREATED", presentation_id,
                 {
                     "profile_id": base["profile_id"], "topology_revision_id": topology_revision_id,
                     "revision_number": revision_number, "topology_content_sha256": topology_hash,
@@ -649,7 +653,7 @@ class TopologyPresentationService:
                     "source_artifact_id": source_artifact_id,
                 },
             )
-        return self.get_revision(presentation_id) or {}
+        return self.get_revision(presentation_id, connection=connection) or {}
 
     def publish(self, presentation_id: str, *, actor: str, expected_profile_id: str | None = None) -> dict:
         actor = self._actor(actor)

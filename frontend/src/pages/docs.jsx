@@ -4,22 +4,8 @@ import { api } from "@/api";
 import { useAsyncLoader } from "@/hooks";
 import { useWorkspace } from "@/components/workspace-context";
 import { Button, DataTable, InlineNotice, Section, StatusBadge } from "@/components/ui";
+import { MarkdownViewer } from "@/components/markdown-viewer";
 import { navigate } from "@/router";
-
-function SafeMarkdownBlocks({ content }) {
-  const lines = String(content || "").split(/\r?\n/);
-  return (
-    <div className="space-y-1 text-sm">
-      {lines.map((line, idx) => {
-        if (line.startsWith("### ")) return <h4 key={idx} className="font-semibold mt-2">{line.slice(4)}</h4>;
-        if (line.startsWith("## ")) return <h3 key={idx} className="font-semibold text-base mt-3">{line.slice(3)}</h3>;
-        if (line.startsWith("# ")) return <h2 key={idx} className="font-bold text-lg mt-3">{line.slice(2)}</h2>;
-        if (line.startsWith("- ")) return <p key={idx} className="pl-3">• {line.slice(2)}</p>;
-        return line.trim() ? <p key={idx}>{line}</p> : <div key={idx} className="h-1" />;
-      })}
-    </div>
-  );
-}
 
 const SECTIONS = [
   { id: "architecture", label: "1. Architecture & Data Flow", icon: Layers },
@@ -162,7 +148,7 @@ export default function DocsPage() {
                           Documentation stale: linked topology SHA-256 differs from latest published topology revision.
                         </InlineNotice>
                       ) : null}
-                      {doc.latest_revision?.content_md ? <SafeMarkdownBlocks content={doc.latest_revision.content_md} /> : null}
+                      {doc.latest_revision?.content_md ? <MarkdownViewer content={doc.latest_revision.content_md} /> : null}
                     </div>
                   ))}
                 </div>
@@ -226,12 +212,15 @@ python scripts/validate_lab_configs.py
           </div>
 
           <div id="doc-sec-topology-studio">
-            <Section title="3. Topology Studio & Native Codecs" subtitle="Interactive Packet Tracer-style modeling and lossless native project interoperability.">
+            <Section title="3. Topology Studio & Native Codecs" subtitle="Interactive network modeling and native project interoperability (source bytes preserved; presentation edits scoped to layout and node properties).">
               <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6, fontSize: 13 }}>
-                <li><strong>Supported Native Formats (up to 50 MiB):</strong> GNS3 (<code>.gns3</code>), Cisco CML (<code>.yaml</code>), EVE-NG (<code>.unl</code>), and Packet Tracer (<code>.pkt</code>).</li>
+                <li><strong>Supported Native Formats (up to 50 MiB):</strong> GNS3 (<code>.gns3</code>), Cisco CML (<code>.yaml</code>), EVE-NG (<code>.unl</code>), and constrained Packet Tracer (<code>.pkt</code> — presentation coordinates &amp; names only; native reopen gate remains external).</li>
                 <li><strong>Vendor Badges:</strong> Nodes display crisp vendor glyphs (<code>C</code> Cisco, <code>A</code> Arista, <code>J</code> Juniper, <code>G</code> GNS3) with hover telemetry and click-to-inspect configuration drawers.</li>
                 <li><strong>Quick Placement &amp; Shortcuts:</strong> Click or drag any palette card to place on the canvas (or arm stamp placement); press <code>Esc</code> to clear selection; drag nodes smoothly with snap-to-grid alignment.</li>
               </ul>
+              <div className="mt-3">
+                <MarkdownViewer content={`| Capability | Current Scope | Boundary / Gate |\n|---|---|---|\n| Core Wi-Fi & Network Validation | **IMPLEMENTED_LOCAL** (25 tests) | Real-lab execution required for RF/hardware certification |\n| GNS3 / CML / EVE-NG Interop | **IMPLEMENTED_LOCAL** (atomic import + preview) | Controller/image qualification required per target lab |\n| Packet Tracer (.pkt) | **PRESENTATION_ONLY** | Reopen in native Cisco Packet Tracer not verified |\n| Governance & Change Gate | **CONTROLLED_POLICY** | Set Project \`governance_mode = CONTROLLED\` for mandatory enforcement |`} />
+              </div>
             </Section>
           </div>
 

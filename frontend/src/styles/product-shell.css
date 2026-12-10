@@ -1779,8 +1779,22 @@ svg[role="application"] g[role="button"]:focus-visible line {
  line-height:1.5;
 }
 @media (max-width: 900px) {
- .nr-docs-shell { grid-template-columns:1fr; }
+ .nr-docs-shell { grid-template-columns:minmax(0,1fr); }
+ .nr-docs-shell > * { min-width:0; }
  .nr-docs-nav { position:static; }
+ .two-column { grid-template-columns:minmax(0,1fr); }
+}
+.page-stack, .two-column > *, .panel, .panel-content, .nr-docs-main, .nr-docs-content, .nr-docs-article, .nr-docs-article > *, .nr-docs-shell > *, .nr-preflight-item > div, .nr-code-block, .table-wrap, main {
+ min-width:0;
+ max-width:100%;
+ box-sizing:border-box;
+}
+.table-wrap { overflow-x:auto; }
+.panel { overflow-x:hidden; }
+@media (max-width: 780px) {
+ .nr-checklist-item { grid-template-columns:auto minmax(0,1fr); }
+ .nr-checklist-item > div { min-width:0; }
+ .nr-checklist-item > button { grid-column:1 / -1; justify-self:start; }
 }
 
 /* Zero-scroll desktop Dashboard Executive Summary & consistent sub-view spacing */

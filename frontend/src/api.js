@@ -407,5 +407,11 @@ export const api={
  topologyUserLayout:(revisionId,projectId="")=>request("/topologies/revisions/"+encode(revisionId)+"/layout"+query({project_id:projectId||undefined})),
  saveTopologyUserLayout:(revisionId,payload)=>request("/topologies/revisions/"+encode(revisionId)+"/layout",{method:"PUT",body:JSON.stringify(payload)}),
  resetTopologyUserLayout:(revisionId,projectId="")=>request("/topologies/revisions/"+encode(revisionId)+"/layout"+query({project_id:projectId||undefined}),{method:"DELETE"}),
+ previewNativeTopology:formData=>request("/topologies/native/preview",{method:"POST",body:formData}),
+ labLifecycle:labId=>request("/labs/"+encode(labId)+"/lifecycle"),
+ discoverLab:(labId,payload={})=>request("/labs/"+encode(labId)+"/discover",{method:"POST",body:JSON.stringify(payload)}),
+ transitionLabRuntime:(labId,payload)=>request("/labs/"+encode(labId)+"/runtime",{method:"POST",body:JSON.stringify(payload)}),
+ updateProjectGovernancePolicy:(projectId,payload)=>request("/projects/"+encode(projectId)+"/governance-policy",{method:"PUT",body:JSON.stringify(payload)}),
+ workers:()=>request("/workers"),
 
 };

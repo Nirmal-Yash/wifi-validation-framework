@@ -7,6 +7,7 @@ import { canPerform } from "@/permissions";
 import { formatDate } from "@/utils";
 import { navigate } from "@/router";
 import { ContextHeader } from "@/components/context-header";
+import { MarkdownViewer } from "@/components/markdown-viewer";
 import { Button, ConfirmDialog, ErrorState, Field, InlineNotice, LoadingState, PageHeader, Section, StatusBadge } from "@/components/ui";
 
 const ADR_TEMPLATE = `## Context
@@ -25,20 +26,7 @@ ACCEPTED
 ${new Date().toISOString().slice(0, 10)}
 `;
 
-function SafeMarkdownView({ content }) {
-  const lines = String(content || "").split(/\r?\n/);
-  return (
-    <div className="space-y-1.5 text-sm">
-      {lines.map((line, idx) => {
-        if (line.startsWith("### ")) return <h4 key={idx} className="font-semibold mt-2">{line.slice(4)}</h4>;
-        if (line.startsWith("## ")) return <h3 key={idx} className="font-semibold text-base mt-3">{line.slice(3)}</h3>;
-        if (line.startsWith("# ")) return <h2 key={idx} className="font-bold text-lg mt-3">{line.slice(2)}</h2>;
-        if (line.startsWith("- ")) return <p key={idx} className="pl-3">• {line.slice(2)}</p>;
-        return line.trim() ? <p key={idx}>{line}</p> : <div key={idx} className="h-1" />;
-      })}
-    </div>
-  );
-}
+
 
 export default function KnowledgeDocPage({ docId, user }) {
   const { notify } = useNotifications();
@@ -131,7 +119,7 @@ export default function KnowledgeDocPage({ docId, user }) {
 
       <div className="dashboard-grid">
         <Section title={activeRevision ? `Viewing r${activeRevision.revision_number}` : "Preview"} actions={activeRevision ? <StatusBadge value={activeRevision.status} /> : null}>
-          {activeRevision ? <SafeMarkdownView content={activeRevision.content_md} /> : <p className="muted">No revisions saved yet.</p>}
+          {activeRevision ? <MarkdownViewer content={activeRevision.content_md} /> : <p className="muted">No revisions saved yet.</p>}
         </Section>
 
         <Section title="Immutable revision history" subtitle={`${revisions.length} revision(s)`}>

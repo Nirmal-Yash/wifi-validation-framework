@@ -71,7 +71,15 @@ function TokenNotice({title,token,onDismiss}){
  };
  const createLab=async event=>{
   event.preventDefault();
-  try{await mutation.run(()=>api.createWorkspaceLab(projectId,labForm));setLabForm({name:"",provider_id:"gns3"});await labs.reload();workspace?.retry?.();notify({title:"Lab provisioned in workspace",description:`Added Lab (${labForm.provider_id}).`,tone:"success",category:"WORKSPACE"});}
+  try{await mutation.run(()=>api.createWorkspaceLab(projectId,labForm));setLabForm({name:"",provider_id:"gns3"});await labs.reload();workspace?.retry?.();notify({title:"Lab record created",description:`Added Lab (${labForm.provider_id}). Run Discover & Verify to initialize runtime.`,tone:"success",category:"WORKSPACE"});}
+  catch{}
+ };
+ const toggleProjectGovernance=async(proj,nextMode)=>{
+  try{await mutation.run(()=>api.updateProjectGovernancePolicy(proj.project_id,{governance_mode:nextMode}));await projects.reload();workspace?.retry?.();notify({title:"Project governance updated",description:`${proj.name} is now ${nextMode}.`,tone:"success",category:"SECURITY"});}
+  catch{}
+ };
+ const discoverLabRuntime=async item=>{
+  try{const res=await mutation.run(()=>api.discoverLab(item.lab_id));await labs.reload();workspace?.retry?.();notify({title:res?.discovered?"Lab runtime verified":"Lab requires configuration",description:`${item.name} is now ${res?.lifecycle?.runtime_state||"CONFIGURING"}.`,tone:res?.discovered?"success":"warning",category:"WORKSPACE"});}
   catch{}
  };
  const addMember=async event=>{
@@ -129,7 +137,7 @@ function TokenNotice({title,token,onDismiss}){
    <Section title="Projects" subtitle="Project membership controls access to Runs, Labs, topologies and evidence." actions={<div className="button-row">{selectedProject&&canCreateProject?(selectedProject.status==="ACTIVE"?<Button size="sm" variant="ghost" disabled={mutation.loading} onClick={()=>{setCascadeArchive(false);setArchivePrompt({kind:"project",item:selectedProject});}}>Archive</Button>:<Button size="sm" variant="outline" disabled={mutation.loading||!orgActive} title={!orgActive?"Reactivate parent Organization first":"Reactivate Project"} onClick={()=>toggleProjectStatus(selectedProject,"ACTIVE")}>Reactivate</Button>):null}{canCreateProject?<Button size="sm" variant="outline" disabled={!organizationId||!orgActive} title={!orgActive?"Select an active Organization first":"Create Project"} onClick={()=>setShowProjectForm(value=>!value)}>{showProjectForm?"Cancel":"New project"}</Button>:null}</div>}>
     <Field label="Project"><select value={projectId} onChange={event=>setProjectId(event.target.value)} disabled={!organizationId}><option value="">Select project</option>{(projects.data?.items||[]).map(item=><option value={item.project_id} key={item.project_id}>{item.name} · {item.slug} · {item.status}</option>)}</select></Field>
     {showProjectForm?<form className="form-grid compact mt-3" onSubmit={createProject}><Field label="Name" required><input value={projectForm.name} onChange={event=>setProjectForm({...projectForm,name:event.target.value})} required maxLength={120}/></Field><Field label="Slug" required><input value={projectForm.slug} onChange={event=>setProjectForm({...projectForm,slug:event.target.value})} pattern="[a-z0-9][a-z0-9-]*" required maxLength={64}/></Field><div className="form-actions"><Button type="submit" loading={mutation.loading}>Create project</Button></div></form>:null}
-    {selectedProject?<div className="mt-3"><InlineNotice tone={projectActive?"info":"warning"}>Selected: <strong>{selectedProject.name}</strong> · {selectedProject.project_id} · <StatusBadge value={selectedProject.status}/></InlineNotice></div>:null}
+    {selectedProject?<div className="mt-3"><InlineNotice tone={projectActive?"info":"warning"}><div className="flex flex-wrap items-center justify-between gap-2"><span>Selected: <strong>{selectedProject.name}</strong> · {selectedProject.project_id} · <StatusBadge value={selectedProject.status}/> · Policy: <StatusBadge value={selectedProject.governance_mode||"STANDARD"}/></span>{canCreateProject?<Button size="sm" variant="outline" disabled={mutation.loading} onClick={()=>toggleProjectGovernance(selectedProject,(selectedProject.governance_mode||"STANDARD")==="CONTROLLED"?"STANDARD":"CONTROLLED")}>{(selectedProject.governance_mode||"STANDARD")==="CONTROLLED"?"Set STANDARD":"Enforce CONTROLLED"}</Button>:null}</div></InlineNotice></div>:null}
    </Section>
   </div>
   {selectedProject?<>
@@ -149,9 +157,10 @@ function TokenNotice({title,token,onDismiss}){
      {key:"name",label:"Lab"},
      {key:"lab_id",label:"Lab ID",render:item=><span className="mono">{item.lab_id}</span>},
      {key:"provider_id",label:"Provider"},
+     {key:"runtime_state",label:"Runtime",render:item=><div className="flex flex-col gap-0.5"><StatusBadge value={item.runtime_state||"DRAFT"}/>{item.controller_version?<span className="muted text-[11px]">v{item.controller_version}</span>:null}</div>},
      {key:"topology_version",label:"Topology revision"},
      {key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>},
-     ...(canManageLabs?[{key:"actions",label:"Lifecycle",render:item=>item.status==="ACTIVE"?<Button size="sm" variant="ghost" disabled={mutation.loading} onClick={()=>{setCascadeArchive(false);setArchivePrompt({kind:"lab",item});}}>Archive</Button>:<Button size="sm" variant="outline" disabled={mutation.loading||!projectActive} title={!projectActive?"Parent Project and Organization must be active":"Reactivate Lab"} onClick={()=>toggleLabStatus(item,"ACTIVE")}>Reactivate</Button>}]:[]),
+     ...(canManageLabs?[{key:"actions",label:"Lifecycle",render:item=><div className="flex flex-wrap gap-1.5">{item.status==="ACTIVE"?<><Button size="sm" variant="outline" disabled={mutation.loading} onClick={()=>discoverLabRuntime(item)}>Discover &amp; Verify</Button><Button size="sm" variant="ghost" disabled={mutation.loading} onClick={()=>{setCascadeArchive(false);setArchivePrompt({kind:"lab",item});}}>Archive</Button></>:<Button size="sm" variant="outline" disabled={mutation.loading||!projectActive} title={!projectActive?"Parent Project and Organization must be active":"Reactivate Lab"} onClick={()=>toggleLabStatus(item,"ACTIVE")}>Reactivate</Button>}</div>}]:[]),
     ]} emptyTitle="No Labs" emptyMessage="Create a Lab record for this Project or request Lab administration access."/>
    </Section>:null}
    {workspaceMode==="members"?<Section title="Project membership" subtitle="Membership and custom Project roles are re-evaluated on every request. Users cannot modify their own role.">

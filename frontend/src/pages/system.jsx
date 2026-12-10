@@ -53,10 +53,27 @@ export function LabHealthPage(){
 }
 export function ReadinessPage(){
  const loader=useAsyncLoader(()=>api.readiness(),[],{refreshMs:30000});
+ const workersLoader=useAsyncLoader(()=>typeof api.workers==="function"?api.workers():Promise.resolve({items:[],summary:{total:0,active:0,stale:0,degraded:0}}),[],{refreshMs:30000});
  if(loader.loading&&!loader.data)return<LoadingState variant="table" label="Checking Runner readiness…"/>;
  if(loader.error&&!loader.data)return<ErrorState error={loader.error} onRetry={loader.reload}/>;
  const data=loader.data;
- return<div className="page-stack"><div className="page-actions-row"><span className="context-caption">Runtime readiness is not REAL_LAB certification</span><StatusBadge value={data?.status}/></div><InlineNotice tone={data?.status==="ready"?"success":"warning"}>{data?.summary}</InlineNotice><Section title="Readiness checks"><DataTable rows={data?.checks||[]} rowKey={row=>row.check_id} columns={[{key:"check_id",label:"Check"},{key:"status",label:"Status",render:row=><StatusBadge value={row.status}/>},{key:"message",label:"Message"}]} emptyTitle="No readiness checks" emptyMessage="The Runner returned no structured readiness checks."/></Section></div>;
+ const workersData=workersLoader.data||{items:[],summary:{total:0,active:0,stale:0,degraded:0}};
+ return<div className="page-stack">
+  <div className="page-actions-row"><span className="context-caption">Runtime readiness is not REAL_LAB certification</span><StatusBadge value={data?.status}/></div>
+  <InlineNotice tone={data?.status==="ready"?"success":"warning"}>{data?.summary}</InlineNotice>
+  <Section title="Readiness checks"><DataTable rows={data?.checks||[]} rowKey={row=>row.check_id} columns={[{key:"check_id",label:"Check"},{key:"status",label:"Status",render:row=><StatusBadge value={row.status}/>},{key:"message",label:"Message"}]} emptyTitle="No readiness checks" emptyMessage="The Runner returned no structured readiness checks."/></Section>
+  <Section title="Worker & Poller Health" subtitle={`${workersData.summary?.active||0} active · ${workersData.summary?.stale||0} stale · ${workersData.summary?.degraded||0} degraded`} actions={<Button size="sm" variant="outline" onClick={workersLoader.reload}><RefreshCw size={13}/>Refresh</Button>}>
+   <DataTable rows={workersData.items||[]} rowKey={row=>row.worker_id} columns={[
+    {key:"worker_id",label:"Worker ID",render:row=><span className="mono">{row.worker_id}</span>},
+    {key:"worker_type",label:"Type"},
+    {key:"effective_status",label:"Status",render:row=><StatusBadge value={row.effective_status||row.status}/>},
+    {key:"processed_steps_total",label:"Steps"},
+    {key:"processed_outbox_total",label:"Outbox"},
+    {key:"reconciled_drifts_total",label:"Drifts reconciled"},
+    {key:"last_heartbeat_at",label:"Last heartbeat",render:row=>formatDate(row.last_heartbeat_at)},
+   ]} emptyTitle="No persistent worker heartbeats" emptyMessage="Start scripts/netregress_pipeline_worker.py to enable continuous pipeline, outbox, and drift polling."/>
+  </Section>
+ </div>;
 }
 export function BaselinesPage({user}={}){
  const workspace=useWorkspaceOptional();

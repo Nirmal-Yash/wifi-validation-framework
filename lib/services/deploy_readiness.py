@@ -24,11 +24,29 @@ class DeployReadinessService:
         *,
         topology_revision_id: str,
         intent_revision_id: str | None = None,
+        allow_warnings: bool | None = None,
     ) -> dict[str, Any]:
         checks: list[dict[str, Any]] = []
         now = datetime.now(timezone.utc)
+        policy_mode = "STANDARD"
+        has_warning_waiver = False
 
         with self.database.connection() as connection:
+            proj_row = connection.execute(
+                "SELECT governance_mode FROM projects WHERE project_id = ?",
+                (project_id,),
+            ).fetchone()
+            if proj_row is not None and proj_row["governance_mode"]:
+                policy_mode = str(proj_row["governance_mode"]).upper()
+            waiver_row = connection.execute(
+                """SELECT waiver_id FROM release_waivers
+                   WHERE active = 1 AND issue_code = 'DEPLOY_READINESS_WARNINGS'
+                     AND target_id IN (?, ?, '*')
+                     AND (expires_at IS NULL OR expires_at > ?)
+                   LIMIT 1""",
+                (project_id, lab_id, now.isoformat()),
+            ).fetchone()
+            has_warning_waiver = waiver_row is not None
             topo_rev = connection.execute(
                 """SELECT r.revision_id, r.profile_id, r.status, r.content_sha256, r.definition_json, p.project_id
                    FROM topology_revisions r
@@ -204,10 +222,22 @@ class DeployReadinessService:
 
         has_block = any(c["status"] == "BLOCK" for c in checks)
         has_warn = any(c["status"] == "WARN" for c in checks)
+        blocking_count = sum(1 for c in checks if c["status"] == "BLOCK")
+        warning_count = sum(1 for c in checks if c["status"] == "WARN")
+        resolved_allow_warnings = (
+            bool(allow_warnings)
+            if allow_warnings is not None
+            else (policy_mode != "CONTROLLED" or has_warning_waiver)
+        )
         status = "BLOCKED" if has_block else ("WARNING" if has_warn else "DEPLOY_READY")
+        deploy_ready = (not has_block) and (resolved_allow_warnings or not has_warn)
         return {
             "status": status,
-            "deploy_ready": not has_block,
+            "deploy_ready": deploy_ready,
+            "policy_mode": policy_mode,
+            "blocking_count": blocking_count,
+            "warning_count": warning_count,
+            "can_waive_warnings": (not has_block) and has_warn and (policy_mode == "CONTROLLED"),
             "project_id": project_id,
             "lab_id": lab_id,
             "topology_revision_id": topology_revision_id,

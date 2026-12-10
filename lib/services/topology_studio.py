@@ -1,5 +1,6 @@
 """Canonical, Project/Lab-scoped topology profiles and immutable revisions."""
 from __future__ import annotations
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import hashlib, ipaddress, json, math, re, secrets
 from typing import Any, Mapping
@@ -302,9 +303,10 @@ class TopologyStudioService:
              json.dumps(details, sort_keys=True, separators=(",", ":")), TopologyStudioService._now()),
         )
 
-    def get_profile(self, profile_id: str) -> dict | None:
-        with self.database.connection() as connection:
-            row = connection.execute("SELECT * FROM topology_profiles WHERE profile_id=?", (profile_id,)).fetchone()
+    def get_profile(self, profile_id: str, *, connection: Any = None) -> dict | None:
+        cm = nullcontext(connection) if connection is not None else self.database.connection()
+        with cm as conn:
+            row = conn.execute("SELECT * FROM topology_profiles WHERE profile_id=?", (profile_id,)).fetchone()
         return self._profile(row)
 
     def _ensure_active_scope(self, connection, *, project_id: str, scope_type: str, lab_id: str | None) -> None:
@@ -343,7 +345,8 @@ class TopologyStudioService:
         return [self._profile(row) for row in rows]
 
     def create_profile(self, *, project_id: str, name: str, description: str = "",
-                       scope_type: str = "PROJECT", scope_id: str | None = None, actor: str) -> dict:
+                       scope_type: str = "PROJECT", scope_id: str | None = None, actor: str,
+                       connection: Any = None) -> dict:
         project_id = self._text(project_id, "project_id", 128)
         name = self._text(name, "name", 120)
         description = self._text(description or "", "description", 500, required=False)
@@ -357,19 +360,21 @@ class TopologyStudioService:
         else:
             scope_id = self._text(scope_id, "scope_id", 128)
             lab_id = scope_id
-        with self.database.connection() as connection:
-            self._ensure_active_scope(connection, project_id=project_id, scope_type=scope_type, lab_id=lab_id)
+        check_cm = nullcontext(connection) if connection is not None else self.database.connection()
+        with check_cm as check_conn:
+            self._ensure_active_scope(check_conn, project_id=project_id, scope_type=scope_type, lab_id=lab_id)
         now = self._now()
         profile_id = "top_" + secrets.token_hex(12)
         try:
-            with self.database.transaction(immediate=True) as connection:
-                connection.execute(
+            tx_cm = nullcontext(connection) if connection is not None else self.database.transaction(immediate=True)
+            with tx_cm as tx_conn:
+                tx_conn.execute(
                     """INSERT INTO topology_profiles(profile_id,project_id,name,description,scope_type,scope_id,lab_id,status,
                        created_at,updated_at,created_by,updated_by)
                        VALUES(?,?,?,?,?,?,?,'ACTIVE',?,?,?,?)""",
                     (profile_id, project_id, name, description or "", scope_type, scope_id, lab_id, now, now, actor, actor),
                 )
-                self._audit(connection, actor, "TOPOLOGY_PROFILE_CREATED", "TOPOLOGY_PROFILE", profile_id,
+                self._audit(tx_conn, actor, "TOPOLOGY_PROFILE_CREATED", "TOPOLOGY_PROFILE", profile_id,
                             {"project_id": project_id, "scope_type": scope_type, "scope_id": scope_id})
         except Exception as exc:
             if "UNIQUE constraint failed" in str(exc):
@@ -377,7 +382,7 @@ class TopologyStudioService:
             if "FOREIGN KEY constraint failed" in str(exc):
                 raise TopologyStudioNotFound("Project or Lab no longer exists") from exc
             raise
-        return self.get_profile(profile_id) or {}
+        return self.get_profile(profile_id, connection=connection) or {}
 
     def update_profile(
         self,
@@ -451,20 +456,23 @@ class TopologyStudioService:
                                       (profile_id,)).fetchall()
         return [self._revision(row) for row in rows]
 
-    def get_revision(self, revision_id: str) -> dict | None:
-        with self.database.connection() as connection:
-            row = connection.execute("SELECT * FROM topology_revisions WHERE revision_id=?", (revision_id,)).fetchone()
+    def get_revision(self, revision_id: str, *, connection: Any = None) -> dict | None:
+        cm = nullcontext(connection) if connection is not None else self.database.connection()
+        with cm as conn:
+            row = conn.execute("SELECT * FROM topology_revisions WHERE revision_id=?", (revision_id,)).fetchone()
         return self._revision(row)
 
-    def create_revision(self, profile_id: str, *, definition: object, actor: str) -> dict:
-        profile = self.get_profile(profile_id)
+    def create_revision(self, profile_id: str, *, definition: object, actor: str,
+                        connection: Any = None) -> dict:
+        profile = self.get_profile(profile_id, connection=connection)
         if profile is None:
             raise TopologyStudioNotFound("topology profile not found")
         if profile["status"] != "ACTIVE":
             raise TopologyStudioError("archived topology profiles cannot receive revisions")
-        with self.database.connection() as connection:
+        check_cm = nullcontext(connection) if connection is not None else self.database.connection()
+        with check_cm as check_conn:
             self._ensure_active_scope(
-                connection,
+                check_conn,
                 project_id=profile["project_id"],
                 scope_type=profile["scope_type"],
                 lab_id=profile["lab_id"],
@@ -473,18 +481,19 @@ class TopologyStudioService:
         normalized, encoded, digest = self.canonical_payload(definition)
         revision_id = "tpr_" + secrets.token_hex(12)
         now = self._now()
-        with self.database.transaction(immediate=True) as connection:
-            number = int(connection.execute("SELECT COALESCE(MAX(revision_number),0)+1 FROM topology_revisions WHERE profile_id=?",
-                                             (profile_id,)).fetchone()[0])
-            connection.execute(
+        tx_cm = nullcontext(connection) if connection is not None else self.database.transaction(immediate=True)
+        with tx_cm as tx_conn:
+            number = int(tx_conn.execute("SELECT COALESCE(MAX(revision_number),0)+1 FROM topology_revisions WHERE profile_id=?",
+                                         (profile_id,)).fetchone()[0])
+            tx_conn.execute(
                 """INSERT INTO topology_revisions(revision_id,profile_id,revision_number,definition_json,content_sha256,status,
                    created_at,created_by,published_at,published_by) VALUES(?,?,?,?,?,'DRAFT',?,?,NULL,NULL)""",
                 (revision_id, profile_id, number, encoded, digest, now, actor),
             )
-            self._audit(connection, actor, "TOPOLOGY_REVISION_CREATED", "TOPOLOGY_REVISION", revision_id,
+            self._audit(tx_conn, actor, "TOPOLOGY_REVISION_CREATED", "TOPOLOGY_REVISION", revision_id,
                         {"profile_id": profile_id, "revision_number": number, "content_sha256": digest,
                          "node_count": len(normalized["nodes"]), "link_count": len(normalized["links"])})
-        return self.get_revision(revision_id) or {}
+        return self.get_revision(revision_id, connection=connection) or {}
 
     def publish(self, profile_id: str, revision_id: str, *, actor: str) -> dict:
         profile = self.get_profile(profile_id)

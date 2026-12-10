@@ -84,3 +84,56 @@ def test_conversion_refuses_same_format_and_unsafe_filename():
             CML_SOURCE, _gns3_switch_template(), source_filename="../source.yaml",
             target_template_filename="destination.gns3",
         )
+
+
+def test_native_import_is_atomic_on_downstream_failure_and_preview_reports_fields(tmp_path):
+    from datetime import datetime, timezone
+    from lib.repositories import SQLiteDatabase
+    from lib.services.native_topology_interop import (
+        NativeTopologyInteropError,
+        NativeTopologyInteropService,
+    )
+    from lib.services.topology_presentation import TopologyPresentationService
+    from lib.services.topology_studio import TopologyStudioService
+
+    db = SQLiteDatabase(tmp_path / "atomic-import.sqlite")
+    db.initialize()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with db.transaction(immediate=True) as conn:
+        conn.execute(
+            "INSERT INTO organizations(organization_id,slug,name,status,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+            ("org-nat", "org-nat", "Nat Org", "ACTIVE", now_iso, now_iso),
+        )
+        conn.execute(
+            "INSERT INTO projects(project_id,organization_id,slug,name,status,created_at,updated_at,governance_mode) VALUES(?,?,?,?,?,?,?,?)",
+            ("proj-nat", "org-nat", "proj-nat", "Nat Project", "ACTIVE", now_iso, now_iso, "STANDARD"),
+        )
+
+    studio = TopologyStudioService(db)
+    presentation = TopologyPresentationService(db)
+    interop = NativeTopologyInteropService(db, topology_studio=studio, topology_presentation=presentation)
+
+    preview = interop.preview_file(filename="lab.gns3", content=_gns3_switch_template())
+    assert preview["report"]["format_id"] == "GNS3_PROJECT"
+    assert "node.x" in preview["report"]["editable_in_canvas"]
+    assert "qemu_disk_images" in preview["report"]["unsupported_for_export"]
+
+    # Force a failure on the final presentation step and verify the entire import rolls back!
+    def boom(*_args, **_kwargs):
+        raise ValueError("simulated presentation failure")
+
+    presentation.create_revision = boom  # type: ignore[method-assign]
+    with pytest.raises(NativeTopologyInteropError, match="simulated presentation failure"):
+        interop.import_file(
+            project_id="proj-nat",
+            name="Atomic Rollback Test",
+            filename="lab.gns3",
+            content=_gns3_switch_template(),
+            actor="tester",
+        )
+
+    with db.connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM topology_profiles").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM topology_revisions").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM topology_source_artifacts").fetchone()[0] == 0
+

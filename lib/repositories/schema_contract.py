@@ -76,8 +76,12 @@ EXPECTED_TABLE_COLUMNS = {
         "created_by", "created_at", "expires_at", "audit_reference", "active",
     ),
     "organizations": ("organization_id", "slug", "name", "status", "created_at", "updated_at"),
-    "projects": ("project_id", "organization_id", "slug", "name", "status", "created_at", "updated_at"),
-    "labs": ("lab_id", "project_id", "name", "provider_id", "topology_version", "status", "created_at", "updated_at"),
+    "projects": ("project_id", "organization_id", "slug", "name", "status", "created_at", "updated_at", "governance_mode"),
+    "labs": (
+        "lab_id", "project_id", "name", "provider_id", "topology_version", "status",
+        "created_at", "updated_at", "runtime_state", "last_health_checked_at",
+        "last_health_summary", "provision_profile", "controller_version",
+    ),
     "project_memberships": ("username", "project_id", "role", "created_at", "created_by"),
     "users": ("username", "email", "display_name", "password_hash", "status", "workspace_scope", "created_at", "updated_at", "created_by", "activated_at", "password_changed_at"),
     "roles": ("role_id", "name", "scope_type", "description", "is_system", "created_at", "updated_at", "created_by"),
@@ -220,6 +224,11 @@ EXPECTED_TABLE_COLUMNS = {
     "firmware_compatibility_matrix": (
         "matrix_id", "project_id", "vendor", "hardware_model", "firmware_version",
         "support_tier", "notes", "source", "created_by", "created_at", "updated_at",
+    ),
+    "worker_heartbeats": (
+        "worker_id", "worker_type", "status", "poll_interval_seconds", "last_heartbeat_at",
+        "last_cycle_at", "processed_steps_total", "processed_outbox_total",
+        "reconciled_drifts_total", "last_error", "updated_at",
     ),
 }
 
@@ -750,9 +759,9 @@ def inspect_sqlite_schema(
                 f"schema_meta.alembic_revision is {metadata.get('alembic_revision')!r}; "
                 f"expected {head_revision!r}"
             )
-        if metadata.get("version") != "42":
+        if metadata.get("version") != "43":
             metadata_errors.append(
-                f"schema_meta.version is {metadata.get('version')!r}; expected '42'"
+                f"schema_meta.version is {metadata.get('version')!r}; expected '43'"
             )
     else:
         metadata_errors.append("schema_meta table is missing")
