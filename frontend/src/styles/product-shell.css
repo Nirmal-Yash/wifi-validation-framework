@@ -1789,6 +1789,10 @@ svg[role="application"] g[role="button"]:focus-visible line {
  max-width:100%;
  box-sizing:border-box;
 }
+html, body, #root, .app-shell, .app-main { max-width:100%; overflow-x:clip; }
+.nr-docs-nav-btn { min-width:0; max-width:100%; white-space:normal; text-align:left; }
+.nr-markdown { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.page-actions-row { flex-wrap:wrap; }
 .table-wrap { overflow-x:auto; }
 .panel { overflow-x:hidden; }
 @media (max-width: 780px) {

@@ -8,6 +8,7 @@ import re
 from typing import Any, Mapping
 
 _FLAG_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
+CONTROLLED_MANDATORY_FLAGS = frozenset({"regression_gate_enforce", "firmware_compat_strict"})
 
 DEFAULT_FLAGS: dict[str, dict[str, Any]] = {
     "regression_gate_enforce": {
@@ -37,6 +38,10 @@ class FeatureFlagError(ValueError):
     """Invalid feature-flag key or configuration."""
 
 
+class FeatureFlagPolicyError(FeatureFlagError):
+    """Raised when a CONTROLLED governance policy locks a mandatory release-gate flag."""
+
+
 class FeatureFlagService:
     """Resolve global and Project-scoped feature flags with env override support."""
 
@@ -55,9 +60,36 @@ class FeatureFlagService:
             return False
         return None
 
-    def _table_exists(self, connection: Any) -> bool:
+    def _table_exists(self, connection: Any, table_name: str = "feature_flags") -> bool:
         row = connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='feature_flags'"
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (table_name,),
+        ).fetchone()
+        return row is not None
+
+    def _is_controlled_project(self, connection: Any, project_id: str | None) -> bool:
+        if not project_id or not self._table_exists(connection, "projects"):
+            return False
+        try:
+            row = connection.execute(
+                "SELECT governance_mode FROM projects WHERE project_id = ?",
+                (project_id,),
+            ).fetchone()
+            return row is not None and str(row["governance_mode"] or "").upper() == "CONTROLLED"
+        except Exception:
+            return False
+
+    def _has_active_flag_waiver(self, connection: Any, project_id: str, flag_key: str) -> bool:
+        if not self._table_exists(connection, "release_waivers"):
+            return False
+        now_iso = datetime.now(timezone.utc).isoformat()
+        row = connection.execute(
+            """SELECT waiver_id FROM release_waivers
+               WHERE active = 1 AND issue_code = 'GOVERNANCE_FLAG_WAIVER'
+                 AND target_id IN (?, ?)
+                 AND (expires_at IS NULL OR expires_at > ?)
+               LIMIT 1""",
+            (project_id, f"{project_id}:{flag_key}", now_iso),
         ).fetchone()
         return row is not None
 
@@ -66,6 +98,12 @@ class FeatureFlagService:
         if key not in DEFAULT_FLAGS:
             raise FeatureFlagError(f"unknown feature flag: {flag_key}")
         spec = DEFAULT_FLAGS[key]
+        if self.database is not None and project_id and key in CONTROLLED_MANDATORY_FLAGS:
+            with self.database.connection() as connection:
+                if self._is_controlled_project(connection, project_id):
+                    if not self._has_active_flag_waiver(connection, project_id, key):
+                        return True
+
         env_override = self._parse_bool_env(spec["env_var"])
         if env_override is not None:
             return env_override
@@ -81,16 +119,6 @@ class FeatureFlagService:
                         ).fetchone()
                         if row is not None:
                             return bool(row["enabled"])
-                        if key in {"regression_gate_enforce", "firmware_compat_strict"}:
-                            try:
-                                proj_row = connection.execute(
-                                    "SELECT governance_mode FROM projects WHERE project_id = ?",
-                                    (project_id,),
-                                ).fetchone()
-                                if proj_row is not None and str(proj_row["governance_mode"] or "").upper() == "CONTROLLED":
-                                    return True
-                            except Exception:
-                                pass
                     row = connection.execute(
                         "SELECT enabled FROM feature_flags "
                         "WHERE flag_key = ? AND scope_type = 'GLOBAL' AND scope_id = '*'",
@@ -101,14 +129,20 @@ class FeatureFlagService:
         return bool(spec["enabled"])
 
     def list_flags(self, *, project_id: str | None = None) -> list[dict[str, Any]]:
+        controlled = False
+        if self.database is not None and project_id:
+            with self.database.connection() as connection:
+                controlled = self._is_controlled_project(connection, project_id)
         items: list[dict[str, Any]] = []
         for key in sorted(DEFAULT_FLAGS):
             spec = DEFAULT_FLAGS[key]
             env_override = self._parse_bool_env(spec["env_var"])
+            locked = controlled and key in CONTROLLED_MANDATORY_FLAGS
             items.append({
                 "flag_key": key,
                 "enabled": self.is_enabled(key, project_id=project_id),
-                "source": "env" if env_override is not None else "policy",
+                "source": "controlled_policy" if locked else ("env" if env_override is not None else "policy"),
+                "locked_by_policy": locked,
                 "project_id": project_id,
                 "description": spec["description"],
             })
@@ -138,6 +172,12 @@ class FeatureFlagService:
         with self.database.transaction(immediate=True) as connection:
             if not self._table_exists(connection):
                 raise FeatureFlagError("feature_flags table is not available in current schema")
+            if project_id and key in CONTROLLED_MANDATORY_FLAGS and not enabled:
+                if self._is_controlled_project(connection, str(project_id).strip()):
+                    raise FeatureFlagPolicyError(
+                        f"Flag {key!r} is locked enabled by CONTROLLED project governance; "
+                        "issue a time-limited GOVERNANCE_FLAG_WAIVER instead."
+                    )
             connection.execute(
                 """INSERT INTO feature_flags(
                     flag_key, scope_type, scope_id, enabled, config_json, updated_by, updated_at

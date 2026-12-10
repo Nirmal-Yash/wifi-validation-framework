@@ -43,6 +43,13 @@ export default function GettingStartedPage() {
   const activeCreds = credsItems.filter((c) => c.status === "ACTIVE");
   const verifiedCreds = activeCreds.filter((c) => String(c.verification_status || "").toUpperCase() === "VERIFIED");
 
+  const topoItems = stats.topos?.items || [];
+  const publishedTopos = topoItems.filter((t) => Number(t.published_revision_count || 0) > 0 || String(t.latest_published_revision_id || "").length > 0 || String(t.status || "").toUpperCase() === "PUBLISHED");
+  const runItems = stats.runs?.items || [];
+  const passingRuns = runItems.filter((r) => String(r.lifecycle || "").toUpperCase() === "COMPLETED" && (String(r.outcome || "").toUpperCase() === "PASS" || String(r.environment_health || "").toUpperCase() === "HEALTHY"));
+  const baselineItems = stats.baselines?.items || [];
+  const activeBaselines = baselineItems.filter((b) => String(b.status || "ACTIVE").toUpperCase() === "ACTIVE");
+
   const buildStep = ({ id, title, checkOk, skipped, complete, completeDetail, incompleteDetail, unableDetail, naDetail, route, cta }) => {
     let state = "INCOMPLETE";
     let detail = incompleteDetail;
@@ -120,12 +127,14 @@ export default function GettingStartedPage() {
     }),
     buildStep({
       id: "topology",
-      title: "5. Topology Studio Profile Authored",
+      title: "5. Published Topology Profile",
       checkOk: stats.topos ? stats.topos.ok : true,
       skipped: Boolean(stats.topos?.skipped),
-      complete: Boolean((stats.topos?.items?.length || 0) > 0),
-      completeDetail: `${stats.topos?.items?.length || 0} topology profile(s) available for GNS3/CML/EVE-NG/PKT design.`,
-      incompleteDetail: "0 topology profiles authored for this Project.",
+      complete: publishedTopos.length > 0,
+      completeDetail: `${publishedTopos.length} published topology profile(s) available for GNS3/CML/EVE-NG/PKT design.`,
+      incompleteDetail: topoItems.length > 0
+        ? `${topoItems.length} draft topology profile(s) exist, 0 published revisions yet. Publish a revision in Topology Studio.`
+        : "0 published topology profiles authored for this Project.",
       unableDetail: `Unable to verify topology profiles (${stats.topos?.error || "API error"}).`,
       naDetail: "Select an active Project to verify topology profiles.",
       route: "/topologies",
@@ -133,24 +142,26 @@ export default function GettingStartedPage() {
     }),
     buildStep({
       id: "runs",
-      title: "6. First Validation Run Executed",
+      title: "6. Passing Validation Run Executed",
       checkOk: stats.runs ? stats.runs.ok : true,
       skipped: false,
-      complete: Boolean((stats.runs?.items?.length || 0) > 0),
-      completeDetail: `${stats.runs?.items?.length || 0} persisted validation Run(s) recorded.`,
-      incompleteDetail: "0 persisted validation Runs recorded in scope.",
+      complete: passingRuns.length > 0,
+      completeDetail: `${passingRuns.length} completed passing validation Run(s) recorded.`,
+      incompleteDetail: runItems.length > 0
+        ? `${runItems.length} Run(s) recorded, 0 completed passing/healthy Runs yet.`
+        : "0 completed passing validation Runs recorded in scope.",
       unableDetail: `Unable to verify Run history (${stats.runs?.error || "API error"}).`,
       route: "/runs",
       cta: "Launch Validation Run",
     }),
     buildStep({
       id: "baseline",
-      title: "7. Golden Baseline Promoted",
+      title: "7. Active Golden Baseline Promoted",
       checkOk: stats.baselines ? stats.baselines.ok : true,
       skipped: false,
-      complete: Boolean((stats.baselines?.items?.length || 0) > 0),
-      completeDetail: `${stats.baselines?.items?.length || 0} promoted baseline(s) protecting release gates.`,
-      incompleteDetail: "0 promoted baselines protecting release gates yet.",
+      complete: activeBaselines.length > 0,
+      completeDetail: `${activeBaselines.length} active promoted baseline(s) protecting release gates.`,
+      incompleteDetail: "0 active promoted baselines protecting release gates yet.",
       unableDetail: `Unable to verify baselines (${stats.baselines?.error || "API error"}).`,
       route: "/baselines",
       cta: "Review Baselines",

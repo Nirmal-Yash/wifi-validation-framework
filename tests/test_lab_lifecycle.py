@@ -115,3 +115,76 @@ def test_lab_lifecycle_and_governance_policy_api(tmp_path):
     assert res_list.status_code == 200
     lab_item = res_list.get_json()["data"]["items"][0]
     assert lab_item["runtime_state"] == "RUNNING"
+
+
+def test_lab_readiness_requires_provider_evidence_and_rejects_unverified_providers(tmp_path):
+    db_path = tmp_path / "lab-evidence.sqlite"
+    app = create_app(database_path=db_path)
+    app.config["TESTING"] = True
+    db = SQLiteDatabase(db_path)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with db.transaction(immediate=True) as conn:
+        conn.execute(
+            "INSERT INTO organizations(organization_id,slug,name,status,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+            ("org-ev", "org-ev", "Ev Org", "ACTIVE", now_iso, now_iso),
+        )
+        conn.execute(
+            "INSERT INTO projects(project_id,organization_id,slug,name,status,created_at,updated_at,governance_mode) VALUES(?,?,?,?,?,?,?,?)",
+            ("proj-ev", "org-ev", "proj-ev", "Ev Project", "ACTIVE", now_iso, now_iso, "STANDARD"),
+        )
+        conn.execute(
+            "INSERT INTO labs(lab_id,project_id,name,provider_id,status,topology_version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+            ("lab-pkt", "proj-ev", "PKT Lab", "packet_tracer", "ACTIVE", 1, now_iso, now_iso),
+        )
+        conn.execute(
+            "INSERT INTO labs(lab_id,project_id,name,provider_id,status,topology_version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+            ("lab-gns-bad", "proj-ev", "GNS3 Missing Proj", "gns3", "ACTIVE", 1, now_iso, now_iso),
+        )
+        conn.execute(
+            """INSERT INTO devices(device_id,project_id,lab_id,device_key,name,device_type,host,port,vendor,model,username,capabilities_json,metadata_json,status,created_at,updated_at,created_by,updated_by)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("dev-ev", "proj-ev", "lab-gns-bad", "gns3-ctrl", "GNS3 Ctrl", "ROUTER", "127.0.0.1", 3080, "gns3", "controller", "admin", "{}", "{}", "ACTIVE", now_iso, now_iso, "admin", "admin"),
+        )
+        conn.execute(
+            """INSERT INTO managed_credentials(credential_id,project_id,device_id,label,credential_type,username,secret_provider,secret_reference,status,verification_status,created_at,updated_at,created_by,updated_by)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("cred-ev", "proj-ev", "dev-ev", "GNS3 Cred", "API_TOKEN", "admin", "LOCAL", "ref-ev", "ACTIVE", "VERIFIED", now_iso, now_iso, "admin", "admin"),
+        )
+        conn.execute(
+            """INSERT INTO gns3_lab_bindings(binding_id,project_id,lab_id,endpoint_url,gns3_project_id,controller_device_id,credential_id,provider_id,provider_workspace_id,status,created_at,updated_at,created_by,updated_by)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("bind-bad", "proj-ev", "lab-gns-bad", "http://127.0.0.1:3080", "missing-gns3-id", "dev-ev", "cred-ev", "gns3", "missing-gns3-id", "ACTIVE", now_iso, now_iso, "admin", "admin"),
+        )
+
+    svc = LabLifecycleService(db)
+    # 1. Packet Tracer stays CONFIGURING, never READY
+    pkt_res = svc.probe_and_discover("lab-pkt", actor="tester")
+    assert pkt_res["discovered"] is False
+    assert pkt_res["lifecycle"]["runtime_state"] == "CONFIGURING"
+
+    # 2. GNS3 with missing bound project moves to DEGRADED, never READY
+    class FakeGNS3Missing:
+        def get_controller_info(self):
+            return {
+                "controller": {"version": "2.2.49", "local": True},
+                "projects": [{"project_id": "other-proj", "name": "Other", "status": "opened"}],
+                "templates": [],
+                "computes": [],
+                "observed_at": now_iso,
+            }
+
+    gns_res = svc.probe_and_discover("lab-gns-bad", actor="tester", gns3_client=FakeGNS3Missing())
+    assert gns_res["discovered"] is False
+    assert gns_res["lifecycle"]["runtime_state"] == "DEGRADED"
+
+    # 3. Direct /runtime API transition to READY without evidence is rejected with 409 EVIDENCE_REQUIRED
+    client = app.test_client()
+    csrf = client.get("/api/v1/auth/csrf").get_json()["data"]["csrf_token"]
+    resp = client.post(
+        "/api/v1/labs/lab-pkt/runtime",
+        json={"runtime_state": "READY"},
+        headers={"X-CSRF-Token": csrf, "Idempotency-Key": "ev-req-1234"},
+    )
+    assert resp.status_code == 409
+    assert resp.get_json()["error"]["code"] == "EVIDENCE_REQUIRED"
+

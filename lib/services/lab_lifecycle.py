@@ -21,6 +21,10 @@ class LabLifecycleTransitionError(LabLifecycleError):
     """Raised when a runtime state transition is invalid."""
 
 
+class LabLifecycleEvidenceError(LabLifecycleTransitionError):
+    """Raised when READY/RUNNING is requested without verified provider discovery evidence."""
+
+
 RUNTIME_STATES = (
     "DRAFT",
     "CONFIGURING",
@@ -143,6 +147,7 @@ class LabLifecycleService:
         summary: dict[str, Any] | None = None,
         provision_profile: str | None = None,
         controller_version: str | None = None,
+        require_evidence: bool = False,
     ) -> dict[str, Any]:
         normalized = str(target_state or "").strip().upper()
         if normalized not in RUNTIME_STATES:
@@ -153,6 +158,13 @@ class LabLifecycleService:
             raise LabLifecycleTransitionError(
                 f"Cannot transition lab {lab_id!r} from {from_state} to {normalized}"
             )
+        if require_evidence and normalized in ("READY", "RUNNING"):
+            provider_id = str(current["provider_id"] or "").lower()
+            last_summary = current.get("last_health_summary") or {}
+            if provider_id != "mock" and not bool(last_summary.get("connected")):
+                raise LabLifecycleEvidenceError(
+                    f"Cannot transition lab {lab_id!r} to {normalized} without verified provider discovery evidence"
+                )
         now_iso = datetime.now(timezone.utc).isoformat()
         summary_json = json.dumps(summary, sort_keys=True) if summary is not None else current.get("last_health_summary")
         if isinstance(summary_json, dict):
@@ -229,6 +241,25 @@ class LabLifecycleService:
                 projects = info.get("projects") or []
                 bound_pid = binding.get("gns3_project_id") if binding else None
                 bound_proj = next((p for p in projects if p.get("project_id") == bound_pid), None) if bound_pid else None
+                if bound_pid and bound_proj is None:
+                    summary = {
+                        "connected": False,
+                        "provider_id": "gns3",
+                        "controller_version": version,
+                        "project_count": len(projects),
+                        "bound_project_id": bound_pid,
+                        "reason": f"Bound GNS3 project {bound_pid!r} not found on controller",
+                        "observed_at": info.get("observed_at"),
+                    }
+                    lifecycle = self.transition_runtime(
+                        lab_id,
+                        "DEGRADED",
+                        actor=actor,
+                        summary=summary,
+                        provision_profile="gns3_controller",
+                        controller_version=version,
+                    )
+                    return {"discovered": False, "provider_id": "gns3", **info, "lifecycle": lifecycle}
                 target_state = "READY"
                 if bound_proj is not None and str(bound_proj.get("status", "")).lower() == "closed":
                     target_state = "STOPPED"
@@ -279,16 +310,36 @@ class LabLifecycleService:
             )
             return {"discovered": True, "provider_id": provider_id, "plan": plan, "lifecycle": lifecycle}
 
+        if provider_id == "mock":
+            summary = {
+                "connected": True,
+                "provider_id": "mock",
+                "mode": "synthetic_mock",
+            }
+            lifecycle = self.transition_runtime(
+                lab_id,
+                "READY",
+                actor=actor,
+                summary=summary,
+                provision_profile="mock",
+            )
+            return {"discovered": True, "provider_id": "mock", "lifecycle": lifecycle}
+
+        reason = (
+            "Packet Tracer is a presentation-only file interop bridge and does not support live test execution"
+            if provider_id == "packet_tracer"
+            else f"Live controller verification is not configured or verified for provider {provider_id or 'unknown'!r}"
+        )
         summary = {
-            "connected": True,
-            "provider_id": provider_id or "mock",
-            "mode": "local_or_adapter",
+            "connected": False,
+            "provider_id": provider_id or "unknown",
+            "reason": reason,
         }
         lifecycle = self.transition_runtime(
             lab_id,
-            "READY",
+            "CONFIGURING",
             actor=actor,
             summary=summary,
-            provision_profile=provider_id or "mock",
+            provision_profile=provider_id or "unknown",
         )
-        return {"discovered": True, "provider_id": provider_id, "lifecycle": lifecycle}
+        return {"discovered": False, "provider_id": provider_id or "unknown", "reason": reason, "lifecycle": lifecycle}

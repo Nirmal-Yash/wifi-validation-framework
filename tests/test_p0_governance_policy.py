@@ -91,3 +91,51 @@ def test_p0_peer_approval_cannot_be_bypassed_and_controlled_project_enforces_gat
     waived_verdict = dr.evaluate("proj-ctrl", "lab-ctrl", topology_revision_id=rev["revision_id"])
     assert waived_verdict["status"] == "WARNING"
     assert waived_verdict["deploy_ready"] is True
+
+
+def test_controlled_governance_blocks_env_and_db_flag_overrides(tmp_path, monkeypatch):
+    import pytest
+    from lib.services.feature_flags import FeatureFlagPolicyError
+
+    db_path = tmp_path / "p0_flag_lock.sqlite"
+    db = SQLiteDatabase(db_path)
+    db.initialize()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with db.transaction(immediate=True) as conn:
+        conn.execute(
+            "INSERT INTO organizations(organization_id,slug,name,status,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+            ("org-lk", "org-lk", "Lock Org", "ACTIVE", now_iso, now_iso),
+        )
+        conn.execute(
+            "INSERT INTO projects(project_id,organization_id,slug,name,status,created_at,updated_at,governance_mode) VALUES(?,?,?,?,?,?,?,?)",
+            ("proj-lk", "org-lk", "proj-lk", "Locked Project", "ACTIVE", now_iso, now_iso, "CONTROLLED"),
+        )
+        # Even a direct DB project override row cannot turn off CONTROLLED gates
+        conn.execute(
+            "INSERT INTO feature_flags(flag_key,scope_type,scope_id,enabled,config_json,updated_by,updated_at) VALUES(?,?,?,?,?,?,?)",
+            ("regression_gate_enforce", "PROJECT", "proj-lk", 0, "{}", "attacker", now_iso),
+        )
+
+    monkeypatch.setenv("NETREGRESS_FEATURE_REGRESSION_GATE", "0")
+    monkeypatch.setenv("NETREGRESS_FEATURE_FIRMWARE_COMPAT_STRICT", "false")
+
+    ff = FeatureFlagService(db)
+    assert ff.is_enabled("regression_gate_enforce", project_id="proj-lk") is True
+    assert ff.is_enabled("firmware_compat_strict", project_id="proj-lk") is True
+
+    with pytest.raises(FeatureFlagPolicyError):
+        ff.set_flag("regression_gate_enforce", enabled=False, actor="owner", project_id="proj-lk")
+
+    # Also verify HTTP API rejects disabling via 409 CONTROLLED_POLICY_LOCKED
+    app = create_app(database_path=db_path)
+    app.config["TESTING"] = True
+    client = app.test_client()
+    csrf = client.get("/api/v1/auth/csrf").get_json()["data"]["csrf_token"]
+    resp = client.put(
+        "/api/v1/feature-flags/regression_gate_enforce",
+        json={"project_id": "proj-lk", "enabled": False},
+        headers={"X-CSRF-Token": csrf, "Idempotency-Key": "p0-lock-flag-1"},
+    )
+    assert resp.status_code == 409
+    assert resp.get_json()["error"]["code"] == "CONTROLLED_POLICY_LOCKED"
+

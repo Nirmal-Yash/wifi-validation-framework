@@ -8,7 +8,7 @@ from lib.services.change_request import ChangeRequestConflict, ChangeRequestErro
 from lib.services.credential_vault import CredentialVaultError
 from lib.services.drift_detection import DriftDetectionError, DriftRecordNotFound
 from lib.services.evidence_search import EvidenceSearchError
-from lib.services.feature_flags import FeatureFlagError
+from lib.services.feature_flags import FeatureFlagError, FeatureFlagPolicyError
 from lib.services.firmware_compatibility import FirmwareCompatibilityError
 from lib.services.integration_connectors import verify_webhook_hmac
 from lib.services.integration_outbox import IntegrationEndpointNotFound, IntegrationOutboxError
@@ -245,6 +245,8 @@ def register_change_routes(api: Blueprint, ctx: ApiContext) -> None:
                 actor=_actor(),
                 project_id=project_id,
             )
+        except FeatureFlagPolicyError as exc:
+            return error("CONTROLLED_POLICY_LOCKED", str(exc), 409)
         except FeatureFlagError as exc:
             return error("INVALID_REQUEST", str(exc), 400)
         idempotency_store_response(scope, key, request_hash, updated, 200)

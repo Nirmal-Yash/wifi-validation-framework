@@ -67,7 +67,8 @@ from lib.services.wifi_lab_provisioning import (
     WiFiLabProvisioningNotFound, WiFiLabProvisioningService,
 )
 from lib.services.lab_lifecycle import (
-    LabLifecycleError, LabLifecycleNotFound, LabLifecycleService, LabLifecycleTransitionError,
+    LabLifecycleError, LabLifecycleEvidenceError, LabLifecycleNotFound,
+    LabLifecycleService, LabLifecycleTransitionError,
 )
 from lib.services.pipeline_service import PipelineService
 from lib.services.performance_policy_service import (
@@ -4552,9 +4553,12 @@ def create_api_blueprint(query:DashboardQueryService,auth_manager:AuthManager|No
                 lab_id,target_state,actor=actor,summary=summary,
                 provision_profile=str(provision_profile) if provision_profile is not None else None,
                 controller_version=str(controller_version) if controller_version is not None else None,
+                require_evidence=True,
             )
         except LabLifecycleNotFound as exc:
             return error("NOT_FOUND",str(exc),404)
+        except LabLifecycleEvidenceError as exc:
+            return error("EVIDENCE_REQUIRED",str(exc),409)
         except LabLifecycleTransitionError as exc:
             return error("INVALID_RUNTIME_TRANSITION",str(exc),409)
         idempotency_store_response(scope,key,request_hash,result,200)

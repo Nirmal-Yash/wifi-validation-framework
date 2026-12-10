@@ -42,8 +42,8 @@ describe("Custom brand logo, Getting Started onboarding, Docs & Help drawer", ()
     api.workspaceOrganizations.mockResolvedValue({ items: [{ organization_id: "org-1" }] });
     api.devices.mockResolvedValue({ items: [{ device_id: "dev-1" }] });
     api.credentials.mockResolvedValue({ items: [{ credential_id: "cred-1", status: "ACTIVE", verification_status: "VERIFIED" }] });
-    api.topologies.mockResolvedValue({ items: [] });
-    api.runs.mockResolvedValue({ items: [] });
+    api.topologies.mockResolvedValue({ items: [{ profile_id: "topo-draft", status: "ACTIVE", published_revision_count: 0 }] });
+    api.runs.mockResolvedValue({ items: [{ run_id: "run-failed", lifecycle: "COMPLETED", outcome: "FAIL" }] });
     api.baselines.mockResolvedValue({ items: [] });
     api.knowledgeDocuments.mockResolvedValue({ items: [] });
     api.projectOnboarding.mockResolvedValue(null);

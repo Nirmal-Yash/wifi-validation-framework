@@ -53,7 +53,7 @@ async function mockApi(page) {
 
 const ROUTES = ["/", "/getting-started", "/docs", "/topologies", "/workspace", "/readiness"];
 
-test.describe("Multi-viewport layout & zero-console-error QA", () => {
+test.describe("Multi-viewport layout & zero-console-error browser QA", () => {
   for (const path of ROUTES) {
     test(`renders ${path} cleanly without horizontal overflow or runtime errors`, async ({ page }) => {
       const errors = [];

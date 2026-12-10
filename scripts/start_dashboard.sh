@@ -320,9 +320,14 @@ log_event PASS "Persistent IdentityStore authentication and session signing conf
 
 BACKEND_PID=""
 FRONTEND_PID=""
+WORKER_PID=""
 cleanup() {
   local status=$?
   trap - EXIT INT TERM
+  if [[ -n "$WORKER_PID" ]]; then
+    log_event INFO "Stopping NetRegress pipeline/drift worker process (PID $WORKER_PID)."
+    kill "$WORKER_PID" 2>/dev/null || true
+  fi
   if [[ -n "$FRONTEND_PID" ]]; then
     log_event INFO "Stopping Vite frontend process (PID $FRONTEND_PID)."
     kill "$FRONTEND_PID" 2>/dev/null || true
@@ -331,6 +336,7 @@ cleanup() {
     log_event INFO "Stopping Flask backend process (PID $BACKEND_PID)."
     kill "$BACKEND_PID" 2>/dev/null || true
   fi
+  if [[ -n "$WORKER_PID" ]]; then wait "$WORKER_PID" 2>/dev/null || true; fi
   if [[ -n "$FRONTEND_PID" ]]; then wait "$FRONTEND_PID" 2>/dev/null || true; fi
   if [[ -n "$BACKEND_PID" ]]; then wait "$BACKEND_PID" 2>/dev/null || true; fi
   log_event INFO "Launcher stopped with exit status $status."
@@ -439,6 +445,11 @@ if (( PROXY_READY == 0 )); then
   exit 1
 fi
 log_event PASS "End-to-end mapping verified: Vite :$NETREGRESS_FRONTEND_PORT/api/v1/health -> Flask :$NETREGRESS_PORT/api/v1/health."
+if [[ "${NETREGRESS_ENABLE_WORKER:-0}" == "1" ]]; then
+  log_event INFO "Starting supervised NetRegress pipeline/outbox/drift worker."
+  "$PYTHON_BIN" "$ROOT_DIR/scripts/netregress_pipeline_worker.py" --poll-interval "${NETREGRESS_WORKER_POLL_INTERVAL:-5}" --reconcile-interval "${NETREGRESS_WORKER_RECONCILE_INTERVAL:-60}" >/dev/null 2>&1 &
+  WORKER_PID=$!
+fi
 log_event PASS "All startup verification checks completed."
 
 echo
