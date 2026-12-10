@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 
 
@@ -139,13 +140,41 @@ def main() -> int:
     # Import only after private paths, session entropy and schema are ready.
     from dashboard.app import RUNNER_HOST, RUNNER_PORT, app
 
-    app.run(
-        host=RUNNER_HOST,
-        port=RUNNER_PORT,
-        debug=False,
-        use_reloader=False,
-        threaded=True,
-    )
+    worker_proc = None
+    if os.getenv("NETREGRESS_ENABLE_WORKER", "1").strip().lower() not in {"0", "false", "no", "off"}:
+        worker_script = ROOT / "scripts" / "netregress_pipeline_worker.py"
+        if worker_script.is_file():
+            worker_proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    str(worker_script),
+                    "--database",
+                    str(runtime.paths.database_path),
+                    "--poll-interval",
+                    os.getenv("NETREGRESS_WORKER_POLL_INTERVAL", "5"),
+                    "--reconcile-interval",
+                    os.getenv("NETREGRESS_WORKER_RECONCILE_INTERVAL", "60"),
+                ],
+                cwd=str(ROOT),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+    try:
+        app.run(
+            host=RUNNER_HOST,
+            port=RUNNER_PORT,
+            debug=False,
+            use_reloader=False,
+            threaded=True,
+        )
+    finally:
+        if worker_proc is not None and worker_proc.poll() is None:
+            worker_proc.terminate()
+            try:
+                worker_proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                worker_proc.kill()
     return 0
 
 

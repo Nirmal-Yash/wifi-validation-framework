@@ -46,7 +46,12 @@ export default function GettingStartedPage() {
   const topoItems = stats.topos?.items || [];
   const publishedTopos = topoItems.filter((t) => Number(t.published_revision_count || 0) > 0 || String(t.latest_published_revision_id || "").length > 0 || String(t.status || "").toUpperCase() === "PUBLISHED");
   const runItems = stats.runs?.items || [];
-  const passingRuns = runItems.filter((r) => String(r.lifecycle || "").toUpperCase() === "COMPLETED" && (String(r.outcome || "").toUpperCase() === "PASS" || String(r.environment_health || "").toUpperCase() === "HEALTHY"));
+  const passingRuns = runItems.filter(
+    (r) =>
+      String(r.lifecycle || "").toUpperCase() === "COMPLETED" &&
+      String(r.outcome || "").toUpperCase() === "PASS" &&
+      (!r.environment_health || String(r.environment_health).toUpperCase() === "HEALTHY")
+  );
   const baselineItems = stats.baselines?.items || [];
   const activeBaselines = baselineItems.filter((b) => String(b.status || "ACTIVE").toUpperCase() === "ACTIVE");
 

@@ -188,3 +188,48 @@ def test_lab_readiness_requires_provider_evidence_and_rejects_unverified_provide
     assert resp.status_code == 409
     assert resp.get_json()["error"]["code"] == "EVIDENCE_REQUIRED"
 
+
+def test_stale_lab_evidence_blocks_execution_and_runtime_transitions(tmp_path):
+    from datetime import timedelta
+
+    db_path = tmp_path / "lab-stale.sqlite"
+    app = create_app(database_path=db_path)
+    app.config["TESTING"] = True
+    db = SQLiteDatabase(db_path)
+    _seed_workspace(db, provider_id="gns3")
+
+    class FakeGNS3Ok:
+        def get_controller_info(self):
+            return {
+                "controller": {"version": "2.2.49", "local": True},
+                "projects": [{"project_id": "g-1", "name": "HQ", "status": "opened"}],
+                "templates": [],
+                "computes": [],
+                "observed_at": datetime.now(timezone.utc).isoformat(),
+            }
+
+    svc = LabLifecycleService(db)
+    res = svc.probe_and_discover("lab-1", actor="tester", gns3_client=FakeGNS3Ok())
+    assert res["lifecycle"]["runtime_state"] == "READY"
+    assert res["lifecycle"]["evidence_fresh"] is True
+    assert res["lifecycle"]["can_run_tests"] is True
+
+    # Age last_health_checked_at beyond default 900s TTL
+    stale_ts = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+    with db.transaction(immediate=True) as conn:
+        conn.execute("UPDATE labs SET last_health_checked_at = ? WHERE lab_id = 'lab-1'", (stale_ts,))
+
+    stale_life = svc.get_lifecycle("lab-1")
+    assert stale_life["evidence_fresh"] is False
+    assert stale_life["can_run_tests"] is False
+
+    client = app.test_client()
+    csrf = client.get("/api/v1/auth/csrf").get_json()["data"]["csrf_token"]
+    resp = client.post(
+        "/api/v1/labs/lab-1/runtime",
+        json={"runtime_state": "RUNNING"},
+        headers={"X-CSRF-Token": csrf, "Idempotency-Key": "stale-ev-1234"},
+    )
+    assert resp.status_code == 409
+    assert resp.get_json()["error"]["code"] == "EVIDENCE_REQUIRED"
+

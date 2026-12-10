@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import datetime, timezone
 from typing import Any
 
 from lib.services.gns3_provider import GNS3Provider, GNS3ProviderError
+
+DEFAULT_EVIDENCE_TTL_SECONDS = 900.0
 
 
 class LabLifecycleError(Exception):
@@ -131,11 +134,48 @@ class LabLifecycleService:
                 "provider_binding": dict(binding) if binding is not None else None,
             }
 
+    @staticmethod
+    def _evidence_ttl_seconds() -> float:
+        raw = os.getenv("NETREGRESS_LAB_EVIDENCE_TTL_SECONDS", "").strip()
+        if raw:
+            try:
+                val = float(raw)
+                if val > 0:
+                    return val
+            except ValueError:
+                pass
+        return DEFAULT_EVIDENCE_TTL_SECONDS
+
+    @classmethod
+    def _evidence_status(cls, info: dict[str, Any]) -> tuple[bool, float | None, float]:
+        ttl = cls._evidence_ttl_seconds()
+        provider_id = str(info.get("provider_id") or "").lower()
+        if provider_id == "mock":
+            return True, 0.0, ttl
+        summary = info.get("last_health_summary") or {}
+        if not bool(summary.get("connected")):
+            return False, None, ttl
+        checked_raw = info.get("last_health_checked_at")
+        if not checked_raw:
+            return False, None, ttl
+        try:
+            checked_dt = datetime.fromisoformat(str(checked_raw).replace("Z", "+00:00"))
+            if checked_dt.tzinfo is None:
+                checked_dt = checked_dt.replace(tzinfo=timezone.utc)
+            age = round(max(0.0, (datetime.now(timezone.utc) - checked_dt).total_seconds()), 1)
+            return age <= ttl, age, ttl
+        except ValueError:
+            return False, None, ttl
+
     def get_lifecycle(self, lab_id: str) -> dict[str, Any]:
         info = self._load_lab_row(lab_id)
         current_state = info["runtime_state"]
+        evidence_fresh, age_seconds, ttl_seconds = self._evidence_status(info)
         info["allowed_transitions"] = list(ALLOWED_TRANSITIONS.get(current_state, ()))
-        info["can_run_tests"] = current_state in ("READY", "RUNNING")
+        info["evidence_fresh"] = evidence_fresh
+        info["evidence_age_seconds"] = age_seconds
+        info["evidence_ttl_seconds"] = ttl_seconds
+        info["can_run_tests"] = current_state in ("READY", "RUNNING") and evidence_fresh
         return info
 
     def transition_runtime(
@@ -159,11 +199,15 @@ class LabLifecycleService:
                 f"Cannot transition lab {lab_id!r} from {from_state} to {normalized}"
             )
         if require_evidence and normalized in ("READY", "RUNNING"):
-            provider_id = str(current["provider_id"] or "").lower()
-            last_summary = current.get("last_health_summary") or {}
-            if provider_id != "mock" and not bool(last_summary.get("connected")):
+            evidence_fresh, age_seconds, ttl_seconds = self._evidence_status(current)
+            if not evidence_fresh:
+                detail = (
+                    f"stale ({age_seconds}s > {ttl_seconds}s TTL)"
+                    if age_seconds is not None
+                    else "missing connected provider observation"
+                )
                 raise LabLifecycleEvidenceError(
-                    f"Cannot transition lab {lab_id!r} to {normalized} without verified provider discovery evidence"
+                    f"Cannot transition lab {lab_id!r} to {normalized}: provider evidence is {detail}"
                 )
         now_iso = datetime.now(timezone.utc).isoformat()
         summary_json = json.dumps(summary, sort_keys=True) if summary is not None else current.get("last_health_summary")
@@ -309,6 +353,39 @@ class LabLifecycleService:
                 provision_profile="wifi_reference_lab",
             )
             return {"discovered": True, "provider_id": provider_id, "plan": plan, "lifecycle": lifecycle}
+
+        if provider_id in ("cml", "eve-ng"):
+            ttl = self._evidence_ttl_seconds()
+            with self.database.connection() as conn:
+                obs_row = conn.execute(
+                    """SELECT observation_id, observed_at FROM provider_observation_snapshots
+                       WHERE lab_id = ? AND lower(provider_id) = ?
+                       ORDER BY observed_at DESC LIMIT 1""",
+                    (lab_id, provider_id),
+                ).fetchone()
+            if obs_row is not None and obs_row["observed_at"]:
+                try:
+                    obs_dt = datetime.fromisoformat(str(obs_row["observed_at"]).replace("Z", "+00:00"))
+                    if obs_dt.tzinfo is None:
+                        obs_dt = obs_dt.replace(tzinfo=timezone.utc)
+                    age = (datetime.now(timezone.utc) - obs_dt).total_seconds()
+                    if age <= ttl:
+                        summary = {
+                            "connected": True,
+                            "provider_id": provider_id,
+                            "observation_id": obs_row["observation_id"],
+                            "observed_at": obs_row["observed_at"],
+                        }
+                        lifecycle = self.transition_runtime(
+                            lab_id,
+                            "READY",
+                            actor=actor,
+                            summary=summary,
+                            provision_profile=provider_id,
+                        )
+                        return {"discovered": True, "provider_id": provider_id, "lifecycle": lifecycle}
+                except ValueError:
+                    pass
 
         if provider_id == "mock":
             summary = {
