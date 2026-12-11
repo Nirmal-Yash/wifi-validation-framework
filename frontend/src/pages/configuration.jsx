@@ -157,6 +157,7 @@ export function ConfigurationPage({user}){
  const [deploymentBusy,setDeploymentBusy]=useState(false);
  const [deploymentError,setDeploymentError]=useState("");
  const [regressionGateTarget,setRegressionGateTarget]=useState(null);
+ const [firmwareGateTarget,setFirmwareGateTarget]=useState(null);
  const [configMode,setConfigMode]=useState("revisions");
  const [impactModal,setImpactModal]=useState({open:false,loading:false,report:null,error:null,action:null,title:""});
  const {notify}=useNotifications();
@@ -181,7 +182,7 @@ export function ConfigurationPage({user}){
   if(!selectedProfile&&(profiles.data?.items||[]).length)setSelectedProfile(profiles.data.items[0].profile_id);
  },[profiles.data,selectedProfile]);
  useEffect(()=>{
-  setDeploymentPlan(null);setDeploymentRecord(null);setDeploymentConfirmed(false);setDeploymentError("");setRegressionGateTarget(null);
+  setDeploymentPlan(null);setDeploymentRecord(null);setDeploymentConfirmed(false);setDeploymentError("");setRegressionGateTarget(null);setFirmwareGateTarget(null);
   setDeploymentCredentials({ssh_credential_id:"",wifi_psk_credential_id:""});
  },[selectedProfile,selectedDeviceId,revisionId]);
  useEffect(()=>{
@@ -246,7 +247,7 @@ export function ConfigurationPage({user}){
  const canPublishConfigs=canPerform(user,"configurations.publish",projectId||null);
  const canDeployDevice=canPerform(user,"configurations.deploy",projectId||null);
  async function buildDeploymentPlan(){
-  setDeploymentError("");setRegressionGateTarget(null);setDeploymentPlan(null);setDeploymentRecord(null);setDeploymentConfirmed(false);
+  setDeploymentError("");setRegressionGateTarget(null);setFirmwareGateTarget(null);setDeploymentPlan(null);setDeploymentRecord(null);setDeploymentConfirmed(false);
   if(!selectedProfile||!selectedRevision||selectedRevision.status!=="PUBLISHED"||!selectedDeviceId){
    setDeploymentError("Select a published revision from a Device-scoped profile first.");return;
   }
@@ -266,7 +267,7 @@ export function ConfigurationPage({user}){
  }
  async function executeDeployConfiguration(){
   setImpactModal(s=>({...s,open:false}));
-  setDeploymentBusy(true);setDeploymentError("");setRegressionGateTarget(null);setDeploymentRecord(null);
+  setDeploymentBusy(true);setDeploymentError("");setRegressionGateTarget(null);setFirmwareGateTarget(null);setDeploymentRecord(null);
   try{
    const result=await api.deployConfiguration(selectedProfile,{
     revision_id:revisionId,device_id:selectedDeviceId,
@@ -284,8 +285,10 @@ export function ConfigurationPage({user}){
    setDeploymentError(msg);
    if(exc?.code==="REGRESSION_REQUIRED"){
     setRegressionGateTarget(exc?.details?.target||{device_id:selectedDeviceId,lab_id:selectedDevice?.lab_id||""});
+   }else if(exc?.code==="FIRMWARE_INCOMPATIBLE"){
+    setFirmwareGateTarget(exc?.details?.target||{device_id:selectedDeviceId});
    }
-   notify({title:exc?.code==="REGRESSION_REQUIRED"?"Covering regression required":"Deployment failed",description:msg,tone:"error",category:"CONFIG"});
+   notify({title:exc?.code==="REGRESSION_REQUIRED"?"Covering regression required":exc?.code==="FIRMWARE_INCOMPATIBLE"?"Firmware compatibility blocked":"Deployment failed",description:msg,tone:"error",category:"CONFIG"});
    await deploymentHistory.reload().catch(()=>null);
   }
   finally{setDeploymentBusy(false);}
@@ -423,7 +426,7 @@ export function ConfigurationPage({user}){
     </div>
     {deviceCredentials.error?<InlineNotice tone="danger">{deviceCredentials.error.message}</InlineNotice>:null}
     {!sshCredentialRows.length||!wifiCredentialRows.length?<InlineNotice tone="info">Create both an SSH_PASSWORD and a WIFI_PSK entry in the Credentials workspace, attached to this exact Device. The PSK is not part of the configuration JSON.</InlineNotice>:null}
-    {deploymentError?<InlineNotice tone="danger">{deploymentError}{regressionGateTarget?<div className="button-row" style={{marginTop:"0.5rem"}}><Button type="button" size="sm" variant="outline" onClick={()=>navigate(`/runs?launch=1&lab=${encodeURIComponent(regressionGateTarget.lab_id||"")}&device=${encodeURIComponent(regressionGateTarget.device_id||selectedDeviceId||"")}`)}>Run covering regression now</Button></div>:null}</InlineNotice>:null}
+    {deploymentError?<InlineNotice tone={regressionGateTarget?"warning":"danger"}>{deploymentError}{(regressionGateTarget||firmwareGateTarget)?<div className="button-row" style={{marginTop:"0.5rem"}}>{regressionGateTarget?<Button type="button" size="sm" variant="outline" onClick={()=>navigate(`/runs?launch=1&lab=${encodeURIComponent(regressionGateTarget.lab_id||"")}&device=${encodeURIComponent(regressionGateTarget.device_id||selectedDeviceId||"")}`)}>Run covering regression now</Button>:null}{firmwareGateTarget?<Button type="button" size="sm" variant="outline" onClick={()=>navigate(`/devices?device_id=${encodeURIComponent(firmwareGateTarget.device_id||selectedDeviceId||"")}`)}>Review Firmware Matrix</Button>:null}</div>:null}</InlineNotice>:null}
     <div className="button-row">
      <Button variant="outline" onClick={buildDeploymentPlan} loading={deploymentBusy}
       disabled={!selectedDevice||selectedDevice.status!=="ACTIVE"||!selectedRevision||selectedRevision.status!=="PUBLISHED"||!deploymentCredentials.ssh_credential_id||!deploymentCredentials.wifi_psk_credential_id}>

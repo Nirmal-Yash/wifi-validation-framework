@@ -84,7 +84,25 @@ export default function ChangeDetailPage({ changeId, user }) {
         }
       />
 
-      {mutation.error ? <InlineNotice tone="danger">{mutation.error.message}</InlineNotice> : null}
+      {mutation.error ? (
+        <InlineNotice tone={mutation.error.code === "REGRESSION_REQUIRED" ? "warning" : "danger"}>
+          <div>{mutation.error.message}</div>
+          {mutation.error.code === "REGRESSION_REQUIRED" ? (
+            <div className="button-row" style={{ marginTop: "0.5rem" }}>
+              <Button size="sm" variant="outline" onClick={() => navigate(`/runs?launch=1&change_request_id=${encodeURIComponent(changeId)}`)}>
+                <Play size={14} /> Run covering regression now
+              </Button>
+            </div>
+          ) : null}
+          {mutation.error.code === "FIRMWARE_INCOMPATIBLE" ? (
+            <div className="button-row" style={{ marginTop: "0.5rem" }}>
+              <Button size="sm" variant="outline" onClick={() => navigate("/devices")}>
+                <ShieldAlert size={14} /> Review Firmware Matrix
+              </Button>
+            </div>
+          ) : null}
+        </InlineNotice>
+      ) : null}
 
       <div className="dashboard-grid">
         <Section title="Governance metadata" actions={<StatusBadge value={risk.level} />}>

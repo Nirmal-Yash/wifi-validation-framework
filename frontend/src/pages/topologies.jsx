@@ -214,6 +214,8 @@ export default function TopologyStudioPage({user}){
  const [nativeLabId,setNativeLabId]=useState("");
  const [nativeBusy,setNativeBusy]=useState(false);
  const [nativeImportResult,setNativeImportResult]=useState(null);
+ const [nativePreviewBusy,setNativePreviewBusy]=useState(false);
+ const [nativePreview,setNativePreview]=useState(null);
  const [conversionSourceFile,setConversionSourceFile]=useState(null);
  const [conversionTemplateFile,setConversionTemplateFile]=useState(null);
  const [conversionMapping,setConversionMapping]=useState("");
@@ -379,6 +381,7 @@ export default function TopologyStudioPage({user}){
  const {
   importPacketTracer,
   exportPacketTracer,
+  previewNativeProject,
   importNativeProject,
   convertNativeProject,
   saveNativeConfiguration,
@@ -395,7 +398,7 @@ export default function TopologyStudioPage({user}){
   packetTracerFile, packetTracerName, packetTracerScope, packetTracerLabId,
   setPacketTracerFile, setPacketTracerBusy, setPacketTracerResult,
   nativeFile, nativeName, nativeScope, nativeLabId,
-  setNativeFile, setNativeBusy, setNativeImportResult,
+  setNativeFile, setNativeBusy, setNativeImportResult, setNativePreviewBusy, setNativePreview,
   conversionSourceFile, conversionTemplateFile, conversionMapping,
   setConversionSourceFile, setConversionTemplateFile, setConversionBusy, setConversionReport,
   nativeConfigFile, nativeConfigNode, nativeConfigDevice, nativeConfigKind, nativeConfigFormat,
@@ -1561,6 +1564,7 @@ export default function TopologyStudioPage({user}){
     setNativeFile={setNativeFile} nativeFile={nativeFile}
     nativeBusy={nativeBusy} importNativeProject={importNativeProject}
     nativeImportResult={nativeImportResult}
+    nativePreview={nativePreview} nativePreviewBusy={nativePreviewBusy} previewNativeProject={previewNativeProject}
     packetTracerName={packetTracerName} setPacketTracerName={setPacketTracerName}
     packetTracerScope={packetTracerScope} setPacketTracerScope={setPacketTracerScope}
     packetTracerLabId={packetTracerLabId} setPacketTracerLabId={setPacketTracerLabId}

@@ -223,10 +223,10 @@ export function OperationsPage({user}){
    <DataTable caption="Feature flags" rows={flagsLoader.data?.items||[]} rowKey={f=>`${f.flag_key}:${f.scope_type}:${f.scope_id}`} columns={[
     {key:"flag_key",label:"Flag Key",render:f=><code>{f.flag_key}</code>},
     {key:"scope_type",label:"Scope",render:f=>`${f.scope_type}${f.scope_id&&f.scope_id!=="*"?" · "+f.scope_id:""}`},
-    {key:"enabled",label:"State",render:f=><StatusBadge value={f.enabled?"ENABLED":"DISABLED"}/>},
+    {key:"enabled",label:"State",render:f=><div className="flex flex-wrap gap-1"><StatusBadge value={f.enabled?"ENABLED":"DISABLED"}/>{f.locked_by_policy?<StatusBadge value="CONTROLLED"/>:null}</div>},
     {key:"description",label:"Impact"},
     {key:"updated_by",label:"Changed by",render:f=>f.updated_by||"default"},
-    {key:"action",label:"Control",render:f=><Button size="sm" variant={f.enabled?"outline":"default"} onClick={()=>setFlagPrompt(f)}>{f.enabled?"Disable":"Enable"}</Button>},
+    {key:"action",label:"Control",render:f=><Button size="sm" variant={f.enabled?"outline":"default"} disabled={Boolean(f.locked_by_policy&&f.enabled)} title={f.locked_by_policy?"Locked enabled by CONTROLLED project governance":"Toggle feature flag"} onClick={()=>setFlagPrompt(f)}>{f.locked_by_policy?"Locked by Policy":f.enabled?"Disable":"Enable"}</Button>},
    ]} emptyTitle="No feature flags" emptyMessage="Feature flags unavailable."/>
   </Section>:null}
   {canSystem&&opsMode==="integrations"?<>

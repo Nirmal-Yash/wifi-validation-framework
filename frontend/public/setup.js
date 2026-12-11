@@ -24,9 +24,10 @@
       left.appendChild(title);
       left.appendChild(detail);
 
+      const st = String(item.status || "FAIL").toUpperCase();
       const badge = document.createElement("span");
-      badge.className = "probe-status " + (item.status === "PASS" ? "PASS" : "FAIL");
-      badge.textContent = item.status || "FAIL";
+      badge.className = "probe-status " + (st === "PASS" ? "PASS" : st === "WARNING" || st === "WARN" ? "WARNING" : "FAIL");
+      badge.textContent = st;
 
       row.appendChild(left);
       row.appendChild(badge);

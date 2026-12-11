@@ -42,6 +42,8 @@ export function useTopologyNativeInterop({
   setNativeFile,
   setNativeBusy,
   setNativeImportResult,
+  setNativePreviewBusy,
+  setNativePreview,
   conversionSourceFile,
   conversionTemplateFile,
   conversionMapping,
@@ -114,6 +116,27 @@ export function useTopologyNativeInterop({
       setError(exc.message || "Packet Tracer export failed.");
     } finally {
       setPacketTracerBusy(false);
+    }
+  }
+
+  async function previewNativeProject(fileOverride) {
+    const file = fileOverride || nativeFile;
+    if (!projectId || !file || typeof api.previewNativeTopology !== "function") return null;
+    setNativePreviewBusy?.(true);
+    setError("");
+    setNativePreview?.(null);
+    try {
+      const payload = new FormData();
+      payload.set("project_id", projectId);
+      payload.set("file", file);
+      const res = await api.previewNativeTopology(payload);
+      setNativePreview?.(res);
+      return res;
+    } catch (exc) {
+      setError(exc.message || "Native topology compatibility preview failed.");
+      return null;
+    } finally {
+      setNativePreviewBusy?.(false);
     }
   }
 
@@ -278,6 +301,7 @@ export function useTopologyNativeInterop({
   return {
     importPacketTracer,
     exportPacketTracer,
+    previewNativeProject,
     importNativeProject,
     convertNativeProject,
     saveNativeConfiguration,

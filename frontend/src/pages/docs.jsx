@@ -119,6 +119,31 @@ export default function DocsPage() {
               title="Project Knowledge Vault &amp; New-Joiner Onboarding"
               subtitle="Versioned architecture docs, ADRs, and Runbooks pinned to immutable Topology SHA-256."
             >
+              <div className="mb-3 rounded border p-2.5 space-y-2">
+                <strong className="text-xs uppercase tracking-wide text-muted-foreground">New-Hire Reading Path</strong>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Button type="button" size="sm" variant="outline" onClick={() => navigate("/workspace")}>
+                    1. Project ({workspace?.selectedProject?.name || projectId})
+                  </Button>
+                  <span>→</span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => navigate("/topologies")}>
+                    2. Topology Studio
+                  </Button>
+                  <span>→</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => navigate(vaultDocs.data?.items?.[0]?.doc_id ? `/knowledge/${vaultDocs.data.items[0].doc_id}` : "/knowledge")}
+                  >
+                    3. Runbook / ADR
+                  </Button>
+                  <span>→</span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => navigate("/runs")}>
+                    4. Recent Runs
+                  </Button>
+                </div>
+              </div>
               {onboarding.data?.steps ? (
                 <div className="mb-3 space-y-1">
                   <strong>New-Joiner Checklist ({onboarding.data.completed_steps}/{onboarding.data.total_steps})</strong>

@@ -362,3 +362,80 @@ def test_full_digital_twin_closed_loop_lifecycle(tmp_path):
     onboarding = client.get("/api/v1/knowledge/onboarding/proj-e2e").get_json()["data"]
     assert onboarding["completed_steps"] == 5
     assert SecurityPostureService(db).verify_audit_chain()["status"] in {"NO_CHECKPOINTS", "VERIFIED"}
+
+
+def test_api_gns3_import_export_reimport_preserves_coordinates_and_links(tmp_path):
+    """Phase A.1: Dry-run preview -> GNS3 import -> publish -> export -> re-import preserves node coordinates and links."""
+    from io import BytesIO
+
+    db_path = tmp_path / "e2e_gns3_roundtrip.sqlite"
+    db = SQLiteDatabase(db_path)
+    db.initialize()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with db.transaction(immediate=True) as conn:
+        conn.execute(
+            "INSERT INTO organizations(organization_id,slug,name,status,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+            ("org-rt", "org-rt", "RT Org", "ACTIVE", now_iso, now_iso),
+        )
+        conn.execute(
+            "INSERT INTO projects(project_id,organization_id,slug,name,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+            ("proj-rt", "org-rt", "proj-rt", "RT Project", "ACTIVE", now_iso, now_iso),
+        )
+
+    app = create_app(db_path, auth_manager=AuthManager((), required=False))
+    client = app.test_client()
+
+    # 1. Dry-run compatibility preview
+    prev = client.post(
+        "/api/v1/topologies/native/preview",
+        data={"project_id": "proj-rt", "file": (BytesIO(GNS3_FIXTURE), "branch.gns3")},
+        content_type="multipart/form-data",
+    )
+    assert prev.status_code == 200, prev.get_json()
+    report = prev.get_json()["data"]["report"]
+    assert report["format_id"] == "GNS3_PROJECT"
+    assert report["counts"]["nodes"] == 2
+    assert report["counts"]["links"] == 1
+
+    # 2. Import -> publish canonical & presentation -> export .gns3
+    imp1 = client.post(
+        "/api/v1/topologies/import/native",
+        data={"project_id": "proj-rt", "name": "RT Original", "file": (BytesIO(GNS3_FIXTURE), "branch.gns3")},
+        content_type="multipart/form-data",
+        headers={"Idempotency-Key": "rt-import-1"},
+    )
+    assert imp1.status_code == 201, imp1.get_json()
+    d1 = imp1.get_json()["data"]
+    p_id = d1["profile"]["profile_id"]
+    r_id = d1["revision"]["revision_id"]
+    s_id = d1["source"]["source_id"]
+    pres_id = d1["presentation"]["presentation_id"]
+
+    pub_r = client.post(f"/api/v1/topologies/{p_id}/publish", json={"revision_id": r_id}, headers={"Idempotency-Key": "rt-pub-r-1"})
+    assert pub_r.status_code == 200
+    pub_p = client.post(f"/api/v1/topologies/{p_id}/presentation-revisions/{pres_id}/publish", json={}, headers={"Idempotency-Key": "rt-pub-p-1"})
+    assert pub_p.status_code == 200
+
+    exp = client.get(f"/api/v1/topologies/{p_id}/native-artifacts/{s_id}/export?revision_id={r_id}&presentation_id={pres_id}")
+    assert exp.status_code == 200
+    exported_bytes = exp.data
+
+    # 3. Re-import exported .gns3 bytes and assert exact coordinate + link preservation
+    imp2 = client.post(
+        "/api/v1/topologies/import/native",
+        data={"project_id": "proj-rt", "name": "RT Reimported", "file": (BytesIO(exported_bytes), "branch-reimport.gns3")},
+        content_type="multipart/form-data",
+        headers={"Idempotency-Key": "rt-import-2"},
+    )
+    assert imp2.status_code == 201, imp2.get_json()
+    d2 = imp2.get_json()["data"]
+    nodes1 = {n["name"]: (n["x"], n["y"]) for n in d1["presentation"]["presentation"]["nodes"] if "name" in n} or {
+        n["id"]: (n["x"], n["y"]) for n in d1["revision"]["definition"]["nodes"]
+    }
+    nodes2 = {n["name"]: (n["x"], n["y"]) for n in d2["presentation"]["presentation"]["nodes"] if "name" in n} or {
+        n["id"]: (n["x"], n["y"]) for n in d2["revision"]["definition"]["nodes"]
+    }
+    assert nodes1 == nodes2
+    links1 = {(l["source_node_id"], l["target_node_id"]) for l in d1["revision"]["definition"]["links"]}
+    links2 = {(l["source_node_id"], l["target_node_id"]) for l in d2["revision"]["definition"]["links"]}
+    assert links1 == links2

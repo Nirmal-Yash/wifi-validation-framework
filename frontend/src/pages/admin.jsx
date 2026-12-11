@@ -42,6 +42,8 @@ function TokenNotice({title,token,onDismiss}){
  const [memberForm,setMemberForm]=useState({username:"",role_id:"project_viewer"});
  const [archivePrompt,setArchivePrompt]=useState(null);
  const [cascadeArchive,setCascadeArchive]=useState(false);
+ const [provisionPrompt,setProvisionPrompt]=useState(null);
+ const [provisionConfirmed,setProvisionConfirmed]=useState(false);
  const mutation=useMutation();
  const {notify}=useNotifications();
  const users=useAsyncLoader(()=>api.identityUsers(),[],{queryKey:"identity-users",enabled:canManageMembers});
@@ -81,6 +83,29 @@ function TokenNotice({title,token,onDismiss}){
  const discoverLabRuntime=async item=>{
   try{const res=await mutation.run(()=>api.discoverLab(item.lab_id));await labs.reload();workspace?.retry?.();notify({title:res?.discovered?"Lab runtime verified":"Lab requires configuration",description:`${item.name} is now ${res?.lifecycle?.runtime_state||"CONFIGURING"}.`,tone:res?.discovered?"success":"warning",category:"WORKSPACE"});}
   catch{}
+ };
+ const openProvisionPlan=async item=>{
+  if(typeof api.labProvisioningPlan!=="function")return;
+  setProvisionConfirmed(false);
+  setProvisionPrompt({item,loading:true,plan:null,error:""});
+  try{
+   const plan=await api.labProvisioningPlan(item.lab_id);
+   setProvisionPrompt({item,loading:false,plan,error:""});
+  }catch(exc){
+   setProvisionPrompt({item,loading:false,plan:null,error:exc?.message||"Unable to build lab provisioning plan."});
+  }
+ };
+ const confirmProvisionLab=async()=>{
+  if(!provisionPrompt?.item||!provisionConfirmed||typeof api.provisionLab!=="function")return;
+  try{
+   await mutation.run(()=>api.provisionLab(provisionPrompt.item.lab_id,{confirmed:true}));
+   await labs.reload();
+   workspace?.retry?.();
+   notify({title:"Lab provisioned",description:`Provisioned ${provisionPrompt.item.name} against provider.`,tone:"success",category:"WORKSPACE"});
+   setProvisionPrompt(null);
+  }catch(exc){
+   setProvisionPrompt(cur=>cur?{...cur,error:exc?.message||"Lab provisioning failed."}:null);
+  }
  };
  const addMember=async event=>{
   event.preventDefault();
@@ -160,7 +185,7 @@ function TokenNotice({title,token,onDismiss}){
      {key:"runtime_state",label:"Runtime",render:item=><div className="flex flex-col gap-0.5"><StatusBadge value={item.runtime_state||"DRAFT"}/>{item.controller_version?<span className="muted text-[11px]">v{item.controller_version}</span>:null}</div>},
      {key:"topology_version",label:"Topology revision"},
      {key:"status",label:"Status",render:item=><StatusBadge value={item.status}/>},
-     ...(canManageLabs?[{key:"actions",label:"Lifecycle",render:item=><div className="flex flex-wrap gap-1.5">{item.status==="ACTIVE"?<><Button size="sm" variant="outline" disabled={mutation.loading} onClick={()=>discoverLabRuntime(item)}>Discover &amp; Verify</Button><Button size="sm" variant="ghost" disabled={mutation.loading} onClick={()=>{setCascadeArchive(false);setArchivePrompt({kind:"lab",item});}}>Archive</Button></>:<Button size="sm" variant="outline" disabled={mutation.loading||!projectActive} title={!projectActive?"Parent Project and Organization must be active":"Reactivate Lab"} onClick={()=>toggleLabStatus(item,"ACTIVE")}>Reactivate</Button>}</div>}]:[]),
+     ...(canManageLabs?[{key:"actions",label:"Lifecycle",render:item=><div className="flex flex-wrap gap-1.5">{item.status==="ACTIVE"?<><Button size="sm" variant="outline" disabled={mutation.loading} onClick={()=>discoverLabRuntime(item)}>Discover &amp; Verify</Button>{typeof api.labProvisioningPlan==="function"?<Button size="sm" variant="outline" disabled={mutation.loading} onClick={()=>openProvisionPlan(item)}>Provision Lab</Button>:null}<Button size="sm" variant="ghost" disabled={mutation.loading} onClick={()=>{setCascadeArchive(false);setArchivePrompt({kind:"lab",item});}}>Archive</Button></>:<Button size="sm" variant="outline" disabled={mutation.loading||!projectActive} title={!projectActive?"Parent Project and Organization must be active":"Reactivate Lab"} onClick={()=>toggleLabStatus(item,"ACTIVE")}>Reactivate</Button>}</div>}]:[]),
     ]} emptyTitle="No Labs" emptyMessage="Create a Lab record for this Project or request Lab administration access."/>
    </Section>:null}
    {workspaceMode==="members"?<Section title="Project membership" subtitle="Membership and custom Project roles are re-evaluated on every request. Users cannot modify their own role.">
@@ -182,6 +207,28 @@ function TokenNotice({title,token,onDismiss}){
    </Section>:null}
   </>:null}
   <ConfirmDialog open={Boolean(archivePrompt)} danger title={"Archive "+(archivePrompt?.kind||"resource")+" "+(archivePrompt?.item?.name||"")+"?"} message={<div className="stack"><span>Archiving stops new operations in this scope while preserving audit history.</span><label className="confirm-operation"><input type="checkbox" checked={cascadeArchive} onChange={event=>setCascadeArchive(event.target.checked)}/><span>Also archive active child resources cleanly in one atomic transaction (cascade).</span></label></div>} confirmLabel="Archive" loading={mutation.loading} onCancel={()=>setArchivePrompt(null)} onConfirm={confirmArchiveAction}/>
+  <ConfirmDialog
+   open={Boolean(provisionPrompt)}
+   title={"Provision Lab · "+(provisionPrompt?.item?.name||"")}
+   confirmLabel="Confirm & Provision"
+   loading={mutation.loading}
+   onCancel={()=>setProvisionPrompt(null)}
+   onConfirm={()=>{if(provisionConfirmed)confirmProvisionLab();}}
+   message={
+    <div className="stack">
+     {provisionPrompt?.loading?<LoadingState label="Inspecting provider provisioning plan…"/>:null}
+     {provisionPrompt?.error?<InlineNotice tone="danger">{provisionPrompt.error}</InlineNotice>:null}
+     {provisionPrompt?.plan?<>
+      <InlineNotice tone={provisionPrompt.plan.ready?"success":"info"}>
+       Provider: <strong>{provisionPrompt.plan.provider_id||provisionPrompt.item?.provider_id}</strong> · Ready: <strong>{provisionPrompt.plan.ready?"Yes":"Actions required"}</strong>
+      </InlineNotice>
+      {(provisionPrompt.plan.missing_nodes||[]).length?<p className="text-xs muted">Missing/staged nodes: {provisionPrompt.plan.missing_nodes.join(", ")}</p>:null}
+      <pre className="nr-code-block">{JSON.stringify(provisionPrompt.plan.actions||provisionPrompt.plan.nodes||provisionPrompt.plan,null,2)}</pre>
+      <label className="confirm-operation"><input type="checkbox" checked={provisionConfirmed} onChange={event=>setProvisionConfirmed(event.target.checked)}/><span>I have reviewed the read-only provisioning plan and authorize creating missing provider resources.</span></label>
+     </>:null}
+    </div>
+   }
+  />
  </div>;
 }
 

@@ -45,7 +45,7 @@ export default function TopologyPopoutDrawers({
  chooseRevision,
  loadDemoTopology,
  // Import/Export
- nativeName,setNativeName,nativeScope,setNativeScope,nativeLabId,setNativeLabId,setNativeFile,nativeFile,nativeBusy,importNativeProject,nativeImportResult,
+ nativeName,setNativeName,nativeScope,setNativeScope,nativeLabId,setNativeLabId,setNativeFile,nativeFile,nativeBusy,importNativeProject,nativeImportResult,nativePreview,nativePreviewBusy,previewNativeProject,
  packetTracerName,setPacketTracerName,packetTracerScope,setPacketTracerScope,packetTracerLabId,setPacketTracerLabId,setPacketTracerFile,packetTracerFile,packetTracerBusy,importPacketTracer,packetTracerResult,exportPacketTracer,
  conversionSourceFile,setConversionSourceFile,conversionTemplateFile,setConversionTemplateFile,conversionMapping,setConversionMapping,conversionBusy,convertNativeProject,conversionReport,
  nativeSources,nativeArtifactRows,nativeArtifacts,exportNativeProject,
@@ -117,9 +117,19 @@ export default function TopologyPopoutDrawers({
        <Field label="New topology profile name" required><input aria-label="Native topology profile name" value={nativeName} onChange={event=>setNativeName(event.target.value)} maxLength={120} required/></Field>
        <Field label="Import scope"><select aria-label="Native topology import scope" value={nativeScope} onChange={event=>setNativeScope(event.target.value)}><option value="PROJECT">Project</option><option value="LAB">Lab</option></select></Field>
        {nativeScope==="LAB"?<ResourceSelect label="Lab ID" required value={nativeLabId} onChange={setNativeLabId} items={(workspace?.labs||[]).filter(item=>item.status==="ACTIVE")} getValue={item=>item.lab_id} getLabel={item=>`${item.name} · ${item.provider_id||"lab"}`} placeholder="Select active Lab" allowManualFallback manualPlaceholder="Lab ID" ariaLabel="Native topology Lab ID"/>:null}
-       <Field label="Native project file" required><input aria-label="GNS3 CML EVE-NG or Packet Tracer project file" type="file" accept=".gns3,.yaml,.yml,.virl,.unl,.pkt,application/json,application/yaml,application/xml,text/xml,application/octet-stream" onChange={event=>setNativeFile(event.target.files?.[0]||null)} required/></Field>
-       <div className="form-actions"><Button type="submit" loading={nativeBusy} disabled={!projectId||!nativeFile||!nativeName.trim()||(nativeScope==="LAB"&&!nativeLabId.trim())}>Import native project</Button></div>
+       <Field label="Native project file" required><input aria-label="GNS3 CML EVE-NG or Packet Tracer project file" type="file" accept=".gns3,.yaml,.yml,.virl,.unl,.pkt,application/json,application/yaml,application/xml,text/xml,application/octet-stream" onChange={event=>{const f=event.target.files?.[0]||null;setNativeFile(f);if(f&&typeof previewNativeProject==="function")previewNativeProject(f);}} required/></Field>
+       <div className="form-actions">
+        {typeof previewNativeProject==="function"?<Button type="button" variant="outline" loading={nativePreviewBusy} disabled={!projectId||!nativeFile} onClick={()=>previewNativeProject(nativeFile)}>Preview compatibility</Button>:null}
+        <Button type="submit" loading={nativeBusy} disabled={!projectId||!nativeFile||!nativeName.trim()||(nativeScope==="LAB"&&!nativeLabId.trim())}>Import native project</Button>
+       </div>
       </form>:<p className="muted">Native project import requires topology.manage permission.</p>}
+      {nativePreview?.report?<div className="topology-observed-panel space-y-1.5" role="status">
+       <strong>Pre-import compatibility preview · {nativePreview.report.format_id} ({nativePreview.report.format_version})</strong>
+       <p className="text-xs">{nativePreview.report.counts?.nodes||0} nodes · {nativePreview.report.counts?.links||0} links · {nativePreview.report.counts?.drawings||0} drawings · Scope: <code>{nativePreview.report.export_scope}</code></p>
+       {nativePreview.report.editable_in_canvas?.length?<p className="text-xs muted">Editable in canvas: {nativePreview.report.editable_in_canvas.join(", ")}</p>:null}
+       {nativePreview.report.unsupported_for_export?.length?<p className="text-xs muted">Read-only/external-only: {nativePreview.report.unsupported_for_export.join(", ")}</p>:null}
+       {nativePreview.report.warnings?.length?<InlineNotice tone="warning">{nativePreview.report.warnings.join(" · ")}</InlineNotice>:null}
+      </div>:null}
       {nativeImportResult?.report?<div className="topology-observed-panel">
        <strong>Native import compatibility report</strong>
        <p>{nativeImportResult.report.format_id} · {nativeImportResult.report.format_version} · {nativeImportResult.report.counts?.nodes||0} nodes · {nativeImportResult.report.counts?.links||0} links</p>

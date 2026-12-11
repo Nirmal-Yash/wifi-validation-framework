@@ -103,11 +103,16 @@ def _healthcheck_runtime() -> int:
     try:
         from lib.services.doctor import RunnerDoctor
 
-        doc_report = RunnerDoctor(ROOT).run(check_dashboard=False, include_lab_tools=False)
+        doc_report = RunnerDoctor(ROOT).run(check_dashboard=False, include_lab_tools=True)
         for item in doc_report.checks:
-            if item.check_id.startswith("python") or item.check_id.startswith("database") or item.check_id.startswith("runtime"):
-                checks.append({"check_id": f"doctor:{item.check_id}", "status": item.status, "detail": item.message})
-                if item.status == "FAIL":
+            is_core = item.check_id.startswith("python") or item.check_id.startswith("database") or item.check_id.startswith("runtime")
+            is_tool = item.check_id.startswith("tool:") or item.check_id.startswith("lab:")
+            if is_core or is_tool:
+                status = item.status
+                if is_tool and status == "FAIL":
+                    status = "WARNING"
+                checks.append({"check_id": f"doctor:{item.check_id}", "status": status, "detail": item.message})
+                if is_core and status == "FAIL":
                     ready = False
     except Exception as exc:
         ready = False

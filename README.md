@@ -252,7 +252,7 @@ python scripts/netregress_release.py verify-manifest --manifest results/release-
 python scripts/netregress_certification.py
 ~~~
 
-The manifest is deterministic for an unchanged Git checkout and records the tracked-file inventory and SHA-256 digests. The Python runtime and frontend dependency lockfiles are tracked and validated. Full desktop build reproducibility remains false until the hash-locked PyInstaller build requirements (`requirements-desktop-build.lock`) and Rust dependency graph (`src-tauri/Cargo.lock`) are committed and validated. The release manifest reports the missing build locks explicitly; a passing package build does not override that status.
+The manifest is deterministic for an unchanged Git checkout and records the tracked-file inventory and SHA-256 digests. Both runtime (`requirements.lock`, `frontend/package-lock.json`) and desktop build lockfiles (`requirements-desktop-build.lock`, `src-tauri/Cargo.lock`) are tracked, hashed, and validated by the release manifest and `desktop-linux.yml` CI. The release manifest refuses `COMPLETE` status unless every runtime and build lockfile matches cleanly.
 
 The 11-scenario certification matrix is an execution/evidence gate. Generate the matrix with python scripts/netregress_certification.py; evaluate a scenario-keyed evidence JSON with --evidence. Each required execution must identify the current source commit, a 64-character environment fingerprint, a timezone-aware timestamp, its command, and SHA-256-verified evidence files below results/. REAL_LAB and PROTECTED_TARGET records additionally require operator and approval-reference attestations. A matrix listing or passing hardware-free CI does not certify the protected lab or physical firmware.
 
